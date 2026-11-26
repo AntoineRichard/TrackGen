@@ -9,8 +9,12 @@ the architecture and the roadmap, and `CHANGELOG.md` for what shipped.
 ## State (2026-10-26)
 - `main` = **v0.2.0** (released). The 0.1/0.2 migration records are retained under
   `docs/library-readiness/archive/`, outside the published site.
-- The combined working candidate is **0.3.0rc3**. Immutable `v0.3.0rc2` remains
-  `a42759a3f999a8668a200cddc3f04e0508478dd1`; never recreate an existing candidate tag.
+- The combined working candidate is **0.3.0rc4** (rc3 plus the approved auto-spacing
+  fix and the documentation/benchmark follow-ups). Immutable `v0.3.0rc2` remains
+  `a42759a3f999a8668a200cddc3f04e0508478dd1` and `v0.3.0rc3` remains
+  `fbf1a3b6efbc41665bc7606370b286142000b46c`; never recreate an existing candidate tag.
+  Racing repos pin `@v0.3.0rc4`; final release still needs their validation and the
+  user's explicit go.
   Draft PR #4 (`v3` to `main`) prepares 0.3.0. PR4 review findings #1–#3 and #5–#14
   were addressed in rc2. The user authorized #4 (automatic spacing after
   `dataclasses.replace`) on 2026-10-27; follow the approved contract below.

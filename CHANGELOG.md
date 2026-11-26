@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## 0.3.0rc4 (release candidate, tag `v0.3.0rc4`)
+
+The fourth candidate adds the last PR #4 review fix (automatic spacing after
+`dataclasses.replace`) to rc3, plus documentation and benchmark updates. Track and
+gate outputs are byte-identical to rc3. This candidate requires downstream racing
+validation before a final release.
 
 ### Changed
 
