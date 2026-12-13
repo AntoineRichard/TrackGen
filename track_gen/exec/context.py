@@ -34,7 +34,8 @@ from typing import Callable, Iterator, Sequence
 
 import warp as wp
 
-from .._src import runtime as _runtime
+from .._types import runtime as _runtime
+from ..ops.fill import fill as _fill
 from . import _compat
 from . import host as _host
 from .errors import CaptureError, NotCapturableError, RebindAfterCaptureWarning
@@ -413,8 +414,7 @@ class LaunchContext:
     def fill(self, arr: "wp.array", value) -> None:
         """Fill ``arr`` with ``value`` on this stream (never ``arr.zero_()``/
         ``fill_()``, whose memset targets Warp's current stream)."""
-        from ..ops.fill import fill  # noqa: PLC0415 - avoid import cycle
-        fill(self, arr, value)
+        _fill(self, arr, value)
 
     def skip_unless(self, flag: "wp.array", body: "Callable[[LaunchContext], None]") -> bool:
         """Run ``body(self)``, skipped on device when ``flag[0] == 0`` where that is

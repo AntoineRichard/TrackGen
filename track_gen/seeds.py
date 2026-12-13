@@ -41,7 +41,7 @@ import numbers
 import numpy as np
 import warp as wp
 
-from ._src.runtime import _check_arr
+from .ops.check import check_array as _check_arr
 from .exec.context import LaunchContext
 from .ops.hash import hash32, hash32_host
 
