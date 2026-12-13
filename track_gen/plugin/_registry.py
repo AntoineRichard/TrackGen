@@ -18,6 +18,7 @@ import collections
 import contextlib
 import dataclasses
 import functools
+import importlib
 import importlib.metadata as _metadata
 import os
 import re
@@ -31,6 +32,37 @@ from ._specs import GeneratorSpec
 from .params import NoParams, Params, _check_params_class, _schema, _static_view
 from .stage import (_OPEN_KINDS, CaptureClass, Stage, _check_stage, _declared_of,
                     _is_stage)
+
+# Lazy built-in registration target ("module:callable"): imported on first lookup inside
+# _load_builtins() so plugin/ has zero static imports of stages/ or generators.
+_BUILTIN_LOADER = "track_gen.stages.builtins:register"
+
+
+def _orderings_of(spec, reg) -> "list[str]":
+    """The order names a gate generator supports, sorted: a Stage's whitelist
+    (``orderings``) or every registered order but its ``excluded_orderings``."""
+    if spec.orderings is not None:
+        return sorted(spec.orderings)
+    return sorted(set(reg.available("order")) - set(spec.excluded_orderings))
+
+
+def _preferred(spec) -> dict:
+    """A gate generator Stage's ``preferred`` mapping."""
+    return dict(spec.preferred)
+
+
+def _default_order(spec, reg) -> str:
+    """The default order of gate generator ``spec``: its ``preferred["order"]`` when it
+    accepts it, else ``"ccw"`` when it accepts it (or accepts nothing), else the first
+    order it accepts (sorted)."""
+    accepted = _orderings_of(spec, reg)
+    preferred = _preferred(spec).get("order")
+    if preferred in accepted:
+        return preferred
+    if "ccw" in accepted or not accepted:
+        return "ccw"
+    return accepted[0]
+
 
 # The legacy spec types that may declare a static Params class through ``params=``.
 _PARAM_SPECS = (GeneratorSpec,)
@@ -563,8 +595,6 @@ class Registry:
         else:
             capturable = bool(getattr(spec, "capturable", True))
         if kind == "gate_generator":
-            from ..stages.gates import _orderings_of  # noqa: PLC0415
-
             stage_info["supported_orderings"] = tuple(_orderings_of(spec, self))
         has_params = params_cls is not None and params_cls is not NoParams
         return SpecInfo(
@@ -695,11 +725,11 @@ class Registry:
                 self._loading = False
 
     def _load_builtins(self) -> None:
-        from .._src import builtin_plugins
-
+        mod_name, fn_name = _BUILTIN_LOADER.split(":", 1)
+        loader = getattr(importlib.import_module(mod_name), fn_name)
         self._builtin = True
         try:
-            builtin_plugins.register(self)
+            loader(self)
         finally:
             self._builtin = False
 

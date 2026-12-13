@@ -40,9 +40,11 @@ from ..ops.constants import SIZE_BOUNDS, TARGET_EXTENT
 from ..ops.fill import fill as _ops_fill
 from ..ops.geometry import _angle_sort_launch
 from ..ops.resample import _pad
+from ..plugin._registry import _default_order, _orderings_of, _preferred
 from ..plugin.params import NoParams
 from ..plugin.stage import CaptureClass, Stage
 from . import params as _p
+from ._common import _Builtin, _carry_ops, _tables
 
 __all__ = ["CATALOGUE_STAGES", "GATE_EXPORTS", "REGISTRY_STAGES"]
 
@@ -75,47 +77,11 @@ def _alloc_gate_sequence(layout):
     return gates
 
 
-def _orderings_of(spec, registry) -> "list[str]":
-    """The order names a gate generator supports, sorted: a Stage's whitelist
-    (``orderings``) or every registered order but its ``excluded_orderings``;
-    every registered order except its exclusions."""
-    if spec.orderings is not None:
-        return sorted(spec.orderings)
-    return sorted(set(registry.available("order")) - set(spec.excluded_orderings))
-
-
 def _supported_orderings(registry, name: str) -> "list[str]":
     """The orders gate generator ``name`` supports (sorted; see :func:`_orderings_of`).
     With only the built-in orders registered: ``['ccw', 'random_pairs']`` for bezier /
     hull, ``['ccw', 'raw']`` for polar / checkpoint / voronoi."""
     return _orderings_of(registry.get("gate_generator", name), registry)
-
-
-def _preferred(spec) -> dict:
-    """A gate generator Stage's ``preferred`` mapping."""
-    return dict(spec.preferred)
-
-
-def _default_order(spec, registry) -> str:
-    """The default order of gate generator ``spec`` (one rule for ``presets.gates``,
-    ``GateGenConfig.gate_ordering=None``, the conformance kit and a legacy spec in a
-    PipelineSpec): its ``preferred["order"]`` when it accepts it, else ``"ccw"`` when it
-    accepts it (or accepts nothing), else the first order it accepts (sorted). ``"ccw"``
-    for the five built-ins."""
-    accepted = _orderings_of(spec, registry)
-    preferred = _preferred(spec).get("order")
-    if preferred in accepted:
-        return preferred
-    if "ccw" in accepted or not accepted:
-        return "ccw"
-    return accepted[0]
-
-
-class _Builtin(Stage):
-    """Base of the built-in gate stages (STATIC, no ``output``)."""
-
-    capture = CaptureClass.STATIC
-    output = None
 
 
 # ---------------------------------------------------------------------------------------
@@ -879,8 +845,6 @@ class _Stations(_Builtin):
         return {"gates": int(params.gates), "min_gates": 0}
 
     def _build(self, b, p, *, xy, count, use_count, valid, truncated, use_truncated):
-        from ..stages.track import _carry_ops  # noqa: PLC0415
-
         out = b.write("anchors", wp.vec2f, per="anchors")
         out_count = b.write("anchor_count", wp.int32)
         stride, A, E = b.stride_of("xy"), int(p.gates), b.E
@@ -894,8 +858,6 @@ class _Stations(_Builtin):
         src_dom = self._carries[0]
         z = b.read(f"~{src_dom}.z") if xyz else None
         use_z = 1 if xyz else 0
-        from ..stages.track import _tables  # noqa: PLC0415
-
         tables = _tables(b, E * A, int(xy.shape[0]))
         ops = _carry_ops(b, carried, tables, "anchors")
 

@@ -6,82 +6,24 @@ import functools
 import types
 from typing import TYPE_CHECKING, Mapping
 
-from .._src.generator_binding import _LATCH_ALL, _LATCH_MASKED
 from ..exec.context import _host_blocked
 from ..exec.errors import NotCapturableError
 from ..exec.runner import GraphRunner, _BodyPart, _SegmentedBody
-from ..plugin.stage import CaptureClass
+from ..ops.latch import _LATCH_ALL, _LATCH_MASKED
+from ..plugin.stage import AttributeInfo, CaptureClass, InputInfo
 
 if TYPE_CHECKING:  # pragma: no cover
     import warp as wp
 
-    from .._src.types import Track
     from ..exec.context import LaunchContext
     from ..plugin.params import ParamTable
+    from ..results import Track
     from ..seeds import SeedState
     from .spec import PipelineSpec
 
 __all__ = ["AttributeInfo", "InputInfo", "Program", "Segment"]
 
 _PROGRAM_TOKEN = object()
-
-
-@dataclasses.dataclass(frozen=True)
-class AttributeInfo:
-    """One exported per-point attribute of a :class:`Program` (``Program.attributes``):
-    what ``Track.attributes[key]`` / ``GateSequence.attributes[key]``
-    holds.
-
-    Attributes:
-        key: The result key: the channel name without its domain prefix
-            (``"acme.surface_id"``).
-        channel: The result-domain channel whose final version is the array
-            (``"cl.acme.surface_id"``, ``"gates.acme.tag"``).
-        dtype: The Warp dtype (``wp.float32``, ``wp.int32``, ``wp.vec2f`` or
-            ``wp.vec3f``).
-        interp: The carry policy its generator declared (``"linear"``, ``"nearest"``,
-            ``"previous"``, ``"angle"``), ``None`` for an attribute carried by index
-            only or written by a stage on the result's points.
-        padding: The value past ``count[e]``: NaN for floats (every vector component),
-            ``-1`` for int32.
-        domain: ``"cl"`` (a Track's points) or ``"gates"`` (a GateSequence's slots).
-    """
-
-    key: str
-    channel: str
-    dtype: object
-    interp: "str | None"
-    padding: object
-    domain: str
-
-
-@dataclasses.dataclass(frozen=True)
-class InputInfo:
-    """One persistent device input of a :class:`Program` (``Program.input_info``): what
-    ``Program.inputs[name]`` is and how a generation reads it.
-
-    Attributes:
-        name: The input's name (``"regen_mask"``, a stage's ``StageBuilder.input`` name;
-            ``"centerline.xy"``, ... for an ingestion generator).
-        dtype: The Warp dtype.
-        per: ``"env"`` (``[E]``) or ``"raw"`` (``[E * raw]``, a centerline generator's
-            per-point input).
-        length: The array's length.
-        latched: ``True``: snapshotted (latched) at the start of every generation for
-            the envs it regenerates, like a dynamic param (a write takes effect at the
-            next generation); ``False``: read DURING the generation (a ``per="raw"``
-            input, ``"regen_mask"``), so a writer must be stream-ordered with the
-            generation (the same stream, or events).
-        stage_id: The id of the stage that declared it (``None`` for
-            ``"regen_mask"``).
-    """
-
-    name: str
-    dtype: object
-    per: str
-    length: int
-    latched: bool
-    stage_id: "str | None"
 
 
 @dataclasses.dataclass(frozen=True)

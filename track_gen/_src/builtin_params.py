@@ -358,7 +358,7 @@ class BezierParams(_PointFamilyParams):
         drawn = ranges.get("handle_clamp_frac")
         clamp = float(params.handle_clamp_frac) if drawn is None else float(drawn[1])
         if float(rad[1]) > clamp:
-            from .generator_binding import _outside_track_gen_stacklevel  # noqa: PLC0415
+            from .._types.runtime import _outside_track_gen_stacklevel
 
             what = f"handle_clamp_frac={clamp!r}" if drawn is None else \
                 f"the handle_clamp_frac draws' hi {clamp!r}"
@@ -558,6 +558,9 @@ class CheckpointParams(_FlatParams):
         return _LONGEST_LOOP["checkpoint"] * float(scale)
 
 
+_DOMAIN_SCALE_REF = 4.9029
+
+
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class RepulsiveParams(_FlatParams):
     """Parameters of the ``"repulsive"`` track generator."""
@@ -602,8 +605,6 @@ class RepulsiveParams(_FlatParams):
     def _nominal_perimeter(self, scale: float, drawn: "Mapping[str, float]") -> float:
         # Exact from the static params: the largest target perimeter the growth draws,
         # grow_mult_max * 2 pi r_init (r_init = domain_frac * P_ref / init_ratio).
-        from .warp_generate_repulsive import _DOMAIN_SCALE_REF  # noqa: PLC0415
-
         r_init = float(self.repulsive_domain_frac) * _DOMAIN_SCALE_REF * float(scale) / \
             float(self.repulsive_domain_init_ratio)
         return float(self.repulsive_grow_mult_max) * 2.0 * math.pi * r_init

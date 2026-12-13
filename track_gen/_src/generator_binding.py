@@ -29,12 +29,14 @@ from typing import Any, Mapping
 
 import warp as wp
 
+from .._types.runtime import _init, _outside_track_gen_stacklevel, _snapshot_config
+from ..ops.latch import _LATCH_ALL, _LATCH_MASKED
+from ..plugin._registry import _default_order, _params_class, _preferred
 from ..plugin.params import (NoParams, ParamTable, _check_values, _coerce,
                              _declares_size, _field_hints, _fields, _instance_bounds,
                              _new_param_table, _new_stage_params, _static_view)
-from ..plugin.stage import (_FAMILY_RESOLVER, CaptureClass, Layout, _close_builder,
-                            _declared_of, _is_stage, _new_builder)
-from .runtime import _init, _snapshot_config
+from ..plugin.stage import (_FAMILY_RESOLVER, CaptureClass, InputInfo, Layout,
+                            _close_builder, _declared_of, _is_stage, _new_builder)
 
 _STAGE_ID = "generator"
 
@@ -69,17 +71,6 @@ def _is_flat(params) -> bool:
     return isinstance(params, _FlatParams)
 
 
-def _outside_track_gen_stacklevel() -> int:
-    """Attribute a warning from the caller of this helper to the user's frame."""
-    frame, level = sys._getframe(1), 1
-    while frame is not None:
-        name = frame.f_globals.get("__name__", "")
-        if name != "track_gen" and not name.startswith("track_gen."):
-            break
-        frame, level = frame.f_back, level + 1
-    return level
-
-
 def _with_flat_size(params, config, spec, kind: str):
     """Roadmap PR13d: the flat ``config.size`` (the INITIAL per-env size) on a plugin
     Stage's Params that declare ``size`` and that ``from_legacy`` left at the class
@@ -108,8 +99,6 @@ def _size_erased(spec, kind: str) -> bool:
     normalization erases a size of its own (the flat size goes to ``normalize.size``)."""
     if kind != "gate_generator":
         return False
-    from ..stages.gates import _preferred  # noqa: PLC0415 - import cycle
-
     return _preferred(spec).get("normalize") == "extent"
 
 
@@ -121,8 +110,6 @@ def bind_generator(kind: str, config, *, registry) -> GeneratorBinding:
     unknown ``generator_params`` keys, a flat / ``generator_params`` conflict, a
     generator-specific rule (``Params.validate``) or a lo/hi/choices violation.
     """
-    from ..plugin._registry import _params_class  # noqa: PLC0415 - import cycle
-
     spec = registry.get(kind, config.generator)
     stage = _is_stage(spec)
     user_config = config
@@ -130,8 +117,6 @@ def bind_generator(kind: str, config, *, registry) -> GeneratorBinding:
         # GateGenConfig.gate_ordering=None: the generator's default order. Resolved here,
         # before anything reads the config (a legacy spec's Params.from_legacy included),
         # so no generator code ever sees None; gen.config keeps the config as passed.
-        from ..stages.gates import _default_order  # noqa: PLC0415 - import cycle
-
         config = _snapshot_config(config)
         object.__setattr__(config, "gate_ordering", _default_order(spec, registry))
     # Stage.Params, or the params= class of a GeneratorSpec; a
@@ -242,40 +227,6 @@ def param_table(binding: GeneratorBinding, *, default_stream=None,
 # The Stage adapter
 # ---------------------------------------------------------------------------------------
 
-# The latch is a kernel in both forms (not a ctx.copy for the unmasked one), so the
-# warm-up pass (unmasked) loads this module: a later masked generation recorded into a
-# caller's capture then never loads a module while capturing.
-@wp.kernel
-def _latch_all_f32_k(live: wp.array(dtype=wp.float32), work: wp.array(dtype=wp.float32)):
-    e = wp.tid()
-    work[e] = live[e]
-
-
-@wp.kernel
-def _latch_all_i32_k(live: wp.array(dtype=wp.int32), work: wp.array(dtype=wp.int32)):
-    e = wp.tid()
-    work[e] = live[e]
-
-
-@wp.kernel
-def _latch_masked_f32_k(live: wp.array(dtype=wp.float32), mask: wp.array(dtype=wp.int32),
-                        work: wp.array(dtype=wp.float32)):
-    e = wp.tid()
-    if mask[e] != 0:
-        work[e] = live[e]
-
-
-@wp.kernel
-def _latch_masked_i32_k(live: wp.array(dtype=wp.int32), mask: wp.array(dtype=wp.int32),
-                        work: wp.array(dtype=wp.int32)):
-    e = wp.tid()
-    if mask[e] != 0:
-        work[e] = live[e]
-
-
-_LATCH_ALL = {wp.float32: _latch_all_f32_k, wp.int32: _latch_all_i32_k}
-_LATCH_MASKED = {wp.float32: _latch_masked_f32_k, wp.int32: _latch_masked_i32_k}
-
 
 @dataclasses.dataclass
 class _BuiltStage:
@@ -382,7 +333,6 @@ class _StageGenerator:
             LaunchContext.current(dev).fill(out_valid, 1)
         self._seed, self._out_xy, self._out_valid = seed, out_xy, out_valid
         self._enqueue = enqueue
-        from ..pipeline.program import InputInfo  # noqa: PLC0415 - import cycle
 
         self.param_arrays = types.MappingProxyType(
             {name: pair[0] for name, pair in dynamic.items()})

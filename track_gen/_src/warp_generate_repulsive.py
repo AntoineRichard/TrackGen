@@ -40,7 +40,7 @@ from ..exec.context import LaunchContext, resolve as _resolve_ctx
 from ..ops import funcs
 from ..ops.constants import SIZE_BOUNDS
 from ..plugin.stage import CaptureClass, Stage
-from .builtin_params import RepulsiveParams
+from .builtin_params import RepulsiveParams, _DOMAIN_SCALE_REF
 from .runtime import _init
 from .repulsive_tangent_energy import directed_edge_pair_gradient
 from .repulsive_parallel_energy import (EnergyModel, evaluate_energy,
@@ -68,7 +68,7 @@ _DISC_WEIGHT = 0.25
 # prototype's Bezier setup; keeping the numeric anchor avoids coupling layouts to
 # a different generator or to batch-dependent host measurements. Absolute road
 # width is reserved separately, so Repulsive's size also affects raw feasibility.
-_DOMAIN_SCALE_REF = 4.9029
+# (_DOMAIN_SCALE_REF imported from track_gen.ops.constants.)
 
 
 class _RepulsiveScalars:

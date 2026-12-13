@@ -27,7 +27,7 @@ from tests._plugin_toys import (
     register_toys,
 )
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import builtin_plugins
+from track_gen.stages import builtins as builtin_plugins
 from track_gen.plugin import (
     API_VERSION,
     ENTRY_POINT_GROUP,

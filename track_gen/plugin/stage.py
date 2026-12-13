@@ -55,20 +55,88 @@ orders it supports
 from __future__ import annotations
 
 import abc
+import dataclasses
 import enum
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Callable, ClassVar, Mapping
 
 import warp as wp
 
-from .._src.types import Layout
 from .._src.repulsive_clearance import RepulsiveBarriers
+from .._types.layout import Layout
+from .channels import (
+    CHANNELS,
+    FAIL,
+    channel_domain,
+    family_key,
+    is_plugin_channel,
+    required_port_domain,
+)
 from .params import NoParams, _fields
 
 if TYPE_CHECKING:  # pragma: no cover
     from ..exec.context import LaunchContext
 
 __all__ = ["CaptureClass", "Layout", "Stage", "StageBuilder"]
+
+
+@dataclasses.dataclass(frozen=True)
+class AttributeInfo:
+    """One exported per-point attribute of a :class:`~track_gen.pipeline.Program`
+    (``Program.attributes``): what ``Track.attributes[key]`` /
+    ``GateSequence.attributes[key]`` holds.
+
+    Attributes:
+        key: The result key: the channel name without its domain prefix
+            (``"acme.surface_id"``).
+        channel: The result-domain channel whose final version is the array
+            (``"cl.acme.surface_id"``, ``"gates.acme.tag"``).
+        dtype: The Warp dtype (``wp.float32``, ``wp.int32``, ``wp.vec2f`` or
+            ``wp.vec3f``).
+        interp: The carry policy its generator declared (``"linear"``, ``"nearest"``,
+            ``"previous"``, ``"angle"``), ``None`` for an attribute carried by index
+            only or written by a stage on the result's points.
+        padding: The value past ``count[e]``: NaN for floats (every vector component),
+            ``-1`` for int32.
+        domain: ``"cl"`` (a Track's points) or ``"gates"`` (a GateSequence's slots).
+    """
+
+    key: str
+    channel: str
+    dtype: object
+    interp: "str | None"
+    padding: object
+    domain: str
+
+
+@dataclasses.dataclass(frozen=True)
+class InputInfo:
+    """One persistent device input of a :class:`~track_gen.pipeline.Program`
+    (``Program.input_info``): what ``Program.inputs[name]`` is and how a generation
+    reads it.
+
+    Attributes:
+        name: The input's name (``"regen_mask"``, a stage's ``StageBuilder.input`` name;
+            ``"centerline.xy"``, ... for an ingestion generator).
+        dtype: The Warp dtype.
+        per: ``"env"`` (``[E]``) or ``"raw"`` (``[E * raw]``, a centerline generator's
+            per-point input).
+        length: The array's length.
+        latched: ``True``: snapshotted (latched) at the start of every generation for
+            the envs it regenerates, like a dynamic param (a write takes effect at the
+            next generation); ``False``: read DURING the generation (a ``per="raw"``
+            input, ``"regen_mask"``), so a writer must be stream-ordered with the
+            generation (the same stream, or events).
+        stage_id: The id of the stage that declared it (``None`` for
+            ``"regen_mask"``).
+    """
+
+    name: str
+    dtype: object
+    per: str
+    length: int
+    latched: bool
+    stage_id: "str | None"
 
 # The channels a PR8 generator stage may write: name -> (dtype, per).
 _GENERATOR_CHANNELS = {"raw.xy": (wp.vec2f, "raw"), "gen.valid": (wp.int32, "env"),
@@ -86,8 +154,6 @@ _FAMILY_RESOLVER = "<raw attributes>"
 def _is_raw_attribute(channel) -> bool:
     """A centerline generator's raw attribute: ``raw.z``, ``raw.half_width`` or a
     ``raw.<package>.<name>`` plugin channel."""
-    from ..stages.channels import channel_domain, is_plugin_channel  # noqa: PLC0415
-
     return channel in _RAW_PROVIDABLE or (is_plugin_channel(channel)
                                           and channel_domain(channel) == "raw")
 
@@ -140,8 +206,6 @@ def _check_family_write(channel: str, dtype, interp, export, *, first: bool,
     """The ``interp=`` / ``export=`` rules of a write of ``channel``;
     returns ``(dtype, interp, export_key)`` (``export_key``: the result key, or
     ``None``). ``first``: the channel's first writer (only it may pass them)."""
-    from ..stages.channels import CHANNELS, channel_domain, family_key, is_plugin_channel
-
     plugin = is_plugin_channel(channel)
     domain = channel_domain(channel)
     if not first:
@@ -538,8 +602,6 @@ class StageBuilder:
         planner's write, its buffer from the generator slot's resolver (the planner
         allocates the channel and records the family), or allocated privately when no
         pipeline carries it (the PR9 reference composition)."""
-        from ..stages.channels import CHANNELS  # noqa: PLC0415
-
         if channel in CHANNELS:
             want = CHANNELS[channel].dtype
             if dtype is not None and dtype is not want:
@@ -564,8 +626,6 @@ class StageBuilder:
 
     def _plan_write(self, port: str, dtype, per: str, interp=None,
                     export=False, fill=None) -> "wp.array":
-        from ..stages.channels import channel_domain, is_plugin_channel  # noqa: PLC0415
-
         plan = self._plan
         if port not in plan.writes:
             raise ValueError(f"stage {self._label()} declares no write port {port!r}; "
@@ -1195,8 +1255,6 @@ def _check_gate_generator(cls, label: str) -> None:
     if output != "anchors":
         raise ValueError(f"Stage {label}: a gate generator Stage declares output='anchors',"
                          f" got {output!r}")
-    from ..stages.channels import channel_domain, is_plugin_channel  # noqa: PLC0415
-
     writes = _port_map(cls, "writes")
     channels = list(writes.values())
     attrs = sorted(c for c in channels
@@ -1285,8 +1343,6 @@ def _write_rule_problem(label: str, kind: str, writes: Mapping) -> "str | None":
     """The per-kind write rule: a ``kind`` stage writes its catalogue channels and plugin
     channels of its domains only (``cl.*`` / ``gates.*``; a stations stage
     ``anchors.*``)."""
-    from ..stages.channels import channel_domain, is_plugin_channel  # noqa: PLC0415
-
     allowed = _KIND_WRITES.get(kind, ())
     domains = _KIND_PLUGIN_DOMAINS.get(kind, _DEFAULT_PLUGIN_DOMAINS)
     for port, ch in writes.items():
@@ -1307,9 +1363,6 @@ def _write_rule_problem(label: str, kind: str, writes: Mapping) -> "str | None":
 def _check_pipeline_stage(cls, kind: str, *, builtin: bool) -> None:
     """The rules of a relax / width / elevation / validity Stage (see the module
     docstring)."""
-    from ..stages.channels import (CHANNELS, FAIL, is_plugin_channel,  # noqa: PLC0415
-                                   required_port_domain)
-
     label = f"Stage {cls.__name__}"
     if cls.output is not None:
         raise ValueError(f"{label}: output is for generators (kind {kind!r} declares "

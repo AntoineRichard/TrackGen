@@ -98,7 +98,7 @@ def test_import_track_gen_loads_no_plugin_and_no_generator_module():
         "md.entry_points = spy",
         "def generator_modules():",
         "    return sorted(m for m in sys.modules if m.startswith('track_gen._src.warp_generate')",
-        "                  or m == 'track_gen._src.builtin_plugins')",
+        "                  or m == 'track_gen.stages.builtins')",
         "import track_gen",
         "assert 'track_gen.plugins' not in queried, queried",
         "assert 'track_gen.plugin' not in sys.modules",
@@ -109,7 +109,7 @@ def test_import_track_gen_loads_no_plugin_and_no_generator_module():
         "assert not generator_modules(), generator_modules()",
         "names = track_gen.plugin.registry.available('generator')",
         "assert queried.count('track_gen.plugins') == 1, queried",
-        "assert 'bezier' in names and 'track_gen._src.builtin_plugins' in sys.modules",
+        "assert 'bezier' in names and 'track_gen.stages.builtins' in sys.modules",
         "leaked = sorted(m for m in sys.modules if m.split('.')[0] in ('torch', 'scipy'))",
         "assert not leaked, leaked",
     ])
