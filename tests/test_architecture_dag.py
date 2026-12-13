@@ -516,18 +516,25 @@ def test_code_quality_and_compat_purge_gates():
     # 2. Slim PerEnvSeededRNG contract.
     assert not hasattr(PerEnvSeededRNG, "states_warp")
     assert not hasattr(PerEnvSeededRNG, "to_tuple")
-    for kind in ("uniform", "sign", "integer", "normal", "poisson", "quaternion"):
-        assert not hasattr(PerEnvSeededRNG, f"sample_{kind}_warp")
+    leaked_samplers = [
+        a for a in dir(PerEnvSeededRNG)
+        if a.startswith("sample_") and a.endswith("_warp")
+    ]
+    assert not leaked_samplers, f"Unexpected PerEnvSeededRNG warp samplers: {leaked_samplers}"
 
     # 3-5. Source-level hygiene across track_gen/**/*.py.
-    archaeology_re = re.compile(r"(?:roadmap\s+PR\d+|0\.2\.0\.dev\d+)", re.IGNORECASE)
-    sync_reexport_re = re.compile(r"#\s*noqa:\s*F401.*_sync")
+    # Match across newlines too so wrapped docstrings like "roadmap\nPR13d" cannot slip past.
+    archaeology_re = re.compile(
+        r"(?:roadmap\s+PR\d+|0\.2\.0\.dev\d+|\bPR(?:[89]|1[0-5])[a-z]?\b)",
+        re.IGNORECASE,
+    )
     banned_defs = frozenset({
         "RelaxScratch",
         "InflateScratch",
         "_finalize_frame_k",
         "_finalize_validity_k",
     })
+    allowed_sync_importers = frozenset({"track_gen/_types/__init__.py"})
 
     archaeology_hits: list[str] = []
     sync_hits: list[str] = []
@@ -536,23 +543,37 @@ def test_code_quality_and_compat_purge_gates():
     for path in sorted(PKG_ROOT.rglob("*.py")):
         rel = path.relative_to(ROOT).as_posix()
         text = path.read_text(encoding="utf-8")
-        for lineno, line in enumerate(text.splitlines(), 1):
-            if archaeology_re.search(line):
-                archaeology_hits.append(f"{rel}:{lineno}: {line.strip()}")
-            if sync_reexport_re.search(line):
-                sync_hits.append(f"{rel}:{lineno}: {line.strip()}")
+        for m in archaeology_re.finditer(text):
+            lineno = text.count("\n", 0, m.start()) + 1
+            snippet = m.group(0).replace("\n", " ")
+            archaeology_hits.append(f"{rel}:{lineno}: {snippet!r}")
         tree = ast.parse(text, filename=str(path))
         for node in ast.walk(tree):
-            if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in banned_defs:
-                def_hits.append(f"{rel}:{node.lineno}: {type(node).__name__}({node.name})")
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+                if node.name in banned_defs:
+                    def_hits.append(f"{rel}:{node.lineno}: {type(node).__name__}({node.name})")
+            elif isinstance(node, ast.Assign):
+                for tgt in node.targets:
+                    if isinstance(tgt, ast.Name) and tgt.id in banned_defs:
+                        def_hits.append(f"{rel}:{node.lineno}: Assign({tgt.id})")
+            elif isinstance(node, ast.AnnAssign):
+                if isinstance(node.target, ast.Name) and node.target.id in banned_defs:
+                    def_hits.append(f"{rel}:{node.lineno}: AnnAssign({node.target.id})")
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    bound = alias.asname or alias.name
+                    if alias.name in banned_defs or bound in banned_defs:
+                        def_hits.append(f"{rel}:{node.lineno}: ImportFrom({alias.name})")
+                    if alias.name == "_sync" and rel not in allowed_sync_importers:
+                        sync_hits.append(f"{rel}:{node.lineno}: from {node.module} import _sync")
 
     assert not archaeology_hits, (
         "Found historical roadmap PR / 0.2.0.dev archaeology in track_gen/:\n"
         + "\n".join(archaeology_hits[:20])
         + (f"\n... ({len(archaeology_hits)} total)" if len(archaeology_hits) > 20 else "")
     )
-    assert not sync_hits, "Found legacy _sync F401 re-exports:\n" + "\n".join(sync_hits)
-    assert not def_hits, "Found deleted scratch/gate kernel definitions:\n" + "\n".join(def_hits)
+    assert not sync_hits, "Found unauthorized _sync imports in track_gen/:\n" + "\n".join(sync_hits)
+    assert not def_hits, "Found deleted scratch/gate kernel symbols in track_gen/:\n" + "\n".join(def_hits)
 
 
 # ---------------------------------------------------------------------------------------

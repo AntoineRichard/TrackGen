@@ -880,9 +880,8 @@ class Course:
     def _validate_seed_array(self, seeds) -> None:
         """A wp.array seeds must be ``[E]`` int32 on the course device.
 
-        ``set_seeds_warp`` launches with ``dim=len(seeds)`` against the ``[E]`` state
-        arrays: a longer array corrupts device memory past the states, a shorter one only
-        partially reseeds.
+        ``set_seeds_warp`` writes into the ``[E]`` seeds array indexed by ``[0..E)``:
+        a mismatched length would either fail bounds checks or only partially reseed.
         """
         self._check_arr("seeds", seeds, (self._E,), wp.int32)
 

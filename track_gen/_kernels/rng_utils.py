@@ -5,7 +5,20 @@ from __future__ import annotations
 import numpy as np
 import warp as wp
 
-from ..exec.context import LaunchContext
+from ..exec.context import LaunchContext, _call_context
+
+
+def _validate_int32_1d(name: str, arr, dev_alias: str, expected_len: "int | None" = None) -> None:
+    if not isinstance(arr, wp.array):
+        raise TypeError(f"{name} must be a wp.array, got {type(arr).__name__}")
+    if arr.ndim != 1:
+        raise ValueError(f"{name} must be 1-D, got shape {tuple(arr.shape)}")
+    if expected_len is not None and arr.shape != (expected_len,):
+        raise ValueError(f"{name} shape must be ({expected_len},), got {tuple(arr.shape)}")
+    if arr.dtype != wp.int32:
+        raise ValueError(f"{name} dtype must be int32, got {arr.dtype}")
+    if arr.device.alias != dev_alias:
+        raise ValueError(f"{name} is on {arr.device.alias!r}, expected {dev_alias!r}")
 
 
 @wp.kernel
@@ -39,13 +52,15 @@ class PerEnvSeededRNG:
             device: Target Warp device string (e.g. ``"cpu"`` or ``"cuda:0"``).
         """
         self._device = device
+        self._dev_alias = wp.get_device(device).alias
         self._num_envs = num_envs
 
-        if isinstance(seeds, int):
+        if isinstance(seeds, (int, np.integer)) and not isinstance(seeds, bool):
             self._seeds = wp.array(
-                seeds + np.arange(num_envs), dtype=wp.int32, device=device
+                int(seeds) + np.arange(num_envs), dtype=wp.int32, device=device
             )
         else:
+            _validate_int32_1d("seeds", seeds, self._dev_alias, expected_len=num_envs)
             self._seeds = seeds
 
         self._ALL_INDICES = wp.array(
@@ -68,11 +83,7 @@ class PerEnvSeededRNG:
         return self._device
 
     def _ctx(self, stream, ctx) -> LaunchContext:
-        if ctx is not None:
-            if stream is not None:
-                raise TypeError("pass either stream= or ctx=, not both")
-            return ctx
-        return LaunchContext.for_call(self._device, stream)
+        return _call_context(self._device, stream, ctx)
 
     def set_seeds_warp(
         self,
@@ -98,4 +109,7 @@ class PerEnvSeededRNG:
         ctx = self._ctx(stream, ctx)
         if ids is None:
             ids = self._ALL_INDICES
+        else:
+            _validate_int32_1d("ids", ids, self._dev_alias)
+        _validate_int32_1d("seeds", seeds, self._dev_alias, expected_len=len(ids))
         ctx.launch(_set_seeds_k, len(seeds), [seeds, self._seeds, ids])

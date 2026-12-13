@@ -8,8 +8,7 @@ What runs here without a GPU:
   identical, ``generation`` equals the epoch, and ``(seed, epoch)`` reproduces an env;
 - ``SeedState`` (bound seeds are never written, ``set`` on bound raises, ``reset_epoch``),
   the effective-seed kernel vs its host twin, ``ops.hash32`` and ``ops.any_set``;
-- the rng fixes: ``set_seeds_warp`` mirrors the sampling double-buffer, and every
-  ``sample_*_warp(out=...)`` equals the allocating call and allocates nothing;
+- the rng contract: ``set_seeds_warp`` updates ``seeds_warp`` in place with zero allocations;
 - ``Course.regenerate(mask=...)``: masked envs get new courses and a runtime reset,
   unmasked envs keep everything, an all-zero mask is an exact no-op;
 - policy on the fake CUDA device (``tests/_fake_cuda.py``): one self-graph per

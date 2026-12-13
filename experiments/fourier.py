@@ -80,6 +80,9 @@ class FourierCenterlineGenerator(CenterlineGenerator):
     def generate(self, ids: torch.Tensor) -> Centerline:
         seeds_np = self.rng.seeds_warp.numpy()
         id_list = [int(i) for i in ids.detach().cpu().tolist()]
+        if not id_list:
+            empty = torch.empty((0, self.M, 2), device=self.device, dtype=torch.float32)
+            return Centerline(points=empty)
         a_list, b_list = [], []
         for i in id_list:
             gen = np.random.default_rng(int(seeds_np[i]) & 0xFFFFFFFF)

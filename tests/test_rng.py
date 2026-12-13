@@ -59,3 +59,41 @@ def test_slim_rng_exposes_no_states_or_legacy_warp_samplers():
     assert not hasattr(rng, "to_tuple")
     for kind in ("uniform", "sign", "integer", "normal", "poisson", "quaternion"):
         assert not hasattr(rng, f"sample_{kind}_warp"), f"sample_{kind}_warp must be removed"
+
+
+def test_rng_validates_init_and_set_seeds_warp_inputs():
+    # numpy integer scalars expand like Python int.
+    rng_np = PerEnvSeededRNG(seeds=np.int32(5), num_envs=3, device="cpu")
+    np.testing.assert_array_equal(rng_np.seeds_warp.numpy(), [5, 6, 7])
+
+    # Invalid seeds at __init__ raise immediately.
+    with pytest.raises(TypeError):
+        PerEnvSeededRNG(seeds=True, num_envs=3, device="cpu")
+    with pytest.raises(TypeError):
+        PerEnvSeededRNG(seeds=np.array([1, 2, 3], dtype=np.int32), num_envs=3, device="cpu")
+    with pytest.raises(ValueError, match="shape"):
+        PerEnvSeededRNG(
+            seeds=wp.zeros(2, dtype=wp.int32, device="cpu"), num_envs=3, device="cpu"
+        )
+    with pytest.raises(ValueError, match="dtype"):
+        PerEnvSeededRNG(
+            seeds=wp.zeros(3, dtype=wp.float32, device="cpu"), num_envs=3, device="cpu"
+        )
+
+    # set_seeds_warp validates ctx type, array dtype/shape, and len(seeds) == len(ids).
+    rng = _rng(num_envs=4, seed=0)
+    good4 = wp.array(np.array([1, 2, 3, 4], dtype=np.int32), dtype=wp.int32, device="cpu")
+    bad3 = wp.array(np.array([1, 2, 3], dtype=np.int32), dtype=wp.int32, device="cpu")
+    bad_f32 = wp.zeros(4, dtype=wp.float32, device="cpu")
+    ids2 = wp.array(np.array([0, 2], dtype=np.int32), dtype=wp.int32, device="cpu")
+
+    with pytest.raises(TypeError, match="LaunchContext"):
+        rng.set_seeds_warp(good4, None, ctx="not-a-ctx")
+    with pytest.raises(ValueError, match="length|shape"):
+        rng.set_seeds_warp(bad3, None)
+    with pytest.raises(ValueError, match="length|shape"):
+        rng.set_seeds_warp(bad3, ids2)
+    with pytest.raises(ValueError, match="dtype"):
+        rng.set_seeds_warp(bad_f32, None)
+    with pytest.raises(TypeError):
+        rng.set_seeds_warp(np.array([1, 2, 3, 4], dtype=np.int32), None)

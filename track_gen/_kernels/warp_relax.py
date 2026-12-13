@@ -418,7 +418,7 @@ def xpbd_solve_inplace(
         if cheb_prev_wp is None:
             if _is_capturing(dev, ctx.stream):
                 # Allocation is illegal during CUDA graph capture; the capture path
-                # must pre-allocate the buffer (the pipeline's RelaxScratch does).
+                # must pre-allocate the buffer (the relax.xpbd stage does).
                 raise ValueError(
                     "relax_accel='chebyshev' requires a pre-allocated cheb_prev_wp "
                     "buffer during CUDA graph capture")

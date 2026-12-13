@@ -55,7 +55,7 @@ def _frame_quat(fwd: wp.vec3f) -> wp.quatf:
     """Roll-free frame quat: x=forward, y=left(=up_world x fwd), z=up.
 
     Caller guarantees fwd is unit and not near-vertical (fallback is the
-    caller's job — see _finalize_frame_k).
+    caller's job — see _finalize_frame_dyn_k).
     """
     up_w = wp.vec3f(0.0, 0.0, 1.0)
     left = wp.normalize(wp.cross(up_w, fwd))

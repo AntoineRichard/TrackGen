@@ -389,3 +389,62 @@ def test_finalize_gate_sequence_uses_canonical_dynamic_kernels_and_broadcasts_wi
     hs = to_t(gates.half_size).view(2, 4)
     assert torch.allclose(hs[:, :2], torch.full((2, 2), 0.3))
     assert gates.valid.numpy().tolist() == [1, 1]
+
+
+def test_finalize_gate_sequence_width_buf_none_never_calls_wp_full(monkeypatch):
+    """width_buf=None must allocate via wp.empty + ops.fill on ctx.stream, never wp.full."""
+    import warp as wp
+
+    gates = _manual_sequence(E=2, G=4)
+    pos = to_t(gates.position).view(2, 4, 3)
+    tan = to_t(gates.tangent).view(2, 4, 3)
+    for e in range(2):
+        pos[e, 0] = torch.tensor([0.0, 0.0, 0.0])
+        pos[e, 1] = torch.tensor([2.0, 0.0, 0.0])
+        tan[e, :2] = torch.tensor([1.0, 0.0, 0.0])
+    to_t(gates.count)[:] = torch.tensor([2, 2], dtype=torch.int32)
+
+    def no_full(*args, **kwargs):
+        raise AssertionError("wp.full uses current stream instead of ctx.stream")
+
+    monkeypatch.setattr(wp, "full", no_full)
+    warp_gate.finalize_gate_sequence(gates, gate_width=0.8, gate_radius=0.0, min_gates=2)
+    hs = to_t(gates.half_size).view(2, 4)
+    assert torch.allclose(hs[:, :2], torch.full((2, 2), 0.4))
+
+
+def test_finalize_gate_sequence_explicit_width_buf_per_env_and_validation():
+    """Explicit width_buf supplies per-env widths (superseding gate_width) and is validated."""
+    import numpy as np
+    import warp as wp
+
+    gates = _manual_sequence(E=2, G=4)
+    pos = to_t(gates.position).view(2, 4, 3)
+    tan = to_t(gates.tangent).view(2, 4, 3)
+    # Two gates separated by 0.2 in x with tangential bars along y: wide bar crosses if close?
+    # Better: place two crossing bars in both envs (45 deg offset so half_size=0.5 crosses, 0.0 does not).
+    for e in range(2):
+        pos[e, 0] = torch.tensor([0.0, 0.0, 0.0])
+        pos[e, 1] = torch.tensor([0.2, 0.2, 0.0])
+        tan[e, 0] = torch.tensor([1.0, 0.0, 0.0])   # bar along y: x=0, y in [-hs, hs]
+        tan[e, 1] = torch.tensor([0.0, 1.0, 0.0])   # bar along x: y=0.2, x in [0.2-hs, 0.2+hs]
+    to_t(gates.count)[:] = torch.tensor([2, 2], dtype=torch.int32)
+
+    # Env 0 has width 0.0 (no bar crossing); env 1 has width 1.0 (half_size=0.5, bars cross at (0, 0.2)).
+    width_buf = wp.array(np.array([0.0, 1.0], dtype=np.float32), dtype=wp.float32, device="cpu")
+    warp_gate.finalize_gate_sequence(
+        gates, gate_width=0.0, gate_radius=0.0, min_gates=2, width_buf=width_buf
+    )
+    hs = to_t(gates.half_size).view(2, 4)
+    assert torch.allclose(hs[0, :2], torch.zeros(2))
+    assert torch.allclose(hs[1, :2], torch.full((2,), 0.5))
+    assert gates.valid.numpy().tolist() == [1, 0]
+    assert int(gates.fail_mask.numpy()[1]) & 16  # crossing bit
+
+    # Invalid width_buf shape / dtype / type must raise.
+    with pytest.raises(TypeError):
+        warp_gate.finalize_gate_sequence(gates, width_buf=np.zeros(2, dtype=np.float32))
+    with pytest.raises(ValueError, match="shape"):
+        warp_gate.finalize_gate_sequence(gates, width_buf=wp.zeros(3, dtype=wp.float32, device="cpu"))
+    with pytest.raises(ValueError, match="dtype"):
+        warp_gate.finalize_gate_sequence(gates, width_buf=wp.zeros(2, dtype=wp.int32, device="cpu"))

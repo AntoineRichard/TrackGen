@@ -493,7 +493,7 @@ def _finalize_frame_posed_k(
     half_size_in: wp.array(dtype=wp.float32),
     roll: wp.array(dtype=wp.float32),
 ):
-    # The frame of _finalize_frame_k, then the provided half-size and a roll about the
+    # The frame of _finalize_frame_dyn_k, then the provided half-size and a roll about the
     # frame's forward (local x) axis, applied to the orientation and the left axis.
     t = wp.tid()
     e = t // max_gates

@@ -138,7 +138,7 @@ class InputInfo:
     latched: bool
     stage_id: "str | None"
 
-# The channels a PR8 generator stage may write: name -> (dtype, per).
+# The channels a generator stage may write: name -> (dtype, per).
 _GENERATOR_CHANNELS = {"raw.xy": (wp.vec2f, "raw"), "gen.valid": (wp.int32, "env")}
 
 
@@ -156,7 +156,7 @@ class _PostValidityContract:
 _RAW_PROVIDABLE = {"raw.z": "z", "raw.half_width": "half_width"}
 _STAGE_ID = "generator"
 _BUILDER_TOKEN = object()
-# The key of the generator slot's attribute resolver in a PR8 adapter builder's outputs:
+# The key of the generator slot's attribute resolver in a generator adapter builder's outputs:
 # ``resolve(channel, dtype, interp, export) -> wp.array``.
 _FAMILY_RESOLVER = "<raw attributes>"
 
@@ -504,7 +504,7 @@ class StageBuilder:
         self._capture = capture
         # The planner's per-stage view (track_gen.pipeline): resolved ports, channel
         # versions and the channel catalogue. None for a generator Stage built by the
-        # PR8 adapter: the generator subset below, unchanged.
+        # generator adapter: the generator subset below, unchanged.
         self._plan = plan
         self._plan_hints = MappingProxyType(dict(plan_hints or {}))
         self._closed = False
@@ -618,10 +618,10 @@ class StageBuilder:
 
     def _adapter_attribute(self, port: str, channel: str, dtype, per, interp,
                            export) -> "wp.array":
-        """A generator's raw attribute on the PR8 adapter path: checked like the
+        """A generator's raw attribute on the generator adapter path: checked like the
         planner's write, its buffer from the generator slot's resolver (the planner
         allocates the channel and records the family), or allocated privately when no
-        pipeline carries it (the PR9 reference composition)."""
+        pipeline carries it."""
         if channel in CHANNELS:
             want = CHANNELS[channel].dtype
             if dtype is not None and dtype is not want:
@@ -769,7 +769,7 @@ class StageBuilder:
         return f"{self.stage_id!r} ({type(self._stage).__name__})"
 
     def _stage_writes(self) -> Mapping[str, str]:
-        """The generator's write ports on the PR8 adapter path: its declaration for its
+        """The generator's write ports on the generator adapter path: its declaration for its
         params (``Stage.declare``), else the class's ``writes``."""
         if self._declared_writes is not None:
             return self._declared_writes

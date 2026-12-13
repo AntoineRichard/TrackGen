@@ -272,8 +272,7 @@ class BezierParams(_PointFamilyParams):
         the fields a randomizer draws): a ``rad`` randomizer reaching above every value
         ``handle_clamp_frac`` can take (its drawn ``hi``, or its value when not drawn)
         warns, since ``rad`` has no effect there (the handle is ``min(rad * chord,
-        clamp * shorter edge)`` and the shorter edge is at most the chord). Roadmap
-"""
+        clamp * shorter edge)`` and the shorter edge is at most the chord)."""
         rad = ranges.get("rad")
         if rad is None or "rad" not in randomized:
             return

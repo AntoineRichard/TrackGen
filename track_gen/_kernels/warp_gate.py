@@ -575,11 +575,12 @@ def finalize_gate_sequence(
     ``fallbacks`` is an ``[E]`` int32 scratch counting per-env frame fallbacks
     (near-vertical/degenerate tangents); it is zeroed here each run. ``fail`` receives
     the per-env fail bits (``track_gen.pipeline.GATE_FAIL_BITS``); ``None`` writes them
-    into ``gates.fail_mask`` (allocated by :func:`alloc_gate_sequence`). ``width_buf``
-    is an optional preallocated ``[E]`` float32 buffer of per-env gate widths; when
-    ``None``, a throwaway buffer filled with ``float(gate_width)`` is allocated. Pass
-    persistent ``fallbacks`` and ``width_buf`` (plus a ``GateSequence`` with a
-    ``fail_mask``, or ``fail``) on capturable paths so the call allocates nothing.
+    into ``gates.fail_mask`` (allocated by :func:`alloc_gate_sequence`).     ``width_buf`` is an optional preallocated ``[E]`` float32 buffer of per-env gate
+    widths; when supplied, it supersedes scalar ``gate_width`` and is read directly.
+    When ``None``, a throwaway ``[E]`` float32 buffer is allocated and filled with
+    ``float(gate_width)`` on ``ctx.stream``. Pass persistent ``fallbacks`` and
+    ``width_buf`` (plus a ``GateSequence`` with a ``fail_mask``, or ``fail``) on
+    capturable paths so the call allocates nothing.
 
     Args:
         ctx: optional track_gen.exec.LaunchContext; default resolves the
@@ -589,6 +590,7 @@ def finalize_gate_sequence(
     E = gates.count.shape[0]
     G = int(gates.layout.stride)
     dev = str(gates.position.device)
+    dev_alias = wp.get_device(dev).alias
     ctx = _resolve_ctx(ctx, dev)
     min_center_distance = 2.0 * float(gate_radius)
     align_full = int(gate_align == "full_tangent")
@@ -599,7 +601,19 @@ def finalize_gate_sequence(
     if fail is None:
         fail = wp.empty(E, dtype=wp.int32, device=dev)
     if width_buf is None:
-        width_buf = wp.full(E, float(gate_width), dtype=wp.float32, device=dev)
+        width_buf = wp.empty(E, dtype=wp.float32, device=dev)
+        _ops_fill(ctx, width_buf, float(gate_width))
+    else:
+        if not isinstance(width_buf, wp.array):
+            raise TypeError(f"width_buf must be a wp.array, got {type(width_buf).__name__}")
+        if tuple(width_buf.shape) != (E,):
+            raise ValueError(f"width_buf shape must be ({E},), got {tuple(width_buf.shape)}")
+        if width_buf.dtype != wp.float32:
+            raise ValueError(f"width_buf dtype must be float32, got {width_buf.dtype}")
+        if width_buf.device.alias != dev_alias:
+            raise ValueError(
+                f"width_buf is on {width_buf.device.alias!r}, expected {dev_alias!r}"
+            )
     _ops_fill(ctx, fallbacks, 0)
     ctx.launch(
         _finalize_frame_dyn_k,

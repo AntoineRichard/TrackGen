@@ -2,7 +2,7 @@
 
 Each stage wraps the EXISTING kernels and wrappers of ``warp_pipeline`` /
 ``warp_relax`` / ``warp_zprofile`` verbatim: the same launches, in the same order, with
-the same scalars as the frozen PR9 composition in ``tests/_reference_generators``, so a :class:`~track_gen.pipeline.Program` of the default stage list
+the same scalars as the reference composition in ``tests/_reference_generators``, so a :class:`~track_gen.pipeline.Program` of the default stage list
 is byte-identical to it. The wrappers are looked up on their module at every call (not
 bound at import), so a test that wraps one sees every call.
 
@@ -123,7 +123,7 @@ class ConstantSpacing(_Builtin):
         xy = b.write("xy", wp.vec2f, per="cl")
         count = b.write("count", wp.int32)
         truncated = b.write("truncated", wp.int32)
-        # Sized by the INPUT count (raw points) as well as N_max (PR9's cs_seg/cs_s), so
+        # Sized by the INPUT count (raw points) as well as N_max, so
         # a config with num_points > N_max cannot overrun them.
         m = max(S, int(b.raw))
         seg = b.scratch("seg", wp.float32, b.E * m)
@@ -171,7 +171,7 @@ class Xpbd(_Builtin):
         band = b.scratch("band", wp.int32, b.E)
         l0 = b.scratch("L0", wp.float32, b.E)
         db = b.temp_like("xy")
-        # Chebyshev previous-iterate buffer: only when acceleration is on (PR9's rule).
+        # Chebyshev previous-iterate buffer: only allocated when acceleration is on.
         cheb_prev = b.temp_like("xy") if str(getattr(p, "relax_accel", "none")) == \
             "chebyshev" else None
         slots = max(0, int(getattr(p, "relax_sep_cache_slots", 0)))
@@ -232,7 +232,7 @@ class Uniform(_Builtin):
         S = int(b.layout.stride)
         x_in, count = b.read("xy"), b.read("count")
         x_out = b.write("xy", wp.vec2f, per="cl")
-        # Own scan scratch (PR9 shared the constant-spacing one): the scan writes
+        # Own scan scratch: the scan writes
         # seg[b..b+cn) / s[es..es+cn] before the lookup reads exactly those slots.
         seg = b.scratch("seg", wp.float32, b.E * S)
         s = b.scratch("s", wp.float32, b.E * (S + 1))

@@ -6,7 +6,7 @@ pipeline wrappers, every registered generator's ``_run``, the facades'
 ``generate()``/``enqueue()`` (plain and ``advance=True, mask=...``), every utility's
 query/update/reset/sample/bake/refresh, ``Course.step``/``reset``/``regenerate`` (plain,
 ``advance``, masked)/``generate``/``enqueue_generate``, ``SeedState``'s device ops and the
-rng's ``set_seeds_warp`` and ``sample_*_warp(out=...)``. The CPU probe uses :func:`_probe` (the library guard
+rng's ``set_seeds_warp``. The CPU probe uses :func:`_probe` (the library guard
 :func:`track_gen.testing.contract.no_host_sync`) replaces ``wp.synchronize*`` and
 ``wp.array.numpy`` / ``list`` with tripwires that record the call and raise. Each driver
 then runs its entry point under the probe, and the test asserts zero calls. Construction

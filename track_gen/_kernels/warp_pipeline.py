@@ -507,7 +507,7 @@ def validity_inplace(
                       ``track_gen.pipeline.BUILTIN_FAIL_BITS``; ``out_valid[e] == 1`` iff
                       ``fail_wp[e] == 0``). None -> a buffer is allocated (and dropped)
                       on every call: pass one to stay allocation-free (e.g. inside a
-                      capture); ``_inflate_warp`` passes ``InflateScratch.fail``.
+                      capture).
     """
     _initialize()
     ctx = _resolve_ctx(ctx, str(out_valid.device))
