@@ -34,7 +34,7 @@ class GateContact:
         (``distance < 0``).
     depth : [E] float32 — penetration depth ``max(0, -distance)``.
     distance : [E] float32 — the minimum signed sphere-surface clearance over the window
-        (``sdf - radius``; positive = clear); ``1e30`` when no gate is checkable.
+        (``sdf - radius``; positive = clear); ``_BIG`` (1e30) when no gate is checkable.
     normal : [E] vec3f — world-frame unit SDF gradient at the nearest gate (pointing
         away from the material: the push-out direction); zero when no gate is checkable
         or the gradient vanishes.

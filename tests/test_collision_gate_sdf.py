@@ -180,6 +180,7 @@ def test_normal_matches_oracle_gradient():
     checked = 0
     for s in range(len(pts)):
         out = _query(chk, pts[s], next_cp[s])
+        smooth = np.zeros(E_R, bool)
         for e in range(E_R):
             gi = out["gate"][e]
             lp = _rotate_inv(quat[e, gi], pts[s, e] - pos[e, gi])
@@ -191,11 +192,11 @@ def test_normal_matches_oracle_gradient():
             want = _rotate(quat[e, gi], g0)
             assert np.linalg.norm(out["normal"][e]) == pytest.approx(1.0, abs=1e-4)
             np.testing.assert_allclose(out["normal"][e], want, atol=1e-2)
+            smooth[e] = True
             checked += 1
-        pushed = pts[s] + 1e-3 * out["normal"]
-        moved = np.linalg.norm(out["normal"], axis=1) > 0
-        after = _query(chk, pushed, next_cp[s])
-        assert (after["distance"][moved] > out["distance"][moved]).all()
+        # The push check only where the medial filter passed (no crease within 1 cm).
+        after = _query(chk, pts[s] + 1e-3 * out["normal"], next_cp[s])
+        assert (after["distance"][smooth] > out["distance"][smooth]).all()
     assert checked > 0.5 * pts.shape[0] * pts.shape[1]
 
 
