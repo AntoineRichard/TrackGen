@@ -10,6 +10,10 @@ import weakref
 import warp as wp
 
 from ._validate import PlanError, _PROLOGUE, _decl, _is_seed_form, _label
+from .program import AttributeInfo
+from ..seeds import SeedState
+from ..stages import CHANNELS
+from ..stages.channels import CHANNELS, PLUGIN_FAIL_BITS, channel_domain, family_key, is_plugin_channel
 
 # ---------------------------------------------------------------------------------------
 # The plan (allocation)
@@ -80,7 +84,6 @@ class _Plan:
 
     def record_family(self, channel: str, dtype, interp, export, writer: str) -> None:
         """The first writer of a family channel fixes its dtype / interp / export."""
-        from ..stages.channels import family_key  # noqa: PLC0415
 
         key = family_key(channel)
         if key not in self.families:
@@ -99,7 +102,6 @@ class _Plan:
         self.bits_of.setdefault(slot.id, []).append(name)
 
     def fail_bit(self, slot: _Slot, name: str) -> int:
-        from ..stages.channels import PLUGIN_FAIL_BITS  # noqa: PLC0415
 
         taken = {b for b in self.fail_bits.values() if b in PLUGIN_FAIL_BITS}
         free = [b for b in PLUGIN_FAIL_BITS if b not in taken]
@@ -167,7 +169,6 @@ class _StagePlan:
     def channel(self, name: str):
         """``(dtype, per)`` of a catalogue channel or of a plugin channel already
         written; ``None`` for a plugin channel nobody wrote yet."""
-        from ..stages import CHANNELS  # noqa: PLC0415
 
         c = CHANNELS.get(name)
         if c is not None:
@@ -204,7 +205,6 @@ class _StagePlan:
         carried image) before a cl resampler that lies between its writer and this
         reader sits on the pre-resample points."""
         plan, slot = self._plan, self._slot
-        from ..stages.channels import is_plugin_channel  # noqa: PLC0415
 
         if not (is_plugin_channel(ch) and ch.startswith("cl.")) or ch in plan.images:
             return
@@ -228,7 +228,6 @@ class _StagePlan:
         """Whether the family of result-domain channel ``ch`` is exported, as fixed at
         this (final) write: by its first writer earlier in the pipeline (a carried image
         or a rewrite), or by this very write (``export``)."""
-        from ..stages.channels import family_key  # noqa: PLC0415
 
         fam = self._plan.families.get(family_key(ch))
         if fam is not None:
@@ -261,7 +260,6 @@ class _StagePlan:
             arr = wp.zeros(plan.length(per), dtype=dtype, device=plan.device)
         first = ch not in plan.current
         plan.add(ch, slot.index, slot.id, arr)
-        from ..stages.channels import CHANNELS, channel_domain  # noqa: PLC0415
 
         if port.startswith("~"):
             # A carried image: the family of its source; a constant source stays one.
@@ -285,7 +283,6 @@ class _StagePlan:
 
     def carried(self) -> list:
         """The families this carrier carries, in order (``_Carry``)."""
-        from ..stages.channels import CHANNELS, family_key  # noqa: PLC0415
 
         plan = self._plan
         out = []
@@ -315,7 +312,6 @@ def _result_attributes(plan: _Plan, kind) -> "tuple[dict, dict]":
     GateSequence: best effort, an attribute with no path to the gates is left out). An
     exported channel a STAGE wrote before a cl resampler is refused (the commit's read
     follows the stale-read rule)."""
-    from .program import AttributeInfo  # noqa: PLC0415
 
     attrs, infos = {}, {}
     for key, fam in plan.families.items():
@@ -359,7 +355,6 @@ def _seed_state(seeds, E: int, dev, stream):
     """The Program's ``SeedState``: built from a seed form, or ``seeds`` itself (checked
     against the batch). ``build`` admits only those (:func:`_check_seeds`);
     ``TrackGenerator`` passes the SeedState it built (a test stand-in passes through)."""
-    from ..seeds import SeedState  # noqa: PLC0415
 
     if _is_seed_form(seeds):
         return SeedState(E, dev, seeds, default_stream=stream)

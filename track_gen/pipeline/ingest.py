@@ -18,6 +18,11 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 import warp as wp
 
+from ..exec import _compat
+from ..exec.context import LaunchContext
+from ..results import _refuse_capture
+from .program import Program
+
 __all__ = ["load_centerlines"]
 
 _PREFIX = "centerline."
@@ -27,8 +32,6 @@ _WIDTH = {wp.float32: 1, wp.int32: 1, wp.vec2f: 2, wp.vec3f: 3}
 
 
 def _program_of(target):
-    from .program import Program  # noqa: PLC0415
-
     program = target if isinstance(target, Program) else getattr(target, "program", None)
     if not isinstance(program, Program):
         raise TypeError(f"load_centerlines: target must be a TrackGenerator, a "
@@ -185,10 +188,6 @@ def load_centerlines(target, xy, *, count=None, z=None, half_width=None,
             attribute; the sizing check.
         track_gen.exec.CaptureError: called inside a capture (before any work).
     """
-    from ..results import _refuse_capture  # noqa: PLC0415
-    from ..exec import _compat  # noqa: PLC0415
-    from ..exec.context import LaunchContext  # noqa: PLC0415
-
     program = _program_of(target)
     info = program.input_info
     inputs = program.inputs

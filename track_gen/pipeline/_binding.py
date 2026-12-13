@@ -32,6 +32,7 @@ from typing import Any, Callable, Mapping
 
 import warp as wp
 
+from .._kernels.builtin_params import _FlatParams
 from .._types.runtime import _init, _snapshot_config
 from ..exec.context import LaunchContext, resolve as _resolve_ctx
 from ..ops.latch import _LATCH_ALL, _LATCH_MASKED
@@ -72,8 +73,6 @@ def _stride(kind: str, config) -> int:
 
 
 def _is_flat(params) -> bool:
-    from .._kernels.builtin_params import _FlatParams  # noqa: PLC0415
-
     return isinstance(params, _FlatParams)
 
 

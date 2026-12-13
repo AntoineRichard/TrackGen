@@ -11,6 +11,21 @@ from collections.abc import Mapping as _MappingABC
 import warp as wp
 
 from .spec import BatchSpec, PipelineSpec, StageRef
+from ._binding import _GeneratorSlot
+from .program import Segment
+from .. import stages as _stages
+from .._kernels.rng_utils import PerEnvSeededRNG
+from .._types.runtime import _outside_track_gen_stacklevel
+from ..exec.host import _SlotInfo
+from ..plugin import registry as _default_registry
+from ..plugin.params import _check_values, _coerce, _declares_size, _f32, _field_hints, _fields, _instance_bounds, _static_view
+from ..plugin.stage import CaptureClass, Layout, _is_stage, _rewrite_problems, _write_rule_problem
+from ..results import GateSequence, Track, _validate_against
+from ..seeds import SeedState
+from ..stages import CHANNELS, OPEN_KINDS, SEED, commit as _commit_mod, gates as _gates_mod, track as _track_mod
+from ..stages.channels import CHANNELS, ELEVATION_GATE_CHANNELS, FAIL, PER_CLASS, channel_domain, family_key, is_gate_channel, is_plugin_channel, required_port_domain
+from ..stages.gates import GATE_EXPORTS, GateValidityDefault, NormalizeExtent, OrderRaw, _orderings_of, _preferred
+from ..stages.track import ElevationFlat, LiftFlat, OffsetDefault, TRACK_EXPORTS, ValidityDefault, WidthConstant, Xpbd
 
 _GENERATOR = "generator"
 _GATE_GENERATOR = "gate_generator"
@@ -121,7 +136,6 @@ def _ref_param(ref: StageRef, field: str):
 def _stage_class(ref: StageRef, registry):
     """The class (or legacy spec) of ``ref`` (host only), or ``None`` when it cannot be
     looked up (an unknown name: ``_resolve`` reports it)."""
-    from .. import stages as _stages  # noqa: PLC0415
 
     try:
         if ref.kind in _GENERATOR_KINDS or ref.kind in _stages.OPEN_KINDS:
@@ -138,7 +152,6 @@ def _check_topology(spec: PipelineSpec, registry=None) -> None:
     generator spec counts as ``"closed"``)."""
     if spec.batch.closed is not False:
         return
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     closed = []
@@ -161,7 +174,6 @@ def _check_topology(spec: PipelineSpec, registry=None) -> None:
 def _is_seed_form(seeds) -> bool:
     """Whether ``seeds`` is a form ``SeedState`` builds from (``None``, an int, a
     ``wp.array``, a ``PerEnvSeededRNG`` or anything with ``seeds_warp``)."""
-    from .._kernels.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
 
     return seeds is None or isinstance(seeds, (numbers.Integral, wp.array, PerEnvSeededRNG)) \
         or hasattr(seeds, "seeds_warp")
@@ -169,7 +181,6 @@ def _is_seed_form(seeds) -> bool:
 
 def _check_seeds(seeds) -> None:
     """``build(seeds=...)``: a ``SeedState`` or a form it builds from (host-only)."""
-    from ..seeds import SeedState  # noqa: PLC0415
 
     if not (_is_seed_form(seeds) or isinstance(seeds, SeedState)):
         raise TypeError(f"seeds must be None, an int, an [E] int32 wp.array, a "
@@ -214,7 +225,6 @@ def _effective_ports(cls, ref: StageRef, gate: bool) -> dict:
     ports (explicit ports override it): the catalogue pairs of
     ``ELEVATION_GATE_CHANNELS``, and plugin channels by prefix (``cl.<pkg>.<name>`` ->
     ``gates.<pkg>.<name>``)."""
-    from ..stages.channels import ELEVATION_GATE_CHANNELS, is_plugin_channel  # noqa
 
     ports = {}
     if gate and ref.kind == "elevation":
@@ -234,9 +244,6 @@ def _domain_layout(slot_cls, ref: StageRef, ports: dict, *, gate: bool, batch,
     for every gate stage. ``centerline``: a gate Program's stage before the anchors
     producer (a ``relaxed_stations`` sub-pipeline stage, e.g. an elevation on the
     relaxed centerline: its ``cl.*`` ports stay)."""
-    from ..plugin.stage import Layout  # noqa: PLC0415
-    from ..stages.channels import (CHANNELS, channel_domain, is_gate_channel,  # noqa
-                                   is_plugin_channel)
 
     E, dev = int(batch.num_envs), str(wp.get_device(batch.device))
     n_max = int(batch.n_max)
@@ -306,12 +313,6 @@ def _check_capacity(cls, cap) -> dict:
 
 
 def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]":
-    from .. import stages as _stages  # noqa: PLC0415
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..plugin.params import _check_values, _coerce, _static_view  # noqa: PLC0415
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
-    from ..stages.track import ElevationFlat, OffsetDefault, ValidityDefault, Xpbd  # noqa: PLC0415
-    from ._binding import _GeneratorSlot
 
     reg = _default_registry if registry is None else registry
     batch = spec.batch
@@ -429,8 +430,6 @@ def _gen_slot(slots) -> _Slot:
 def _check_gate_plan(spec, slots, registry) -> int:
     """The gate Program's anchors / order / carry / validity rules (before allocating);
     returns ``A`` (the anchors' rows per env, 0 without an anchors producer)."""
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..stages.gates import OrderRaw, _orderings_of, _preferred  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     G = int(spec.batch.max_gates)
@@ -487,7 +486,6 @@ def _check_provided(slots) -> None:
     or edited spec cannot silently discard what the generator provides); so must every
     per-anchor attribute a gate generator or a plugin stations stage writes
     (``anchors.z``, ``anchors.<pkg>.<name>``: ``carry.z`` / ``carry.attributes``)."""
-    from ..stages.channels import is_plugin_channel  # noqa: PLC0415
 
     for w in slots:
         if not (w.generator == "anchors" or (w.ref.kind == "stations" and not w.builtin)):
@@ -528,8 +526,6 @@ def _capture_classes(slots, binding) -> list:
     """Each slot's ``CaptureClass``: the generator's from its binding (a Stage's
     ``capture_class`` of its static params; a legacy spec: STATIC if ``capturable`` else
     HOST), every other stage's ``capture_class`` of its (static) params."""
-    from ..plugin.params import _static_view  # noqa: PLC0415
-    from ..plugin.stage import CaptureClass  # noqa: PLC0415
 
     caps = []
     for s in slots:
@@ -546,7 +542,6 @@ def _capture_classes(slots, binding) -> list:
 
 def _host_label(s, binding) -> str:
     """How the ``require_caller_capturable`` refusal names a HOST slot."""
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
 
     if s.generator is not None and not _is_stage(binding.spec):
         return (f"{s.id!r} ({s.ref.kind} {s.ref.name!r}, {type(binding.spec).__name__} "
@@ -557,7 +552,6 @@ def _host_label(s, binding) -> str:
 def _check_caller_capturable(slots, caps, binding) -> None:
     """``PipelineSpec.require_caller_capturable``: no HOST slot (host-side, before
     anything is allocated)."""
-    from ..plugin.stage import CaptureClass  # noqa: PLC0415
 
     host = [_host_label(s, binding) for s, cap in zip(slots, caps)
             if cap is CaptureClass.HOST]
@@ -573,8 +567,6 @@ def _check_caller_capturable(slots, caps, binding) -> None:
 def _segments(slots, caps) -> tuple:
     """Planner rule 6: the maximal runs of consecutive slots of equal host-ness (HOST
     vs STATIC / BOUNDED), as :class:`~track_gen.pipeline.Segment` s."""
-    from ..plugin.stage import CaptureClass  # noqa: PLC0415
-    from .program import Segment  # noqa: PLC0415
 
     runs: list = []
     for s, cap in zip(slots, caps):
@@ -592,8 +584,6 @@ def _slot_info(s, cap, binding, dev):
     """The per-slot context of ``s`` (``track_gen.exec.host._SlotInfo``): its id, label,
     declared capture class (``None``: a legacy generator spec, unchecked) and, for a
     HOST Stage slot, its build-time ``[1]`` int32 host buffer (``HostOps.read_i32``)."""
-    from ..exec.host import _SlotInfo  # noqa: PLC0415
-    from ..plugin.stage import CaptureClass, _is_stage  # noqa: PLC0415
 
     legacy = s.generator is not None and not _is_stage(binding.spec)
     if legacy:
@@ -654,7 +644,6 @@ def _carry_set(s: _Slot, carries, versions, images, later: set,
     """The ``(src, dst)`` channels carrier ``s`` carries (static: from the channels
     written before it and the reads after it), and its extra read-only sources (the
     xyz stations' altitude)."""
-    from ..stages.channels import family_key, is_plugin_channel  # noqa: PLC0415
 
     src_dom, dst_dom, mode = carries
     if mode == "index":                     # carry.attributes: anchors -> gates
@@ -713,10 +702,6 @@ def _private_channels_of(slots) -> dict:
 def _plan_channels(slots, gate: bool = False) -> "dict[str, list[str]]":
     """Resolve the ports (and each carrier's implicit carry ports) and walk the channel
     versions; returns ``channel -> [writer ids]`` (the seed's writer is the prologue)."""
-    from ..plugin.stage import _rewrite_problems, _write_rule_problem  # noqa: PLC0415
-    from ..stages import CHANNELS, OPEN_KINDS, SEED  # noqa: PLC0415
-    from ..stages.channels import (PER_CLASS, is_plugin_channel,  # noqa: PLC0415
-                                   required_port_domain)
 
     private = _private_channels_of(slots)
 
@@ -875,7 +860,6 @@ _OPTIONAL_EXPORTS = ("half_width",)
 def _check_exports(writers) -> None:
     """Every Track field has a writer except half_width, whose concrete array stays
     NaN-filled in a pipeline without an offset."""
-    from ..stages.track import TRACK_EXPORTS  # noqa: PLC0415
 
     missing = [f"Track.{field} ({' or '.join(chs)})"
                for field, chs in TRACK_EXPORTS.items()
@@ -887,7 +871,6 @@ def _check_exports(writers) -> None:
 
 def _check_gate_exports(writers) -> None:
     """Every ``GateSequence`` field has a writer."""
-    from ..stages.gates import GATE_EXPORTS  # noqa: PLC0415
 
     missing = [f"GateSequence.{field} ({' or '.join(chs)})"
                for field, chs in GATE_EXPORTS.items()
@@ -905,8 +888,6 @@ def _export_sources(writers, exports=None, own_valid: str = "track.valid") -> \
     whose own flag is ``own_valid``) is not also the last writer of ``valid.fail`` (a
     plugin check ran after it, or none ran). A field without any writer is absent (only
     reachable when the exports check is lifted)."""
-    from ..stages.channels import FAIL  # noqa: PLC0415
-    from ..stages.track import TRACK_EXPORTS  # noqa: PLC0415
 
     exports = TRACK_EXPORTS if exports is None else exports
     out: dict = {}
@@ -931,8 +912,6 @@ def _check_fail_start(slots, writers) -> None:
     exist, a stage that starts the bitmask in its place (writes ``valid.fail`` without
     reading it) drops the generator, turning, thickness and truncation checks, so a
     truncated loop would pass (truncation must fail closed)."""
-    from ..stages.channels import FAIL  # noqa: PLC0415
-    from ..stages.track import ValidityDefault  # noqa: PLC0415
 
     first = writers.get(FAIL, (None,))[0]
     slot = next((s for s in slots if s.id == first), None)
@@ -949,7 +928,6 @@ def _check_fail_start(slots, writers) -> None:
 def _check_post_validity_contracts(slots, writers, gate: bool) -> None:
     """Enforce ``_required_post_validity`` and ``_post_validity_contract`` hooks
     declared by built-in generators and post-validity stages (track pipelines)."""
-    from ..stages.track import WidthConstant  # noqa: PLC0415
 
     if gate:
         return
@@ -1009,8 +987,6 @@ def _check_post_validity_contracts(slots, writers, gate: bool) -> None:
 
 def _check_gate_fail_start(slots, writers) -> None:
     """``valid.fail`` starts at ``validity.gate_default`` in a gate Program."""
-    from ..stages.channels import FAIL  # noqa: PLC0415
-    from ..stages.gates import GateValidityDefault  # noqa: PLC0415
 
     first = writers.get(FAIL, (None,))[0]
     slot = next((s for s in slots if s.id == first), None)
@@ -1027,7 +1003,6 @@ def _check_flat_lift(slots) -> None:
     """``lift.flat`` lifts at a constant ``z_base`` and ignores ``cl.z``: refuse it after
     a ``cl.z`` writer other than ``elevation.flat`` (the geometry would be flat while the
     validity grade check uses the elevation)."""
-    from ..stages.track import ElevationFlat, LiftFlat  # noqa: PLC0415
 
     z_writers = []
     for s in slots:
@@ -1043,7 +1018,6 @@ def _check_flat_lift(slots) -> None:
 def _check_result_out(out, cls, layout) -> None:
     """``out=``: every concrete field is required and validates against the Program's
     layout, including its stored layout (canonical device)."""
-    from ..results import _validate_against  # noqa: PLC0415
 
     if not isinstance(out, cls):
         raise TypeError(f"out= must be a {cls.__name__} (this pipeline's result), got "
@@ -1054,14 +1028,12 @@ def _check_result_out(out, cls, layout) -> None:
 
 def _check_out(out, layout) -> None:
     """``out=`` of a track Program, with complete required storage."""
-    from ..results import Track  # noqa: PLC0415
 
     _check_result_out(out, Track, layout)
 
 
 def _check_gate_out(out, layout) -> None:
     """``out=`` of a gate Program, with complete required storage."""
-    from ..results import GateSequence  # noqa: PLC0415
 
     _check_result_out(out, GateSequence, layout)
 
@@ -1082,9 +1054,6 @@ class _ResultKind:
 
 
 def _result_kind(gate: bool) -> _ResultKind:
-    from ..stages import commit as _commit_mod  # noqa: PLC0415
-    from ..stages import gates as _gates_mod  # noqa: PLC0415
-    from ..stages import track as _track_mod  # noqa: PLC0415
 
     if gate:
         return _ResultKind(
@@ -1116,7 +1085,6 @@ def _check_param_writers(slots) -> list:
     (``Params._check_draws``: e.g. elevation randomizers whose ``z_min`` / ``z_max``
     can cross; run for every stage that has the hook, randomized or not). Returns
     ``[(writer slot, target slot, field)]``."""
-    from ..plugin.params import _f32, _fields  # noqa: PLC0415
 
     def dynamic_f32(s):
         if s.params is None or getattr(s.cls, "_param_writer", False):
@@ -1232,7 +1200,6 @@ def _stage_bounds(slot, drawn_for) -> dict:
     """The per-instance bounds of a stage's StageParams: its Params'
     ``_instance_bounds()`` (bezier / hull's ``min_num_points <= max_num_points``) and a
     randomizer's :func:`_draw_bounds`."""
-    from ..plugin.params import _instance_bounds  # noqa: PLC0415
 
     return {**_instance_bounds(slot.params), **(_draw_bounds(slot, drawn_for) or {})}
 
@@ -1249,8 +1216,6 @@ def _stage_hints(slot, slots) -> dict:
     dynamic one: its Params' ``_field_hints`` (external's ``size``, a
     point gate generator's ``min_num_points``), and ``size`` of a gate generator without
     one whose gates ``normalize.extent`` re-normalizes. No alias: one key per array."""
-    from ..plugin.params import _declares_size, _field_hints  # noqa: PLC0415
-    from ..stages.gates import NormalizeExtent  # noqa: PLC0415
 
     hints = _field_hints(slot.params)
     if slot.generator == "anchors" and not _declares_size(type(slot.params)) and \
@@ -1265,8 +1230,6 @@ def _check_renormalized_size(slots, draws) -> None:
     randomizer or a construction value other than 1: the normalization rescales its
     gates to ``normalize.size``, so its own size has no effect (beyond rounding). A
     ``set()`` is not checked."""
-    from ..plugin.params import _declares_size  # noqa: PLC0415
-    from ..stages.gates import NormalizeExtent  # noqa: PLC0415
 
     gen = _gen_slot(slots)
     params = gen.params
@@ -1281,7 +1244,6 @@ def _check_renormalized_size(slots, draws) -> None:
         one = True
     if not drawn and one:
         return
-    from .._types.runtime import _outside_track_gen_stacklevel
 
     what = "a generator.size randomizer" if drawn else f"generator.size={params.size!r}"
     warnings.warn(f"{what} has no effect on gate generator {gen.ref.name!r}: "
@@ -1329,7 +1291,6 @@ def _check_size_truncation(spec, slots, draws) -> None:
     # checked.
     if not size * nominal > room or not math.isfinite(size):
         return
-    from .._types.runtime import _outside_track_gen_stacklevel
 
     need = int(math.ceil(size * nominal / spacing)) + 1
     warnings.warn(f"{what} truncates at n_max={n_max} (nominal raw perimeter "

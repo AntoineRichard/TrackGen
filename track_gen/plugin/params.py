@@ -45,6 +45,8 @@ from typing import Any, Iterator, Mapping
 import numpy as np
 import warp as wp
 
+from ..exec.context import LaunchContext
+
 __all__ = ["NoParams", "ParamTable", "Params", "StageParams", "dynamic", "static"]
 
 # Field names a Params class may not use: its methods, and the names a later release may
@@ -892,8 +894,6 @@ class StageParams(_MappingABC):
         self._ctx(stream).fill(arr, v)
 
     def _ctx(self, stream):
-        from ..exec.context import LaunchContext  # noqa: PLC0415 - keep plugin import light
-
         return LaunchContext.for_call(self._device, stream, default=self._default_stream)
 
 

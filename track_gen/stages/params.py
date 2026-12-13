@@ -29,6 +29,7 @@ import warnings
 import numpy as np
 
 from .._kernels.builtin_params import _FlatParams
+from .._types.runtime import _outside_track_gen_stacklevel
 from ..ops.constants import SIZE_BOUNDS
 from ..plugin.params import Params, dynamic, static
 
@@ -223,8 +224,6 @@ def _warn_inert(p, ranges, knob: str, what: str) -> None:
     if "z_min" in ranges or "z_max" in ranges or float(p.z_min) != float(p.z_max):
         return
     if (float(drawn[1]) if drawn is not None else float(getattr(p, knob))) > 0.0:
-        from .._types.runtime import _outside_track_gen_stacklevel
-
         value = f"={getattr(p, knob)!r}" if drawn is None else \
             f" drawn in [{drawn[0]}, {drawn[1]}]"
         warnings.warn(f"{what}: {knob}{value} has no effect in the window "

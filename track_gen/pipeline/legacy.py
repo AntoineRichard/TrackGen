@@ -12,6 +12,17 @@ import math
 from collections.abc import Mapping as _MappingABC
 
 from .spec import BatchSpec, PipelineSpec, StageRef
+from ._binding import bind_generator
+from ._legacy_inflate import InflateScratch, RelaxScratch, _Scratch
+from ._validate import _check_capacity
+from .presets import _gate_stages, _size_remedy
+from .._kernels.builtin_params import _as_float
+from .._types import GateGenConfig, TrackGenConfig
+from ..plugin import PluginLoadError, registry as _default_registry
+from ..plugin.params import _coerce, _declares_size, _f32, _field_hints, _is_real, _static_view
+from ..stages import params as sp
+from ..stages.channels import is_plugin_channel
+from ..stages.gates import _default_order, _orderings_of, _preferred
 
 __all__ = ["gate_generator_config", "generator_config", "to_gate_pipeline_spec",
            "to_pipeline_spec"]
@@ -51,9 +62,6 @@ def to_pipeline_spec(config, *, registry=None) -> PipelineSpec:
         track_gen.plugin.PluginLoadError: ``relax_solver`` / ``z_profile`` names a
             stage of a quarantined plugin.
     """
-    from ._binding import bind_generator  # noqa: PLC0415
-    from .._types import GateGenConfig  # noqa: PLC0415
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     if isinstance(config, GateGenConfig):
         raise TypeError("legacy.to_pipeline_spec takes a TrackGenConfig; use "
@@ -75,9 +83,6 @@ def _check_flat_size(label: str, cfg, what: str, name: str, params,
     when its resolved Params declare ``size`` with that value (the built-ins'
     ``from_legacy`` maps the flat field); a generator without the field (``external``,
     a plugin, a legacy spec) cannot."""
-    from .._kernels.builtin_params import _as_float  # noqa: PLC0415
-    from ..plugin.params import _declares_size, _f32, _field_hints, _is_real  # noqa: PLC0415
-    from .presets import _size_remedy  # noqa: PLC0415
 
     size = _as_float(getattr(cfg, "size", 1.0))
     if routed or not _is_real(size) or size == 1.0:
@@ -110,7 +115,6 @@ def _legacy_params(cls, cfg, what: str):
     """``cls.Params.from_legacy(cfg)``, with a ``half_width`` field set to
     ``cfg.half_width``: the planner requires every stage that has one to agree, and a
     ``from_legacy`` that does not map it would keep the class default."""
-    from ..plugin.params import _coerce  # noqa: PLC0415
 
     params = _coerce(cls.Params, None, what=what, cfg=cfg)
     if "half_width" in getattr(type(params), "__dataclass_fields__", {}) \
@@ -123,8 +127,6 @@ def _to_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
     """The default spec of the bound run config ``cfg`` (``binding.run_config``);
     ``relax_solver`` / ``z_profile`` are resolved through ``registry`` (default
     ``track_gen.plugin.registry``)."""
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..stages import params as sp  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     solver = cfg.relax_solver
@@ -193,7 +195,6 @@ def generator_config(spec: PipelineSpec):
     capacity.get("raw", 256)`` and ``generator_params`` from the generator's
     ``StageRef``. Enough for the built-ins and Stage generators; a ``GeneratorSpec``
     that reads other config fields needs ``TrackGenerator``."""
-    from .._types import TrackGenConfig  # noqa: PLC0415
 
     ref, batch = spec.stages[spec._generator_index()], spec.batch
     params = ref.params
@@ -238,8 +239,6 @@ def to_gate_pipeline_spec(config, *, registry=None) -> PipelineSpec:
             ``size`` and no ``normalize.extent``: e.g. a legacy spec).
         track_gen.plugin.PluginLoadError: a name of a quarantined plugin.
     """
-    from ._binding import bind_generator  # noqa: PLC0415
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     binding = bind_generator("gate_generator", config, registry=reg)
@@ -252,11 +251,6 @@ def _to_gate_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
     z-profile and provided-attribute rules. ``cfg.gate_ordering`` is already resolved:
     ``bind_generator`` replaces ``None`` with the generator's default order on its
     snapshot before constructing this run config."""
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..plugin.params import _static_view  # noqa: PLC0415
-    from ..stages.gates import _orderings_of, _preferred  # noqa: PLC0415
-    from ._validate import _check_capacity  # noqa: PLC0415
-    from .presets import _gate_stages  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     spec = binding.spec
@@ -266,7 +260,6 @@ def _to_gate_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
     try:
         reg.get("order", ordering)
     except ValueError as exc:
-        from ..plugin import PluginLoadError  # noqa: PLC0415
 
         if isinstance(exc, PluginLoadError):
             raise
@@ -292,7 +285,6 @@ def _to_gate_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
     try:
         elevation_cls = reg.get("elevation", profile)
     except ValueError as exc:
-        from ..plugin import PluginLoadError  # noqa: PLC0415
 
         if isinstance(exc, PluginLoadError):
             raise
@@ -319,7 +311,6 @@ def _to_gate_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
             f"elevation=...))") from exc
     elevation = StageRef("elevation", profile, params=elevation_params)
     # 4. the stage list
-    from ..stages.channels import is_plugin_channel  # noqa: PLC0415
 
     attrs = ordering == "raw" and any(
         is_plugin_channel(ch) and ch.startswith("anchors.")
@@ -368,7 +359,6 @@ def gate_generator_config(spec: PipelineSpec, *, registry=None):
     ``gate_solve_iters`` / ``gate_align`` / ``z_valid_grade`` / ``z_profile`` from their
     stages; other fields default. A gate generator in a PipelineSpec sees
     only these fields."""
-    from .._types import GateGenConfig  # noqa: PLC0415
 
     batch = spec.batch
     G = int(batch.max_gates)
@@ -420,8 +410,6 @@ def _legacy_ordering(name: str, registry=None) -> str:
     """A gate generator without an order stage (a legacy spec): its default order
     (``stages.gates._default_order``: ``"ccw"`` if it supports it, else its first
     supported ordering; ``"ccw"`` when it cannot be looked up)."""
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..stages.gates import _default_order  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     try:
@@ -437,7 +425,6 @@ def _scratch_view(program):
     meanings, so the frozen PR9 composition in ``tests/_reference_generators`` still
     runs on it. A slot
     whose stage is absent is ``None``."""
-    from ._legacy_inflate import InflateScratch, RelaxScratch, _Scratch  # noqa: PLC0415
 
     ch = program._channel_or_none
     sc = program._scratch

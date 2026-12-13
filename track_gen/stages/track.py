@@ -39,6 +39,7 @@ from ..plugin.stage import CaptureClass, Stage
 from ..results import Track
 from . import params as _p
 from ._common import _Builtin, _carry_ops, _tables
+from .channels import BUILTIN_FAIL_BITS
 
 __all__ = ["BUILTIN_STAGES", "CATALOGUE_STAGES", "REGISTRY_STAGES", "TRACK_EXPORTS"]
 
@@ -519,8 +520,6 @@ class ValidityDefault(_Builtin):
     writes = {"valid": "track.valid", "fail": "valid.fail"}
 
     def build(self, b, p):
-        from .channels import BUILTIN_FAIL_BITS  # noqa: PLC0415
-
         S = int(b.layout.stride)
         xy, w, count = b.read("xy"), b.read("half_width"), b.read("count")
         gen_valid, outer2, inner2 = b.read("gen_valid"), b.read("outer"), b.read("inner")

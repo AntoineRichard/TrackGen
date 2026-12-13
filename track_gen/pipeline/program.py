@@ -6,11 +6,14 @@ import functools
 import types
 from typing import TYPE_CHECKING, Mapping
 
+import warp as wp
+
 from ..exec.context import _host_blocked
-from ..exec.errors import NotCapturableError
+from ..exec.errors import CaptureError, NotCapturableError
 from ..exec.runner import GraphRunner, _BodyPart, _SegmentedBody
 from ..ops.latch import _LATCH_ALL, _LATCH_MASKED
 from ..plugin.stage import AttributeInfo, CaptureClass, InputInfo
+from ..stages import commit as _commit_mod
 
 if TYPE_CHECKING:  # pragma: no cover
     import warp as wp
@@ -83,7 +86,6 @@ class Program:
                  attributes=None, input_info=None) -> None:
         if _token is not _PROGRAM_TOKEN:
             raise TypeError("Program is created by track_gen.pipeline.build()")
-        import warp as wp  # noqa: PLC0415
 
         self._spec = spec
         self._layout = layout
@@ -430,8 +432,6 @@ class Program:
         return NotCapturableError(str(self._binding.name), stage_ids=stage_ids)
 
     def _not_prepared(self):
-        from ..exec.errors import CaptureError  # noqa: PLC0415
-
         return CaptureError(
             f"Program {self._binding.name!r} was built with prepare=False and is being "
             f"recorded into a capture: call Program.prepare() outside the capture first "
@@ -450,10 +450,6 @@ class Program:
             # The masked commit's kernels run on masked generations only: load them
             # now, outside any capture, so a masked generation recorded into a caller's
             # graph never loads a module while capturing.
-            import warp as wp  # noqa: PLC0415
-
-            from ..stages import commit as _commit_mod  # noqa: PLC0415
-
             wp.load_module(_commit_mod, device=self._device)
 
     def run(self, *, stream=None, sync: bool = False, advance: bool = False,

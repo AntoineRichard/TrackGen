@@ -50,6 +50,7 @@ import warp as wp
 from ..exec.context import LaunchContext
 from ..plugin.params import Params, static
 from ..plugin.stage import CaptureClass, Stage
+from .channels import is_plugin_channel
 
 __all__ = ["External", "ExternalParams"]
 
@@ -78,8 +79,6 @@ class ExternalParams(Params):
                 "'nearest'); dtype float32 / int32 / vec2f / vec3f")
 
     def validate(self, layout) -> None:
-        from ..stages.channels import is_plugin_channel  # noqa: PLC0415
-
         if not isinstance(self.attributes, tuple):
             raise ValueError(f"external: attributes must be a tuple of (key, dtype, "
                              f"interp), got {type(self.attributes).__name__}")

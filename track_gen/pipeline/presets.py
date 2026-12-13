@@ -33,6 +33,13 @@ from collections.abc import Mapping as _MappingABC
 from typing import Sequence, Union
 
 from .spec import BatchSpec, PipelineSpec, StageRef
+import numpy as np
+from ..plugin import PluginLoadError, registry as _default_registry
+from ..plugin._registry import _params_class
+from ..plugin.params import _coerce, _declares_size
+from ..plugin.stage import _declared_of, _is_stage
+from ..stages.channels import is_plugin_channel
+from ..stages.gates import _default_order, _preferred
 
 __all__ = ["StageSel", "gates", "track"]
 
@@ -128,8 +135,6 @@ def _declared(reg, kind: str, name: str, params=None) -> "tuple[dict, frozenset]
     ``Stage.declare``; the class attributes when ``params`` do not coerce:
     ``build`` reports them), ``({}, frozenset())`` for an unknown name or a legacy
     spec."""
-    from ..plugin.params import _coerce  # noqa: PLC0415
-    from ..plugin.stage import _declared_of, _is_stage  # noqa: PLC0415
 
     try:
         spec = _lookup(reg, kind, name)
@@ -156,7 +161,6 @@ def _provides(reg, kind: str, name: str, params=None) -> frozenset:
 def _preferred_relax(reg, name: str) -> str:
     """``relax="auto"``: the generator's ``preferred["relax"]`` (a Stage's), else
     ``"xpbd"``."""
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
 
     try:
         spec = _lookup(reg, "generator", name)
@@ -169,7 +173,6 @@ def _preferred_relax(reg, name: str) -> str:
 
 def _required_post_validity(reg, name: str) -> "tuple[tuple[str, str], ...]":
     """Track-pipeline post-validity stages declared by generator ``name``."""
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
 
     try:
         spec = _lookup(reg, "generator", name)
@@ -208,7 +211,6 @@ _LEGACY_SIZE_REMEDY = ("a legacy GeneratorSpec has no per-env size: "
 def _size_remedy(spec) -> str:
     """The remedy of a generator without ``size``: ``_SIZE_REMEDY`` for a Stage (or an
     unknown ``spec=None``), ``_LEGACY_SIZE_REMEDY`` for a legacy spec."""
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
 
     return _SIZE_REMEDY if spec is None or _is_stage(spec) else _LEGACY_SIZE_REMEDY
 
@@ -218,8 +220,6 @@ def _size_fields(reg, kind: str, name: str) -> "tuple[bool, str] | None":
     PR13d), or ``None`` for an unknown name (``build`` reports it). Declares: a ``size``
     field that follows the convention (a dynamic ``float``); a static or ``int`` one is
     the plugin's own and is never written."""
-    from ..plugin._registry import _params_class  # noqa: PLC0415
-    from ..plugin.params import _declares_size  # noqa: PLC0415
 
     cls = _lookup(reg, kind, name)
     if cls is None:
@@ -245,7 +245,6 @@ def _with_size(ref: StageRef, size, *, declares: "bool | None",
     if declares is False:
         raise ValueError(f"size={size!r}: {what} {ref.name!r} declares no size ({hint})")
     if p is not None and not isinstance(p, _MappingABC):
-        from ..plugin.params import _declares_size  # noqa: PLC0415
 
         if not _declares_size(type(p)):
             raise ValueError(f"size={size!r}: {what} {ref.name!r} declares no size "
@@ -374,7 +373,6 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
     else:
         raise TypeError(f"generator must be a generator name or a StageRef, got "
                         f"{type(generator).__name__}")
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     if not _is_one(size):
@@ -491,7 +489,6 @@ _SOURCES = ("auto", "anchors", "stations", "relaxed_stations")
 def _relax_on(gate_radius, gate_solve_iters) -> bool:
     """Whether the sphere solve runs: iterations and a float32 ``2 * r`` > 0 (the
     0.2.0.dev3 kernel returned at once otherwise)."""
-    import numpy as np  # noqa: PLC0415
 
     return int(gate_solve_iters) > 0 and float(np.float32(2.0 * float(gate_radius))) > 0.0
 
@@ -634,7 +631,6 @@ def _lookup(reg, kind: str, name: str):
     try:
         return reg.get(kind, name)
     except ValueError as exc:
-        from ..plugin import PluginLoadError  # noqa: PLC0415
 
         if isinstance(exc, PluginLoadError):
             raise
@@ -755,9 +751,6 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
         track_gen.plugin.PluginLoadError: the generator belongs to a quarantined
             plugin.
     """
-    from ..plugin import registry as _default_registry  # noqa: PLC0415
-    from ..plugin.stage import _is_stage  # noqa: PLC0415
-    from ..stages.gates import _default_order, _preferred  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
     if on_invalid not in ("keep", "poison"):
@@ -849,7 +842,6 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
         gen_name = gen_in.name if gen_in is not None else name
         gen_params = gen_in.params if gen_in is not None else generator_params
         gen_writes, gen_provides = _declared(reg, "generator", gen_name, gen_params)
-        from ..stages.channels import is_plugin_channel  # noqa: PLC0415
 
         gen_attrs = [ch for ch in gen_writes.values()
                      if is_plugin_channel(ch) and ch.startswith("raw.")]
@@ -975,7 +967,6 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
     else:
         carry_attrs = False
     if anchors and stage:
-        from ..stages.channels import is_plugin_channel  # noqa: PLC0415
 
         carry_attrs = order_ref is not None and order_ref.name == "raw" and any(
             is_plugin_channel(ch) and ch.startswith("anchors.")

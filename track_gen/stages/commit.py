@@ -54,6 +54,8 @@ from __future__ import annotations
 
 import warp as wp
 
+from ..results import GateSequence
+
 __all__ = ["ENV_FIELDS", "GATE_ENV_FIELDS", "GATE_POINT_FIELDS", "POINT_FIELDS"]
 
 #: The per-point ``Track`` fields the commit holds / restores / poisons.
@@ -545,8 +547,6 @@ def _commit_envs(result, fail, *, poison: bool, ctx) -> None:
         poison: ``on_invalid="poison"`` semantics.
         ctx: The :class:`~track_gen.exec.LaunchContext` to launch on.
     """
-    from ..results import GateSequence  # noqa: PLC0415 - avoid an import cycle
-
     lay = result.validate()
     E, S = int(lay.num_envs), int(lay.stride)
     gates = isinstance(result, GateSequence)

@@ -45,6 +45,7 @@ from ..plugin.params import NoParams
 from ..plugin.stage import CaptureClass, Stage
 from . import params as _p
 from ._common import _Builtin, _carry_ops, _tables
+from .channels import GATE_FAIL_BITS
 
 __all__ = ["CATALOGUE_STAGES", "GATE_EXPORTS", "REGISTRY_STAGES"]
 
@@ -645,8 +646,6 @@ class GateValidityDefault(_Builtin):
     writes = {"valid": "gates.valid", "fail": "valid.fail"}
 
     def build(self, b, p):
-        from .channels import GATE_FAIL_BITS  # noqa: PLC0415
-
         ins = [b.read(port) for port in ("position", "tangent", "forward", "orientation",
                                          "half_size", "left", "right", "count")]
         valid = b.write("valid", wp.int32)

@@ -62,6 +62,9 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Mapping
 
 import warp as wp
 
+from ..ops.hash import hash32_host
+from .params import _check_params_class, _static_view
+
 from .._types.layout import Layout
 from .channels import (
     CHANNELS,
@@ -439,8 +442,6 @@ def _fnv1a_32(data: bytes) -> int:
 
 def _salt_of(stage_id: str, stream: str) -> int:
     """``hash32_host(fnv1a_32(f"{stage_id}/{stream}"))``: frozen for API_VERSION 1."""
-    from ..ops.hash import hash32_host  # noqa: PLC0415 - keep plugin import light
-
     return hash32_host(_fnv1a_32(f"{stage_id}/{stream}".encode()))
 
 
@@ -1085,8 +1086,6 @@ def _check_stage(cls, *, kind: "str | None" = None, api_version: int = 1,
                  builtin: bool = False) -> str:
     """The registration rules of a Stage class; returns its kind. ``builtin`` (a stage
     shipped with track_gen) is exempt from the per-kind write rule only."""
-    from .params import _check_params_class  # noqa: PLC0415
-
     if isinstance(cls, Stage):
         raise TypeError(f"register the Stage class, not an instance: "
                         f"registry.add({type(cls).__name__})")
@@ -1213,8 +1212,6 @@ def _declared_of(spec, params) -> "tuple[Mapping[str, str], frozenset]":
         return {}, frozenset()
     if spec.kind != "generator" or not _overrides_declare(spec):
         return dict(spec.writes), frozenset(spec.provides)
-    from .params import _static_view  # noqa: PLC0415
-
     view = _static_view(params if params is not None else spec.Params())
     got = spec.declare(view)
     try:

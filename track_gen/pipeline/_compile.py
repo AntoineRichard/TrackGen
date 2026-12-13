@@ -52,22 +52,20 @@ from ._validate import (
     _stage_bounds,
     _stage_hints,
 )
+from . import legacy
+from ._binding import _StageGenerator, bind_generator, param_table
 from .program import _PROGRAM_TOKEN, InputInfo, Program
 from .spec import PipelineSpec
+
 
 def _bind(spec: PipelineSpec, registry):
     """The generator binding of ``spec`` (its first stage): a gate generator through
     ``legacy.gate_generator_config(spec)``, a centerline generator (a track pipeline, or
     the stations source of a gate pipeline) through ``legacy.generator_config(spec)``."""
-    from ._binding import bind_generator
-    from . import legacy  # noqa: PLC0415
-
     if spec.stages[spec._generator_index()].kind == _GATE_GENERATOR:
         return bind_generator(_GATE_GENERATOR, legacy.gate_generator_config(spec),
                               registry=registry)
     return bind_generator(_GENERATOR, legacy.generator_config(spec), registry=registry)
-
-
 
 
 def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
@@ -75,8 +73,6 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
     """:func:`build` with the generator already bound (the facades pass their own
     binding and run config, and ``register=False``: they register the result with
     :func:`_register_result` once their own construction, warm-up included, is done)."""
-    from ._binding import _StageGenerator, param_table
-
     # -- 1-5: host-side checks, nothing allocated --------------------------------------
     _check_spec_shape(spec)
     _check_topology(spec, registry)
