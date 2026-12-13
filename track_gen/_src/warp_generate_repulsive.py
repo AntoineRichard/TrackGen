@@ -1082,6 +1082,10 @@ class Repulsive(Stage):
     output = "centerline"
     capture = CaptureClass.BOUNDED
     Params = RepulsiveParams
+    _private_channels = types.MappingProxyType({
+        "gen.repulsive.barriers": (RepulsiveBarriers, "env"),
+    })
+    _required_post_validity = (("post_validity", "repulsive_barriers"),)
     writes = {"xy": "raw.xy", "valid": "gen.valid", "barriers": "gen.repulsive.barriers"}
 
     def capacity(self, params, layout):
@@ -1104,7 +1108,7 @@ class Repulsive(Stage):
 
     def build(self, b, p):
         cfg = self._run_view(p, num_envs=b.E, scale=b.scale, device=str(b.device))
-        cfg._repulsive_half_width = getattr(b, "_repulsive_half_width", 0.0)
+        cfg._repulsive_half_width = float(b._plan_hint("constant_half_width", 0.0))
         scratch = _alloc_repulsive_scratch(cfg, alloc=b.scratch)
         xy = b.write("xy", wp.vec2f, per="raw")
         valid = b.write("valid", wp.int32)

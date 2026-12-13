@@ -37,15 +37,20 @@ def test_other_generators_have_no_repulsive_barrier_channel_or_fail_bits():
 def test_repulsive_rejects_geometry_changes_after_final_barrier_check():
     spec = _spec()
     spec = dataclasses.replace(spec, stages=(*spec.stages, StageRef("relax", "xpbd", id="late_relax")))
-    with pytest.raises(PlanError, match="Repulsive.*after.*validity"):
+    with pytest.raises(PlanError, match=r"geometry changes after .*post_validity\.repulsive_barriers"):
         build(spec, prepare=False)
 
 
 def test_repulsive_cannot_omit_final_barrier_check():
     spec = _spec()
-    spec = dataclasses.replace(spec, stages=tuple(s for s in spec.stages if s.kind != "validity"))
-    with pytest.raises(PlanError, match="Repulsive requires validity.default"):
-        build(spec, prepare=False)
+    no_post = dataclasses.replace(
+        spec, stages=tuple(s for s in spec.stages if s.kind != "post_validity"))
+    with pytest.raises(PlanError, match=r"requires post_validity\.repulsive_barriers"):
+        build(no_post, prepare=False)
+    no_validity = dataclasses.replace(
+        spec, stages=tuple(s for s in spec.stages if s.kind != "validity"))
+    with pytest.raises(PlanError, match=r"reads '(track\.valid|valid\.fail)'"):
+        build(no_validity, prepare=False)
 
 
 @pytest.mark.parametrize("policy", ["keep", "poison"])
@@ -90,7 +95,7 @@ def test_repulsive_barrier_check_is_capture_safe_and_zero_mask_preserves_output(
 def test_repulsive_solver_receives_constant_finished_width_reservation():
     program = build(_spec(), prepare=False)
     builder = program._binding.pipeline_spec._built.builder
-    assert getattr(builder, "_repulsive_half_width", 0.0) == 0.1
+    assert builder._plan_hint("constant_half_width", 0.0) == 0.1
 
 
 def test_repulsive_validity_binds_caller_owned_view_without_touching_neighbors():
@@ -130,5 +135,101 @@ def test_repulsive_barrier_failure_preserves_unselected_rows():
 def test_repulsive_lift_cannot_export_geometry_other_than_the_checked_band():
     spec = _spec()
     spec = spec.replace("lift", StageRef("lift", "flat", ports={"outer": "cl.normal2"}))
-    with pytest.raises(PlanError, match="Repulsive.*lift.*band.outer2"):
+    with pytest.raises(PlanError, match=r"lift must export the final checked band\.outer2"):
         build(spec, prepare=False)
+
+
+def test_repulsive_gate_pipeline_runs_without_post_validity():
+    spec = presets.gates(generator="repulsive", num_envs=1, device="cpu", max_gates=16,
+                         num_points=16, generator_params=_KW)
+    assert not any(s.kind == "post_validity" for s in spec.stages)
+    program = build(spec)
+    out = program.run()
+    assert out.count.shape == (1,)
+
+
+def test_repulsive_post_validity_rejects_port_rewiring_and_private_channel_spoofing():
+    import warp as wp
+    from track_gen.plugin import NoParams, Stage, registry
+
+    spec = _spec()
+    rewired = spec.replace(
+        "post_validity",
+        StageRef("post_validity", "repulsive_barriers", ports={"outer": "cl.normal2"}),
+    )
+    with pytest.raises(PlanError, match=r"must read the final band\.outer2 through port 'outer'"):
+        build(rewired, prepare=False)
+
+    class _SpoofValidity(Stage):
+        kind = "validity"
+        name = "test.spoof_barriers"
+        Params = NoParams
+        reads = {"fail": "valid.fail", "count": "cl.count"}
+        writes = {"fail": "valid.fail"}
+
+        def build(self, b, p):
+            b.read("fail")
+            b.write("fail", wp.int32)
+            return lambda ctx: None
+
+    with registry.scoped() as reg:
+        reg.add(_SpoofValidity)
+        spoofed = dataclasses.replace(
+            spec,
+            stages=(
+                *spec.stages[:-2],
+                StageRef("validity", "test.spoof_barriers", id="spoof",
+                         ports={"count": "gen.repulsive.barriers"}),
+                *spec.stages[-2:],
+            ),
+        )
+        with pytest.raises(PlanError, match=r"gen\.repulsive\.barriers"):
+            build(spoofed, prepare=False)
+
+
+def test_repulsive_post_validity_preserves_plugin_bits_and_exports_valid_directly():
+    import warp as wp
+    from track_gen.plugin import NoParams, Stage, registry
+
+    # 1. Direct export: post_validity.repulsive_barriers is the final writer of both
+    #    track.valid and valid.fail, so Track.valid binds directly with no derive launch.
+    program = build(_spec())
+    assert program.channels["track.valid"][-1] == "post_validity"
+    assert program.channels["valid.fail"][-1] == "post_validity"
+    assert program._commit.derive_valid is False
+
+    # 2. Intermediate plugin validity check: bit 10 set before post_validity must be
+    #    preserved in fail_mask AND drive valid == 0.
+    @wp.kernel
+    def _set_bit_k(fail_in: wp.array(dtype=wp.int32),
+                   fail_out: wp.array(dtype=wp.int32), bit: int):
+        e = wp.tid()
+        fail_out[e] = fail_in[e] | (1 << bit)
+
+    class _AlwaysFailBit(Stage):
+        kind = "validity"
+        name = "test.always_fail_bit"
+        Params = NoParams
+        reads = {"fail": "valid.fail"}
+        writes = {"fail": "valid.fail"}
+
+        def build(self, b, p):
+            fin = b.read("fail")
+            fout = b.write("fail", wp.int32)
+            bit = b.fail_bit("test_plugin_fail")
+            n = int(b.layout.num_envs)
+            return lambda ctx: ctx.launch(_set_bit_k, n, [fin, fout, bit])
+
+    with registry.scoped() as reg:
+        reg.add(_AlwaysFailBit)
+        spec = presets.track(
+            generator="repulsive", num_envs=1, device="cpu", n_max=512, num_points=16,
+            generator_params=_KW, half_width=0.1,
+            checks=("default", "test.always_fail_bit"),
+        )
+        prog = build(spec)
+        out = prog.run()
+        bit = prog.fail_bits["test_plugin_fail"]
+        assert int(out.fail_mask.numpy()[0]) & (1 << bit)
+        assert int(out.valid.numpy()[0]) == 0
+

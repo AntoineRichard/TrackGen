@@ -165,6 +165,9 @@ def _to_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
                      spec=binding.spec)
     width = () if "half_width" in provides else (
         StageRef("width", "constant", params=sp.WidthConstantParams.from_legacy(cfg)),)
+    post_validity = tuple(
+        StageRef(k, n) for k, n in getattr(binding.spec, "_required_post_validity", ())
+    )
     stages = (
         StageRef("generator", binding.name, params=binding.params,
                  capacity={"raw": int(cfg.num_points)}),
@@ -177,6 +180,7 @@ def _to_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
         StageRef("offset", "default", params=sp.OffsetParams.from_legacy(cfg)),
         *(() if "z" in provides else (elevation,)),
         StageRef("validity", "default", params=sp.ValidityParams.from_legacy(cfg)),
+        *post_validity,
         StageRef("lift", "flat", params=sp.LiftFlatParams.from_legacy(cfg))
         if profile == "flat" and "z" not in provides else StageRef("lift", "elevated"),
     )

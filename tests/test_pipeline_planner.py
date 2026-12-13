@@ -575,8 +575,8 @@ def test_catalogue_rules(catalogue):
     # PR11 added the gate pipeline's built-in kinds and opened order / stations; PR13b
     # the param writers (randomize.uniform).
     assert stages.available() == ["carry", "frames", "gate_arclen", "gate_frames",
-                                  "gate_relax", "lift", "normalize", "offset", "randomize",
-                                  "resample", "tangents"]
+                                  "gate_relax", "lift", "normalize", "offset",
+                                  "post_validity", "randomize", "resample", "tangents"]
     assert stages.available("lift") == ["elevated", "flat", "gates"]
     assert stages.OPEN_KINDS == ("relax", "width", "elevation", "validity", "order",
                                  "stations")

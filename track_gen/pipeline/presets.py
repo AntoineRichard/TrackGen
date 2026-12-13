@@ -167,6 +167,19 @@ def _preferred_relax(reg, name: str) -> str:
     return str(dict(getattr(spec, "preferred", {}) or {}).get("relax", "xpbd"))
 
 
+def _required_post_validity(reg, name: str) -> "tuple[tuple[str, str], ...]":
+    """Track-pipeline post-validity stages declared by generator ``name``."""
+    from ..plugin.stage import _is_stage  # noqa: PLC0415
+
+    try:
+        spec = _lookup(reg, "generator", name)
+    except Exception:  # noqa: BLE001 - a quarantined plugin: build reports it
+        return ()
+    if spec is None or not _is_stage(spec):
+        return ()
+    return tuple(getattr(spec, "_required_post_validity", ()) or ())
+
+
 def _has_half_width_field(reg, name: str) -> bool:
     """Whether width stage ``name``'s Params class has a ``half_width`` field
     (``width.constant``, a plugin width like ``acme.ripple``)."""
@@ -441,6 +454,11 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
                          f"pipelines); a track's flat altitude is lift.flat's: pass "
                          f"z_base= to presets.track")
     provided_z = "z" in provides
+    existing_checks = {(r.kind, r.name) for r in check_refs}
+    post_validity = tuple(
+        StageRef(k, n) for k, n in _required_post_validity(reg, gen.name)
+        if (k, n) not in existing_checks
+    )
     stages = (
         gen,
         StageRef("resample", "constant_spacing", params={"spacing": step}),
@@ -451,6 +469,7 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
         StageRef("offset", "default"),
         *(() if provided_z else (elev_ref,)),
         *check_refs,
+        *post_validity,
         StageRef("lift", "flat", params={"z_base": float(z_base)})
         if flat and not provided_z else StageRef("lift", "elevated"),
     )

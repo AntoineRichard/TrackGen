@@ -182,3 +182,60 @@ def finished_band_validity_inplace(ctx, outer, inner, count, barriers, stride,
     """OR exact finite-width barrier failures into the existing validity outputs."""
     ctx.launch(_finished_band_validity_k, int(count.shape[0]),
                [outer, inner, count, barriers, int(stride), valid, fail])
+
+
+@wp.kernel
+def _finished_band_validity_oop_k(outer: wp.array(dtype=wp.vec2f),
+                                  inner: wp.array(dtype=wp.vec2f),
+                                  count: wp.array(dtype=wp.int32),
+                                  barriers: wp.array(dtype=RepulsiveBarriers), stride: int,
+                                  valid_in: wp.array(dtype=wp.int32),
+                                  fail_in: wp.array(dtype=wp.int32),
+                                  valid_out: wp.array(dtype=wp.int32),
+                                  fail_out: wp.array(dtype=wp.int32)):
+    e = wp.tid()
+    m = barriers[e]
+    n = count[e]
+    scale = m.size
+    disc_bad = int(0)
+    wall_bad = int(0)
+    radius = m.domain_radius * scale
+    center = m.domain_center * scale
+    limit = wp.float64(radius) - _tolerance(radius)
+    if not wp.isfinite(scale) or scale <= 0.0 or not wp.isfinite(radius) or limit <= 0.0:
+        wall_bad = 1
+    if n < 3 or n > stride:
+        wall_bad = 1
+    else:
+        for i in range(n):
+            j = (i + 1) % n
+            a = outer[e * stride + i]
+            b = outer[e * stride + j]
+            c = inner[e * stride + j]
+            d = inner[e * stride + i]
+            da = wp.vec2d(a) - wp.vec2d(center)
+            dd = wp.vec2d(d) - wp.vec2d(center)
+            da2 = wp.dot(da, da)
+            dd2 = wp.dot(dd, dd)
+            if not wp.isfinite(da2) or not wp.isfinite(dd2) or da2 > limit * limit or dd2 > limit * limit:
+                wall_bad = 1
+            for k in range(m.count):
+                r = m.disc_radii[m.offset + k] * scale
+                if r > 0.0:
+                    p = m.disc_centers[m.offset + k] * scale
+                    if not road_cell_disc_clear(a, b, c, d, p, r):
+                        disc_bad = 1
+                elif not wp.isfinite(r) or r < 0.0:
+                    disc_bad = 1
+    own = (disc_bad << 8) | (wall_bad << 9)
+    combined = fail_in[e] | own
+    fail_out[e] = combined
+    valid_out[e] = int(0) if (combined != 0 or valid_in[e] == 0) else int(1)
+
+
+def finished_band_validity_out_of_place(ctx, outer, inner, count, barriers, stride,
+                                        valid_in, fail_in, valid_out, fail_out) -> None:
+    """Out-of-place barrier validity rewrite for ``post_validity.repulsive_barriers``."""
+    ctx.launch(_finished_band_validity_oop_k, int(count.shape[0]),
+               [outer, inner, count, barriers, int(stride),
+                valid_in, fail_in, valid_out, fail_out])

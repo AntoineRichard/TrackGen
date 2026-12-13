@@ -62,7 +62,6 @@ from typing import TYPE_CHECKING, Any, Callable, ClassVar, Mapping
 
 import warp as wp
 
-from .._src.repulsive_clearance import RepulsiveBarriers
 from .._types.layout import Layout
 from .channels import (
     CHANNELS,
@@ -139,8 +138,18 @@ class InputInfo:
     stage_id: "str | None"
 
 # The channels a PR8 generator stage may write: name -> (dtype, per).
-_GENERATOR_CHANNELS = {"raw.xy": (wp.vec2f, "raw"), "gen.valid": (wp.int32, "env"),
-                       "gen.repulsive.barriers": (RepulsiveBarriers, "env")}
+_GENERATOR_CHANNELS = {"raw.xy": (wp.vec2f, "raw"), "gen.valid": (wp.int32, "env")}
+
+
+@dataclasses.dataclass(frozen=True)
+class _PostValidityContract:
+    """Private declarative invariant contract for built-in post-validity stages."""
+
+    required_channel: str
+    single_writer_channel: bool = True
+    locked_read_ports: Mapping[str, str] = MappingProxyType({})
+    frozen_channels_after: frozenset = frozenset()
+    required_lift_sources: Mapping[str, tuple[str, str]] = MappingProxyType({})
 # The catalogue attributes a centerline generator may provide (roadmap PR13a): channel ->
 # the ``provides`` name. Carried to cl.<attr> by the constant-spacing resample.
 _RAW_PROVIDABLE = {"raw.z": "z", "raw.half_width": "half_width"}
@@ -374,6 +383,10 @@ class Stage(abc.ABC):
     output: ClassVar["str | None"] = None
     api_version: ClassVar[int] = 1
     seeded: ClassVar[bool] = True
+    # Private built-in-only extension hooks (not part of the third-party plugin surface).
+    _private_channels: ClassVar[Mapping[str, tuple[object, str]]] = MappingProxyType({})
+    _required_post_validity: ClassVar[tuple[tuple[str, str], ...]] = ()
+    _post_validity_contract: ClassVar["_PostValidityContract | None"] = None
 
     @classmethod
     def capture_class(cls, params) -> CaptureClass:
@@ -457,7 +470,8 @@ class StageBuilder:
     def __init__(self, *, _token=None, stage, params, layout: Layout, scale: float,
                  seed: "wp.array", raw: int, outputs: Mapping[str, "wp.array"],
                  dynamic: Mapping[str, tuple], reserved_inputs=("regen_mask",),
-                 stage_id: str = _STAGE_ID, plan=None, capture=None) -> None:
+                 stage_id: str = _STAGE_ID, plan=None, capture=None,
+                 plan_hints: "Mapping[str, Any] | None" = None) -> None:
         if _token is not _BUILDER_TOKEN:
             raise TypeError("StageBuilder is created by the orchestrator (TrackGenerator); "
                             "a Stage receives one in build()")
@@ -493,7 +507,12 @@ class StageBuilder:
         # versions and the channel catalogue. None for a generator Stage built by the
         # PR8 adapter: the generator subset below, unchanged.
         self._plan = plan
+        self._plan_hints = MappingProxyType(dict(plan_hints or {}))
         self._closed = False
+
+    def _plan_hint(self, name: str, default: Any = None) -> Any:
+        """Read-only planning hint supplied by the planner (built-in stages only)."""
+        return self._plan_hints.get(name, default)
 
     def __repr__(self) -> str:
         return (f"StageBuilder(stage={type(self._stage).__name__}, E={self.E}, "
@@ -572,7 +591,8 @@ class StageBuilder:
         if port in self._written:
             raise ValueError(f"port {port!r} ({channel!r}) is already written; call "
                              f"write() once per port")
-        if channel not in _GENERATOR_CHANNELS:
+        private = getattr(type(self._stage), "_private_channels", {})
+        if channel not in _GENERATOR_CHANNELS and channel not in private:
             if not _is_raw_attribute(channel):
                 raise ValueError(f"channel {channel!r} is not a generator channel; a "
                                  f"generator stage writes {sorted(_GENERATOR_CHANNELS)} "
@@ -581,7 +601,8 @@ class StageBuilder:
             return self._adapter_attribute(port, channel, dtype, per, interp, export)
         if interp is not None or (export is not False and export is not None):
             _check_family_write(channel, dtype, interp, export, first=True, per=per)
-        want_dtype, want_per = _GENERATOR_CHANNELS[channel]
+        want_dtype, want_per = (_GENERATOR_CHANNELS[channel]
+                                if channel in _GENERATOR_CHANNELS else private[channel])
         dtype = want_dtype if dtype is None else dtype
         per = want_per if per is None else per
         if dtype is not want_dtype:
@@ -1124,7 +1145,9 @@ def _check_stage(cls, *, kind: "str | None" = None, api_version: int = 1,
     if dict(cls.reads):
         raise ValueError(f"Stage {label}.reads must be empty (a generator reads no "
                          f"channel)")
-    _check_generator_ports(f"Stage {label}", writes, cls.provides)
+    private = getattr(cls, "_private_channels", {}) if builtin else {}
+    _check_generator_ports(f"Stage {label}", writes, cls.provides,
+                           private_channels=private)
     if cls.topology not in ("closed", "any"):
         raise ValueError(f"Stage {label}.topology must be 'closed' or 'any', got "
                          f"{cls.topology!r}")
@@ -1154,12 +1177,15 @@ def _check_centerline_preferred(cls, label: str) -> None:
                          f"'none', got {relax!r}")
 
 
-def _check_generator_ports(label: str, writes: Mapping, provides) -> None:
+def _check_generator_ports(label: str, writes: Mapping, provides, *,
+                           private_channels: "Mapping | None" = None) -> None:
     """The port rules of a centerline generator's ``writes`` / ``provides`` (its class
     attributes at registration, its :meth:`Stage.declare` result at bind time)."""
+    private = private_channels or {}
     channels = list(writes.values())
     bad = sorted(str(c) for c in channels
-                 if c not in _GENERATOR_CHANNELS and not _is_raw_attribute(c))
+                 if c not in _GENERATOR_CHANNELS and c not in private
+                 and not _is_raw_attribute(c))
     if bad:
         raise ValueError(f"{label}.writes: channels {bad} are not generator "
                          f"channels; a generator writes {sorted(_GENERATOR_CHANNELS)}, the "

@@ -67,7 +67,9 @@ def _check_builtin_stage(cls) -> None:
     if cls.output is not None or frozenset(cls.provides):
         raise ValueError(f"Stage {label}: output / provides are not used by track stages")
     reads, writes = dict(cls.reads), dict(cls.writes)
-    bad = sorted(str(c) for c in (*reads.values(), *writes.values()) if c not in CHANNELS)
+    private = getattr(cls, "_private_channels", {})
+    bad = sorted(str(c) for c in (*reads.values(), *writes.values())
+                 if c not in CHANNELS and c not in private)
     if bad:
         raise ValueError(f"Stage {label}: unknown channels {bad}; channels: "
                          f"{sorted(CHANNELS)}")
@@ -138,12 +140,12 @@ scoped = _catalogue.scoped
 
 def register(catalogue) -> None:
     """Add the built-in stages of the kinds NOT open to plugins (resample, frames,
-    offset, lift, normalize, carry, gate_relax, gate_arclen, tangents, gate_frames) to
-    ``catalogue`` (anything with ``add(cls)``)."""
-    from . import gates, randomize, track  # noqa: PLC0415
+    offset, lift, post_validity, normalize, carry, gate_relax, gate_arclen, tangents,
+    gate_frames) to ``catalogue`` (anything with ``add(cls)``)."""
+    from . import gates, randomize, repulsive, track  # noqa: PLC0415
 
-    for cls in (*track.CATALOGUE_STAGES, *gates.CATALOGUE_STAGES,
-                *randomize.CATALOGUE_STAGES):
+    for cls in (*track.CATALOGUE_STAGES, *repulsive.CATALOGUE_STAGES,
+                *gates.CATALOGUE_STAGES, *randomize.CATALOGUE_STAGES):
         catalogue.add(cls)
 
 

@@ -446,6 +446,11 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
                                 f"batch is {slot_layout}")
             slot = _Slot(i, sid, ref, cls, inst, binding.params, {}, {}, layout=slot_layout,
                          generator=kind)
+            if kind == "centerline":
+                try:
+                    slot.builtin = bool(reg.describe(_GENERATOR, ref.name).builtin)
+                except ValueError:
+                    slot.builtin = False
             if kind == "anchors":
                 slot.builtin = bool(reg.describe(_GATE_GENERATOR, ref.name).builtin)
                 slot.capacity = _check_capacity(cls, cls().capacity(
@@ -497,9 +502,7 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
             raise PlanError(f"{_label(ref)}: z_base={params.z_base!r} sets gate altitudes "
                             f"(gate pipelines); a track's flat altitude is lift.flat's "
                             f"z_base (presets.track(z_base=...))")
-        instance = ValidityDefault(repulsive_barriers=True) if cls is ValidityDefault \
-            and "gen.repulsive.barriers" in binding.writes.values() else None
-        slot = _Slot(i, sid, ref, cls, instance, params, {}, {}, builtin, ports=ports,
+        slot = _Slot(i, sid, ref, cls, None, params, {}, {}, builtin, ports=ports,
                      layout=slot_layout, centerline=centerline)
         if "anchors.xy" in {ports.get(p, ch) for p, ch in dict(cls.writes).items()}:
             slot.capacity = _check_capacity(cls, cls().capacity(_static_view(params),
@@ -793,6 +796,26 @@ def _carry_set(s: _Slot, carries, versions, images, later: set,
     return pairs, extra
 
 
+def _slot_private_channels(slot) -> dict:
+    """Private channels declared by a built-in stage or built-in generator spec."""
+    if not slot.builtin:
+        return {}
+    src = (
+        getattr(slot.instance.binding, "spec", None)
+        if slot.generator is not None and slot.instance is not None
+        else slot.cls
+    )
+    return dict(getattr(src, "_private_channels", {}) or {})
+
+
+def _private_channels_of(slots) -> dict:
+    """All private channels declared by built-in stages/generators in ``slots``."""
+    out: dict = {}
+    for s in slots:
+        out.update(_slot_private_channels(s))
+    return out
+
+
 def _plan_channels(slots, gate: bool = False) -> "dict[str, list[str]]":
     """Resolve the ports (and each carrier's implicit carry ports) and walk the channel
     versions; returns ``channel -> [writer ids]`` (the seed's writer is the prologue)."""
@@ -801,8 +824,10 @@ def _plan_channels(slots, gate: bool = False) -> "dict[str, list[str]]":
     from ..stages.channels import (PER_CLASS, is_plugin_channel,  # noqa: PLC0415
                                    required_port_domain)
 
+    private = _private_channels_of(slots)
+
     def known(ch) -> bool:
-        return ch in CHANNELS or is_plugin_channel(ch)
+        return ch in CHANNELS or ch in private or is_plugin_channel(ch)
 
     versions: dict = {SEED: [_PROLOGUE]}
     images: dict = {}                    # carried image channel -> carrier id
@@ -892,15 +917,16 @@ def _plan_channels(slots, gate: bool = False) -> "dict[str, list[str]]":
             for src in extra:
                 reads["~" + src] = src
             s.carries = tuple(pairs)
+        own_private = _slot_private_channels(s)
         for p, ch in reads.items():
-            if not known(ch):
+            if not known(ch) or (ch in private and ch not in own_private):
                 raise PlanError(f"{_label(ref)} reads unknown channel {ch!r} (port {p!r})")
             if ch not in versions:
                 raise PlanError(f"{_label(ref)} reads {ch!r} (port {p!r}), but no earlier "
                                 f"stage writes it{_missing_hint(ch, s, slots, gate)}")
         seen: dict = {}
         for p, ch in writes.items():
-            if not known(ch):
+            if not known(ch) or (ch in private and ch not in own_private):
                 raise PlanError(f"{_label(ref)} writes unknown channel {ch!r} (port {p!r})")
             if ch == SEED:
                 raise PlanError(f"{_label(ref)} writes {SEED!r}: only the Program's "
@@ -1026,47 +1052,65 @@ def _check_fail_start(slots, writers) -> None:
             f"split built-in checks")
 
 
-def _check_repulsive_clearance(slots, writers, gate: bool) -> None:
-    """Repulsive's mandatory check reads the final offset geometry and metadata."""
-    from ..stages.track import ValidityDefault, WidthConstant  # noqa: PLC0415
+def _check_post_validity_contracts(slots, writers, gate: bool) -> None:
+    """Enforce ``_required_post_validity`` and ``_post_validity_contract`` hooks
+    declared by built-in generators and post-validity stages (track pipelines)."""
+    from ..stages.track import WidthConstant  # noqa: PLC0415
 
-    channel = "gen.repulsive.barriers"
-    if channel not in writers or gate:
+    if gate:
         return
-    checks = [s for s in slots if s.cls is ValidityDefault
-              and s.reads.get("barriers") == channel]
-    if not checks:
-        raise PlanError("Repulsive requires validity.default to check its finished road barriers")
-    check = checks[-1]
-    for port, expected in (("outer", "band.outer2"), ("inner", "band.inner2"),
-                           ("count", "cl.count")):
-        if check.reads.get(port) != expected:
-            raise PlanError(f"Repulsive validity.default must read the final {expected} "
-                            f"through port {port!r}")
-    geometry = {"cl.xy", "cl.count", "cl.half_width", "band.outer2", "band.inner2"}
-    for s in slots[check.index + 1:]:
-        if geometry.intersection(s.writes.values()):
-            raise PlanError(f"Repulsive geometry changes after validity.default in "
-                            f"{_label(s.ref)}; move it before validity")
-    if len(writers[channel]) != 1:
-        raise PlanError("Repulsive barrier metadata must come directly from the generator")
-    # The exported 3D borders must lift the same final 2D cells that were checked.
-    # Rewiring a lift to arbitrary vec2 channels would otherwise bypass the proof.
-    for output, port, expected in (("track.outer", "outer", "band.outer2"),
-                                    ("track.inner", "inner", "band.inner2")):
-        owner = writers.get(output, (None,))[-1]
-        lift = next((s for s in slots if s.id == owner), None)
-        source_owner = writers.get(expected, (None,))[-1]
-        source = next((s for s in slots if s.id == source_owner), None)
-        if lift is None or lift.ref.kind != "lift" or lift.reads.get(port) != expected \
-                or source is None or source.index >= lift.index:
-            raise PlanError(f"Repulsive lift must export the final checked {expected}")
-    # A static hint may reserve known width during growth; the actual band check
-    # remains authoritative after resampling, relaxation, and variable-width stages.
-    widths = [s for s in slots[:check.index] if "cl.half_width" in s.writes.values()
+    gen = _gen_slot(slots)
+    spec = getattr(getattr(gen.instance, "binding", None), "spec", None)
+    # Generic static hint: any generator may inspect b._plan_hint("constant_half_width")
+    # when a constant width stage is the final pre-validity writer of cl.half_width.
+    first_validity = next(
+        (s.index for s in slots if s.ref.kind == "validity"), len(slots))
+    widths = [s for s in slots[:first_validity]
+              if "cl.half_width" in s.writes.values()
               and getattr(s.cls, "_carries", None) is None]
     if widths and widths[-1].cls is WidthConstant:
-        _gen_slot(slots).instance.repulsive_half_width = float(widths[-1].params.half_width)
+        gen.instance.plan_hints["constant_half_width"] = float(
+            widths[-1].params.half_width)
+    required = tuple(getattr(spec, "_required_post_validity", ()) or ()) if gen.builtin \
+        else ()
+    for kind, name in required:
+        checks = [s for s in slots if s.ref.kind == kind and s.ref.name == name]
+        if not checks:
+            raise PlanError(
+                f"{_label(gen.ref)} requires {kind}.{name} to validate its "
+                f"post-validity contract")
+        check = checks[-1]
+        contract = getattr(check.cls, "_post_validity_contract", None)
+        if contract is None:
+            continue
+        if contract.required_channel is not None:
+            ch = contract.required_channel
+            if contract.single_writer_channel and writers.get(ch) != [gen.id]:
+                raise PlanError(
+                    f"{_label(gen.ref)}: metadata channel {ch!r} must come "
+                    f"directly from the generator")
+        for port, expected in contract.locked_read_ports.items():
+            if check.reads.get(port) != expected:
+                raise PlanError(
+                    f"{_label(gen.ref)}: {_label(check.ref)} must read the final "
+                    f"{expected} through port {port!r}")
+        geometry = frozenset(contract.frozen_channels_after)
+        for s in slots[check.index + 1:]:
+            if geometry.intersection(s.writes.values()):
+                raise PlanError(
+                    f"{_label(gen.ref)}: geometry changes after {_label(check.ref)} "
+                    f"in {_label(s.ref)}; move it before {_label(check.ref)}")
+        for output, (port, expected) in contract.required_lift_sources.items():
+            owner = writers.get(output, (None,))[-1]
+            lift = next((s for s in slots if s.id == owner), None)
+            source_owner = writers.get(expected, (None,))[-1]
+            source = next((s for s in slots if s.id == source_owner), None)
+            if lift is None or lift.ref.kind != "lift" \
+                    or lift.reads.get(port) != expected \
+                    or source is None or source.index >= lift.index:
+                raise PlanError(
+                    f"{_label(gen.ref)}: lift must export the final checked "
+                    f"{expected}")
 
 
 def _check_gate_fail_start(slots, writers) -> None:
@@ -1185,6 +1229,7 @@ class _Plan:
         self.current: dict = {}               # channel -> latest version
         self.versions: dict = {}              # channel -> [(index, stage_id, array)]
         self.plugin_channels: dict = {}       # plugin channel -> (dtype, per)
+        self.private_channels: dict = {}      # built-in private channel -> (dtype, per)
         self.fail_bits: dict = {}             # bit name -> bit index (assignment order)
         self.fail_owner: dict = {}            # bit name -> stage id
         self.bits_of: dict = {}               # stage id -> [bit names]
@@ -1320,6 +1365,9 @@ class _StagePlan:
         c = CHANNELS.get(name)
         if c is not None:
             return c.dtype, c.per
+        priv = self._plan.private_channels.get(name)
+        if priv is not None:
+            return priv
         return self._plan.plugin_channels.get(name)
 
     def declared_channel(self, port: str) -> "str | None":
@@ -1864,7 +1912,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
     if spec.require_caller_capturable:
         _check_caller_capturable(slots, caps, binding)
     writers = _plan_channels(slots, gate)
-    _check_repulsive_clearance(slots, writers, gate)
+    _check_post_validity_contracts(slots, writers, gate)
     if gate:
         _check_provided(slots)
     kind.check_exports(writers)
@@ -1906,6 +1954,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
     regen_mask = wp.zeros(E, dtype=wp.int32, device=dev)
     plan = _Plan(layout, raw, dev, writers, bound, n_max=int(batch.n_max),
                  max_gates=batch.max_gates, anchors=A)
+    plan.private_channels = _private_channels_of(slots)
     plan.bound_attrs = {f"{kind.domain}.{key}": arr for key, arr in out_attrs.items()}
     plan.slot_ids = [s.id for s in slots]
     plan.resamplers = tuple(s.index for s in slots if s.generator is None and getattr(

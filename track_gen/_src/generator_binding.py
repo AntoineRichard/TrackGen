@@ -278,7 +278,7 @@ class _StageGenerator:
                         "through TrackGenerator")
 
     def build(self, *, seed, out_xy, out_valid, resolve=None,
-              drawn=None, repulsive_half_width=0.0) -> _BuiltStage:
+              drawn=None, plan_hints=None) -> _BuiltStage:
         """Allocate the dynamic-param arrays, run ``Stage.build`` on a StageBuilder bound
         to the orchestrator-owned outputs, and check its post-conditions. ``resolve``
         (the pipeline's generator slot): ``resolve(channel, dtype, interp,
@@ -314,8 +314,7 @@ class _StageGenerator:
         b = _new_builder(stage=self.stage, params=view, layout=self.layout,
                          scale=self.scale, seed=seed, raw=self.raw_points,
                          outputs=outputs, dynamic=dynamic, stage_id=_STAGE_ID,
-                         capture=self.capture)
-        b._repulsive_half_width = float(repulsive_half_width)
+                         capture=self.capture, plan_hints=plan_hints)
         b._declared_writes = types.MappingProxyType(dict(self.writes))
         enqueue = self.stage.build(b, view)
         _close_builder(b)
