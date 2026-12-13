@@ -1,7 +1,7 @@
 """Private numeric reference wrappers for pre-ops test inputs."""
 from __future__ import annotations
 from track_gen._kernels import warp_pipeline as _implementation
-from track_gen.pipeline import _legacy_inflate as _legacy_impl
+from tests._reference_generators import _legacy_inflate as _legacy_impl
 from track_gen._types.runtime import _init, _sync
 from track_gen.ops import resample as _ops_resample
 from track_gen.ops.resample import *

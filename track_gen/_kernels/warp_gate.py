@@ -34,7 +34,7 @@ from .collision_geom import _frame_quat, _safe_normalize3
 # Shared runtime helpers. _sync is re-exported for importers only: library code
 # syncs through ctx.sync() (a debug-only no-op unless TRACKGEN_DEBUG_SYNC=1).
 from .._types.runtime import _init as _initialize
-from .._types import GateGenConfig, Layout
+from .._types import Layout
 from ..results import GateSequence
 
 # The random_pairs order's salt (order.random_pairs).
@@ -646,14 +646,14 @@ def _finalize_validity_bars_k(
     fail[e] = f
 
 
-def alloc_gate_sequence(config: GateGenConfig) -> GateSequence:
-    """Allocate a fixed-stride gate sequence on ``config.device``: NaN per-gate fields,
+def alloc_gate_sequence(layout: Layout) -> GateSequence:
+    """Allocate a fixed-stride gate sequence for ``layout``: NaN per-gate fields,
     zero ``valid`` / ``count`` and a zero ``fail_mask`` (the buffer
     :func:`finalize_gate_sequence` writes the fail bits into by default)."""
     _initialize()
-    E = int(config.num_envs)
-    G = int(config.max_gates)
-    dev = str(config.device)
+    E = int(layout.num_envs)
+    G = int(layout.stride)
+    dev = str(layout.device)
     flat = E * G
 
     gates = GateSequence(
@@ -763,14 +763,19 @@ def tangents_from_positions(
     ctx.sync()
 
 
-def _gate_center_distance(config) -> float:
-    """``2 * gate_radius`` of a ``GateGenConfig`` or a Params with ``gate_radius``."""
-    return 2.0 * float(config.gate_radius)
+def _gate_center_distance(params) -> float:
+    """``2 * gate_radius`` of a Params object with ``gate_radius``."""
+    return 2.0 * float(params.gate_radius)
 
 
 def finalize_gate_sequence(
     gates: GateSequence,
-    config: GateGenConfig,
+    *,
+    min_gates: int = 4,
+    gate_radius: float = 0.025,
+    gate_width: float = 0.0,
+    gate_align: str = "yaw_only",
+    z_valid_grade: float = 0.0,
     fallbacks: "wp.array | None" = None,
     ctx: "LaunchContext | None" = None,
     fail: "wp.array | None" = None,
@@ -794,11 +799,11 @@ def finalize_gate_sequence(
     """
     _initialize()
     E = gates.count.shape[0]
-    G = int(config.max_gates)
+    G = int(gates.layout.stride)
     dev = str(gates.position.device)
     ctx = _resolve_ctx(ctx, dev)
-    min_center_distance = _gate_center_distance(config)
-    align_full = int(config.gate_align == "full_tangent")
+    min_center_distance = 2.0 * float(gate_radius)
+    align_full = int(gate_align == "full_tangent")
     if fallbacks is None:
         fallbacks = wp.empty(E, dtype=wp.int32, device=dev)
     if fail is None:
@@ -819,7 +824,7 @@ def finalize_gate_sequence(
             gates.right,
             gates.count,
             G,
-            float(config.gate_width),
+            float(gate_width),
             align_full,  # yaw_only (0) planar frames vs full_tangent (1)
             fallbacks,
             gates.position,
@@ -839,10 +844,10 @@ def finalize_gate_sequence(
             gates.right,
             gates.count,
             G,
-            int(config.min_gates),
+            int(min_gates),
             float(min_center_distance),
-            float(config.gate_width),
-            float(config.z_valid_grade),
+            float(gate_width),
+            float(z_valid_grade),
             gates.valid,
             fail,
         ],

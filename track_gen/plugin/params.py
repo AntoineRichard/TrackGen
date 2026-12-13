@@ -52,7 +52,7 @@ __all__ = ["NoParams", "ParamTable", "Params", "StageParams", "dynamic", "static
 # Field names a Params class may not use: its methods, and the names a later release may
 # give Params helpers (PipelineSpec.to_dict / from_dict serialise Params). Names starting
 # with "_" are reserved too.
-_RESERVED = frozenset({"validate", "from_legacy", "to_dict", "from_dict", "replace",
+_RESERVED = frozenset({"validate", "to_dict", "from_dict", "replace",
                        "schema", "fields", "describe"})
 _META = "tg"                      # metadata key marking a static()/dynamic() field
 _SCHEMA_URI = "https://json-schema.org/draft/2020-12/schema"
@@ -98,7 +98,7 @@ class Params:
 
     Subclasses must be decorated with ``@dataclasses.dataclass(frozen=True,
     kw_only=True)``; fields use :func:`static` or :func:`dynamic` (a plain field counts
-    as static). Reserved field names: ``validate``, ``from_legacy``, ``to_dict``,
+    as static). Reserved field names: ``validate``, ``to_dict``,
     ``from_dict``, ``replace``, ``schema``, ``fields``, ``describe`` and any name
     starting with ``_``.
 
@@ -120,16 +120,6 @@ class Params:
             layout: The run's :class:`~track_gen.results.Layout` (``num_envs``,
                 ``stride``, ``device``).
         """
-
-    @classmethod
-    def from_legacy(cls, cfg) -> "Params":
-        """Map a flat ``TrackGenConfig`` / ``GateGenConfig`` to this class.
-
-        Used when ``cfg.generator_params`` is ``None``. The default returns ``cls()``.
-        A plugin migrating off a ``TrackGenConfig`` subclass overrides it to read its
-        old flat fields (``getattr(cfg, "acme_x", default)``).
-        """
-        return cls()
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
@@ -252,15 +242,14 @@ def _check_params_class(cls, *, allow_dynamic: bool = True, owner: str = "") -> 
                              f"(reserved: {sorted(_RESERVED)} and names starting with '_')")
         if _field_default(f) is dataclasses.MISSING:
             raise TypeError(f"{name}.{f.name}{where} needs a default: every Params field "
-                            f"has one, so {name}() and from_legacy() always work")
+                            f"has one, so {name}() always works")
     for fld in _fields(cls):
         if fld.kind != "dynamic":
             continue
         if not allow_dynamic:
             raise TypeError(
-                f"{name}.{fld.name}{where} is dynamic: dynamic fields need a Stage "
-                f"(StageBuilder.param); a GeneratorSpec params= class "
-                f"takes static fields only")
+                f"{name}.{fld.name}{where} is dynamic: dynamic fields require a Stage "
+                f"(StageBuilder.param)")
         if fld.dtype is None:
             raise TypeError(
                 f"{name}.{fld.name}{where}: a dynamic field must be annotated float, int "
@@ -300,22 +289,18 @@ def _from_data(tp, v):
     return v
 
 
-def _coerce(cls, value, *, what: str, cfg=None, label: str = "generator_params") -> Params:
-    """Resolve a ``generator_params`` value to an instance of ``cls``.
+def _coerce(cls, value, *, what: str, label: str = "generator_params") -> Params:
+    """Resolve a ``generator_params`` / stage ``params`` value to an instance of ``cls``.
 
-    ``None`` -> ``cls.from_legacy(cfg)`` (``cls()`` without a config); an instance of
-    ``cls`` -> itself; a mapping -> ``cls(**mapping)`` (unknown keys raise), its values
-    converted by annotation (:func:`_from_data`: arrays -> tuples, enum values ->
-    members) so a schema-shaped mapping (JSON, YAML, Hydra) gives the same instance.
-    ``what`` names the selection in messages (e.g. ``"generator 'polar'"``), ``label``
-    the argument (``"generator_params"``; a pipeline stage's ``"params"``).
+    ``None`` -> ``cls()``; an instance of ``cls`` -> itself; a mapping -> ``cls(**mapping)``
+    (unknown keys raise), its values converted by annotation (:func:`_from_data`: arrays ->
+    tuples, enum values -> members) so a schema-shaped mapping (JSON, YAML, Hydra) gives
+    the same instance. ``what`` names the selection in messages (e.g.
+    ``"generator 'polar'"``), ``label`` the argument (``"generator_params"``; a pipeline
+    stage's ``"params"``).
     """
     if value is None:
-        params = cls.from_legacy(cfg) if cfg is not None else cls()
-        if not isinstance(params, cls):
-            raise TypeError(f"{cls.__name__}.from_legacy() must return a {cls.__name__}, "
-                            f"got {type(params).__name__}")
-        return params
+        return cls()
     if isinstance(value, cls):
         return value
     if isinstance(value, _MappingABC):

@@ -1,11 +1,10 @@
 """The process-global :class:`Registry` behind :mod:`track_gen.plugin`.
 
 One registry holds every pluggable spec, keyed by ``(kind, name)``. Kinds are an open
-set of strings: ``"generator"`` (:class:`~track_gen.plugin.GeneratorSpec` or a
-:class:`~track_gen.plugin.Stage`), ``"gate_generator"`` (a gate generator
-:class:`~track_gen.plugin.Stage`, ``output="anchors"``), and the pipeline Stage kinds ``"relax"``,
-``"width"``, ``"elevation"``, ``"validity"``, ``"order"`` and
-``"stations"`` (; their built-ins are registered with the generators).
+set of strings: ``"generator"`` (a track generator :class:`~track_gen.plugin.Stage`),
+``"gate_generator"`` (a gate generator :class:`~track_gen.plugin.Stage`, ``output="anchors"``),
+and the pipeline Stage kinds ``"relax"``, ``"width"``, ``"elevation"``, ``"validity"``,
+``"order"`` and ``"stations"`` (their built-ins are registered with the generators).
 Other kinds hold any object with a ``name`` (``registry.add(spec, kind=...)``).
 
 Loading (built-ins, then the ``"track_gen.plugins"`` entry points), the
@@ -28,8 +27,7 @@ import types
 import warnings
 from typing import Any, Iterator, Mapping
 
-from ._specs import GeneratorSpec
-from .params import NoParams, Params, _check_params_class, _schema, _static_view
+from .params import NoParams, _schema, _static_view
 from .stage import (_OPEN_KINDS, CaptureClass, Stage, _check_stage, _declared_of,
                     _is_stage)
 
@@ -63,9 +61,6 @@ def _default_order(spec, reg) -> str:
         return "ccw"
     return accepted[0]
 
-
-# The legacy spec types that may declare a static Params class through ``params=``.
-_PARAM_SPECS = (GeneratorSpec,)
 
 __all__ = [
     "API_VERSION",
@@ -365,8 +360,7 @@ def _infer_kind(spec, kind: "str | None") -> str:
 
 def _check_spec(spec, kind: "str | None", *, builtin: bool = False) -> None:
     """Declaration checks run before a spec is inserted (they raise, which quarantines
-    a plugin under ``warn``): a Stage's rules, a ``params=`` class's rules, and a
-    track-pipeline kind (``relax`` / ``width`` / ``elevation`` / ``validity``) holds
+    a plugin under ``warn``): a Stage's rules, and pipeline / generator kinds hold
     Stage classes only."""
     if isinstance(spec, Stage) or _is_stage(spec):
         _check_stage(spec, kind=kind, api_version=API_VERSION, builtin=builtin)
@@ -374,22 +368,17 @@ def _check_spec(spec, kind: "str | None", *, builtin: bool = False) -> None:
     declared = getattr(spec if isinstance(spec, type) else type(spec), "registry_kind",
                        None)
     target = kind if kind is not None else declared
-    if target in {*_OPEN_KINDS, "gate_generator"} and (declared is None or declared == target):
+    if target in {*_OPEN_KINDS, "generator", "gate_generator"} and (
+            declared is None or declared == target):
         raise TypeError(f"a {target} spec must be a Stage subclass "
                         f"(registry.add(MyStage)), got {type(spec).__name__}")
-    if isinstance(spec, _PARAM_SPECS) and spec.params is not None:
-        _check_params_class(spec.params, allow_dynamic=False,
-                            owner=f"{type(spec).__name__} {spec.name!r}")
 
 
 def _params_class(spec):
-    """The Params class a spec declares (``Stage.Params``, or a legacy spec's
-    ``params=``), or ``None``."""
+    """The Params class a spec declares (``Stage.Params``), or ``None``."""
     if _is_stage(spec):
         return spec.Params
-    params_cls = getattr(spec, "params", None) if isinstance(spec, _PARAM_SPECS) else None
-    return params_cls if isinstance(params_cls, type) and issubclass(params_cls, Params) \
-        else None
+    return None
 
 
 def _spec_name(spec) -> str:
@@ -475,12 +464,9 @@ class Registry:
         Adding the identical spec object again under the same kind is a no-op.
 
         Args:
-            spec: The spec (a :class:`~track_gen.plugin.Stage` class,
-                ``GeneratorSpec``, or any object with a
-                ``name`` under another kind).
-            kind: Inferred for a Stage (``Stage.kind``), ``GeneratorSpec``
-                (``"generator"``);
-                required otherwise.
+            spec: The spec (a :class:`~track_gen.plugin.Stage` class, or any object
+                with a ``name`` under another kind).
+            kind: Inferred for a Stage (``Stage.kind``); required otherwise.
             replace: Replace an existing spec of that name, emitting a
                 :class:`PluginOverrideWarning` that names both origins.
 
@@ -490,7 +476,7 @@ class Registry:
                 plugin's ``register(reg)``, it quarantines that plugin (or raises under
                 ``strict``).
             TypeError: The kind cannot be inferred, or is not a non-empty string, or
-                a ``relax`` / ``width`` / ``elevation`` / ``validity`` spec is not a
+                a ``generator`` / ``gate_generator`` / pipeline spec is not a
                 Stage class.
             ValueError: The kind does not match the spec type, or the name is not a
                 non-empty string.
@@ -500,8 +486,7 @@ class Registry:
 
         A :class:`~track_gen.plugin.Stage` is registered as its CLASS (``kind`` comes
         from ``Stage.kind``); its declaration is checked first (see
-        ``track_gen.plugin.stage``). A spec with a ``params=`` class has the class
-        checked (frozen dataclass, every field with a default, static fields only).
+        ``track_gen.plugin.stage``).
         """
         self._add(spec, kind=kind, replace=replace, stacklevel=3)
 

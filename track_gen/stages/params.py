@@ -1,11 +1,6 @@
 """Params classes of the built-in track and gate stages.
 
-Like the built-in generators' Params, every class
-keeps the FLAT ``TrackGenConfig`` field names and ``from_legacy(config)`` copies the flat
-values (no casts), except that ``ConstantSpacingParams`` resolves the config's
-optional spacing to its numeric step. ``WidthFromChannelParams`` (dynamic ``scale`` /
-``lo`` / ``hi``) and ``StationsParams`` (``gates``, ``spacing_metric``) have no
-``TrackGenConfig`` counterpart. Every field is static except ``width.from_channel``'s and
+Every field is static except ``width.from_channel``'s and
 the elevation profiles' altitude window and shape knobs (``z_min`` / ``z_max`` of
 ``elevation.uniform`` / ``random_walk`` / ``noise``, ``z_max_step`` and
 ``z_noise_amplitude``; per-env arrays, latched each generation, read by the
@@ -14,12 +9,6 @@ the elevation profiles' altitude window and shape knobs (``z_min`` / ``z_max`` o
 and the per-env bar width).
 Stages bind their Params into preallocated arrays or construction-time scalars.
 Dynamic fields are read by pointer when the stage enqueues its work.
-
-``validate()`` re-runs the ``TrackGenConfig.__post_init__`` rules of the class's own
-fields with the same messages: a spec made from a ``TrackGenConfig`` always passes; the
-rules also apply to hand-built specs. ``from_legacy`` maps only fields present on
-its input config; other fields keep their stage defaults. In particular, native gate
-elevation uses the gates as knots rather than a track's ``z_control_points`` setting.
 """
 from __future__ import annotations
 
@@ -28,7 +17,7 @@ import warnings
 
 import numpy as np
 
-from .._kernels.builtin_params import _FlatParams
+from .._kernels.builtin_params import _BuiltinParams
 from .._types.runtime import _outside_track_gen_stacklevel
 from ..ops.constants import SIZE_BOUNDS
 from ..plugin.params import Params, dynamic, static
@@ -55,21 +44,6 @@ __all__ = [
 
 _ALIGNS = ("yaw_only", "full_tangent")
 
-
-@dataclasses.dataclass(frozen=True, kw_only=True)
-class _StageFlatParams(_FlatParams):
-    """A stage's flat Params: ``from_legacy`` copies the fields the config has (a
-    ``TrackGenConfig`` or a ``GateGenConfig``) and leaves the others at their class
-    defaults."""
-
-    @classmethod
-    def from_legacy(cls, cfg):
-        """An instance holding the values of the config fields of the same names, for
-        the fields ``cfg`` (a ``TrackGenConfig`` or a ``GateGenConfig``) has; the others
-        keep their class defaults."""
-        return cls(**{f.name: getattr(cfg, f.name) for f in dataclasses.fields(cls)
-                      if hasattr(cfg, f.name)})
-
 _HW_DOC = ("Track half-width: every point's (cl.half_width; at constant width the "
            "consumers take it as a host scalar).")
 
@@ -80,17 +54,12 @@ def _check_half_width(p) -> None:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ConstantSpacingParams(_FlatParams):
+class ConstantSpacingParams(_BuiltinParams):
     """``resample.constant_spacing``: arc-length resample of the raw loop to a constant
     step, padded to ``N_max``."""
 
     spacing: float = static(0.6 * 0.1, doc="Constant arc-length step between points "
                                            "(> 0).")
-
-    @classmethod
-    def from_legacy(cls, cfg):
-        """Resolve automatic config spacing to the stage's concrete arc-length step."""
-        return cls(spacing=cfg.resolved_spacing)
 
     def validate(self, layout) -> None:
         if float(self.spacing) <= 0.0:
@@ -98,7 +67,7 @@ class ConstantSpacingParams(_FlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class XpbdParams(_FlatParams):
+class XpbdParams(_BuiltinParams):
     """``relax.xpbd``: the XPBD relaxation (band / rest length setup + solve). The
     half-width is ``cl.half_width`` (the width stage runs before relax)."""
 
@@ -152,7 +121,7 @@ class XpbdParams(_FlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class WidthConstantParams(_FlatParams):
+class WidthConstantParams(_BuiltinParams):
     """``width.constant``: one half-width for every point."""
 
     half_width: float = static(0.1, doc=_HW_DOC)
@@ -181,13 +150,13 @@ class WidthFromChannelParams(Params):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class OffsetParams(_FlatParams):
+class OffsetParams(_BuiltinParams):
     """``offset.default``: the outer / inner borders at ``cl.half_width`` (the per-point
     half-width channel the width stage writes)."""
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ValidityParams(_FlatParams):
+class ValidityParams(_BuiltinParams):
     """``validity.default``: the fused per-env validity gate (the thickness and width
     floor checks read ``cl.half_width``)."""
 
@@ -256,7 +225,7 @@ def _check_z_draws(params, ranges) -> None:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ElevationFlatParams(_StageFlatParams):
+class ElevationFlatParams(_BuiltinParams):
     """``elevation.flat``: every real point at ``z_base``. On a gate pipeline it fills
     ``gates.z`` with ``z_base`` (``GateGenConfig.z_base``); on a track it must stay 0
     (the flat lift adds ``presets.track(z_base=...)``)."""
@@ -270,7 +239,7 @@ _ZMAX_DOC = "Upper altitude clamp (per env)."
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ElevationUniformParams(_StageFlatParams):
+class ElevationUniformParams(_BuiltinParams):
     """``elevation.uniform``: i.i.d. knot altitudes in ``[z_min, z_max]`` (``z_min`` /
     ``z_max`` dynamic: the difficulty knob is ``z_max`` with ``z_min`` fixed)."""
 
@@ -288,7 +257,7 @@ class ElevationUniformParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ElevationRandomWalkParams(_StageFlatParams):
+class ElevationRandomWalkParams(_BuiltinParams):
     """``elevation.random_walk``: a grade-capped random walk over the knots
     (``z_min`` / ``z_max`` / ``z_max_step`` dynamic: the difficulty knob is
     ``z_max_step`` in a wide window)."""
@@ -315,7 +284,7 @@ class ElevationRandomWalkParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class ElevationNoiseParams(_StageFlatParams):
+class ElevationNoiseParams(_BuiltinParams):
     """``elevation.noise``: periodic harmonic noise around ``z_base`` (``z_min`` /
     ``z_max`` / ``z_noise_amplitude`` dynamic: the difficulty knob is
     ``z_noise_amplitude`` in a wide, symmetric window)."""
@@ -345,7 +314,7 @@ class ElevationNoiseParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class LiftFlatParams(_FlatParams):
+class LiftFlatParams(_BuiltinParams):
     """``lift.flat``: the constant altitude of every point."""
 
     z_base: float = static(0.0, doc="Altitude of every point.")
@@ -361,7 +330,7 @@ def _f32_distance(gate_radius) -> float:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class GateRelaxParams(_StageFlatParams):
+class GateRelaxParams(_BuiltinParams):
     """``gate_relax.spheres``: separate overlapping gate spheres (plan view) to a centre
     distance of ``2 * gate_radius``, for at most ``gate_solve_iters`` sweeps."""
 
@@ -377,7 +346,7 @@ class GateRelaxParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class NormalizeExtentParams(_StageFlatParams):
+class NormalizeExtentParams(_BuiltinParams):
     """``normalize.extent``: the per-env size of the normalized gate layout
     (``GateGenConfig.size`` for the polar / voronoi / checkpoint gate generators)."""
 
@@ -387,7 +356,7 @@ class NormalizeExtentParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class GateFramesParams(_StageFlatParams):
+class GateFramesParams(_BuiltinParams):
     """``gate_frames.default``: the gate frames, ``half_size = 0.5 * gate_width``
     (``gate_width`` is dynamic: the initial value of a per-env width)."""
 
@@ -406,7 +375,7 @@ class GateFramesParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class GateFramesPosedParams(_StageFlatParams):
+class GateFramesPosedParams(_BuiltinParams):
     """``gate_frames.posed``: the gate frames of a generator that provides per-gate
     ``half_size`` and ``roll``."""
 
@@ -420,7 +389,7 @@ class GateFramesPosedParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class GateValidityParams(_StageFlatParams):
+class GateValidityParams(_BuiltinParams):
     """Fused per-env gate validity, including every gate with a non-zero bar.
 
     Physical bar width comes from the per-env gate frames.
@@ -441,7 +410,7 @@ class GateValidityParams(_StageFlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class StationsParams(_StageFlatParams):
+class StationsParams(_BuiltinParams):
     """``stations.raw`` / ``stations.relaxed``: ``gates`` anchors at equal arc length
     along a centerline loop: plan-view (``spacing_metric="xy"``) or 3D (``"xyz"``, which
     needs the loop's altitude: a generator that provides ``z``, or an elevation run on

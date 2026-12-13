@@ -78,7 +78,6 @@ their errors. Asking for a name the plugin tried to register, or a name namespac
 its entry-point name, entry-point module or distribution name (``acme.x`` for an entry
 point named ``acme``), raises :class:`PluginLoadError` chained from its load error.
 """
-from ._specs import GeneratorSpec
 from ._registry import (
     API_VERSION,
     ENTRY_POINT_GROUP,
@@ -99,7 +98,6 @@ __all__ = [
     "POLICY_ENV",
     "CaptureClass",
     "DuplicateSpecError",
-    "GeneratorSpec",
     "Layout",
     "NoParams",
     "ParamTable",

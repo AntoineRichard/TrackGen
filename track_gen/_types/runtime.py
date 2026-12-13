@@ -4,8 +4,6 @@ Zero imports from any other ``track_gen`` subpackage.
 """
 from __future__ import annotations
 
-import copy
-import dataclasses
 import os
 import re
 import sys
@@ -18,7 +16,6 @@ __all__ = [
     "_is_attr_key",
     "_is_capturing",
     "_outside_track_gen_stacklevel",
-    "_snapshot_config",
     "_sync",
 ]
 
@@ -44,17 +41,6 @@ def _outside_track_gen_stacklevel() -> int:
             break
         frame, level = frame.f_back, level + 1
     return level
-
-
-def _snapshot_config(config):
-    """A deep copy of a config dataclass that SHARES its Warp handles."""
-    memo = {}
-    if dataclasses.is_dataclass(config) and not isinstance(config, type):
-        for f in dataclasses.fields(config):
-            v = getattr(config, f.name, None)
-            if isinstance(v, (wp.Device, wp.Stream)):
-                memo[id(v)] = v
-    return copy.deepcopy(config, memo)
 
 
 def _init() -> None:

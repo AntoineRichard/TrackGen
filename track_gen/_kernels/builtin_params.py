@@ -1,18 +1,12 @@
 """Params classes of the built-in track and gate generators.
 
-Each class keeps the FLAT ``TrackGenConfig`` / ``GateGenConfig`` field names (so the
-legacy error messages and ``generator_params={"polar_num_knots": 9}`` read the same).
-The orchestrator resolves the Params (``from_legacy`` when ``generator_params`` is
-``None``) and writes them back onto its private run snapshot (``_apply_legacy``).
-
 Roadmap PR13d: every built-in track generator and the ``bezier`` / ``hull`` gate
 generators declare a dynamic ``size`` (float32 in :data:`track_gen.ops.constants.
-SIZE_BOUNDS`, default 1.0, the LAST field: the flat ``TrackGenConfig.size`` /
-``GateGenConfig.size``), applied where the generator applies ``scale``; bezier / hull's
-``min_num_points`` is a dynamic ``int32`` (clamped to ``[2, max_num_points]`` at use,
-``set`` checks it through the per-instance bound of ``_instance_bounds()``). A dynamic
-``int32`` field's non-bool value is coerced with ``int()`` at construction (the legacy
-``int(config.x)`` read: a YAML ``9.0``, a ``numpy.int64``, ``"9"``).
+SIZE_BOUNDS`, default 1.0, the LAST field), applied where the generator applies
+``scale``; bezier / hull's ``min_num_points`` is a dynamic ``int32`` (clamped to
+``[2, max_num_points]`` at use, ``set`` checks it through the per-instance bound of
+``_instance_bounds()``). A dynamic ``int32`` field's non-bool value is coerced with
+``int()`` at construction (e.g. a YAML ``9.0``, a ``numpy.int64``, ``"9"``).
 
 Roadmap PR13c: the knobs that shape the output and are read only inside kernels are
 DYNAMIC (per-env ``[E]`` float32 arrays with declared ``lo`` / ``hi``): bezier ``rad``
@@ -20,20 +14,12 @@ DYNAMIC (per-env ``[E]`` float32 arrays with declared ``lo`` / ``hi``): bezier `
 variation / angular jitter and the checkpoint radius / angle jitter / turn rate (the
 gate generators' copies of the polar / voronoi / checkpoint ones too). The generator
 Stages read them on the device (``StageBuilder.param``) through array-reading twins of
-their kernels, clamped to the declared bounds at use; the initial value is the field's
-value (a flat config's knob), so default outputs are byte-identical. Every other field
-(counts, sizes, enums, branches, host-transformed or solver knobs) is static. The
-static view a built-in Stage builds from binds a poison sentinel to each dynamic name
-(``_poison_dynamic``): any host read raises. A dynamic field's value that is not a
-bool and that ``float()`` accepts (a YAML ``"1e9"``, a 0-d numpy array, a torch scalar)
-is coerced to a ``float`` at construction (``__post_init__``), as the legacy
-``float(config.x)`` reads accepted it; a bool is rejected.
-
-``validate()`` holds the generator-specific rules that ``TrackGenConfig.__post_init__``
-/ ``GateGenConfig.__post_init__`` used to run for every config: same conditions, same
-messages, same order. They now run at generator construction, and only for the
-selected generator. ``lo``/``hi`` are set only where a legacy rule rejects the same
-inclusive bound, so the generic bound check never fires before a legacy message.
+their kernels, clamped to the declared bounds at use. Every other field (counts, sizes,
+enums, branches, host-transformed or solver knobs) is static. The static view a built-in
+Stage builds from binds a poison sentinel to each dynamic name (``_poison_dynamic``):
+any host read raises. A dynamic field's value that is not a bool and that ``float()``
+accepts (a YAML ``"1e9"``, a 0-d numpy array, a torch scalar) is coerced to a ``float``
+at construction (``__post_init__``); a bool is rejected.
 
 Not part of the public API: reach a class through ``registry.get(kind, name).Params``
 (built-in track and gate generators are Stages) or ``registry.describe(kind, name).params_schema``, or pass a
@@ -48,7 +34,7 @@ from collections.abc import Mapping
 
 from .._types.runtime import _outside_track_gen_stacklevel
 from ..ops.constants import _MIN_COUNT_LO, SIZE_BOUNDS
-from ..plugin.params import Params, _f32, _fields, _is_real, _out_of_range, dynamic, static
+from ..plugin.params import Params, _fields, _out_of_range, dynamic, static
 
 __all__ = [
     "BezierParams",
@@ -64,16 +50,6 @@ __all__ = [
 ]
 
 _LAYOUTS = ("ring", "void_ring", "clustered", "mixed")
-
-
-def _norm(v):
-    """Comparable form of a flat value: lists -> tuples (``repulsive_stages`` may be a
-    list), so ``(64, 128, 256) == [64, 128, 256]``."""
-    if isinstance(v, list):
-        return tuple(_norm(x) for x in v)
-    if isinstance(v, tuple):
-        return tuple(_norm(x) for x in v)
-    return v
 
 
 _DYNAMIC_F32: dict = {}
@@ -106,12 +82,11 @@ def _dynamic_i32(cls) -> "tuple[str, ...]":
 
 
 #: Roadmap PR13d hints (appended to the errors of a per-env use, or an unknown
-#: ``generator_params`` key, of a field the Params class has not as a dynamic one).
-_SCALE_HINT = ("the core scale is static (TrackGenConfig.scale / BatchSpec.scale); the "
+#: ``params`` key, of a field the Params class has not as a dynamic one).
+_SCALE_HINT = ("the core scale is static (BatchSpec.scale); the "
                "per-env multiplier is size")
 _RENORMALIZED_SIZE_HINT = ("this gate generator is re-normalized by normalize.extent: use "
-                           "normalize.size, whose initial value is GateGenConfig.size / "
-                           "presets.gates(size=)")
+                           "normalize.size, whose initial value is presets.gates(size=)")
 
 
 def _corner_factor(p) -> float:
@@ -193,10 +168,10 @@ def _declared_bounds(cls, name: str) -> "tuple[float, float]":
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class _FlatParams(Params):
-    """Built-in Params whose field names ARE the flat config field names."""
+class _BuiltinParams(Params):
+    """Base Params for built-in generators and pipeline stages."""
 
-    _lenient_static_types = True        # the legacy flat values are not type-checked
+    _lenient_static_types = True
     # The static view binds a raising sentinel to each dynamic name (plugin.params).
     _poison_dynamic = True
 
@@ -206,64 +181,11 @@ class _FlatParams(Params):
             c = _as_float(v)
             if c is not v:
                 object.__setattr__(self, name, c)
-        for name in _dynamic_i32(type(self)):          # roadmap PR13d: legacy int() reads
+        for name in _dynamic_i32(type(self)):
             v = getattr(self, name)
             c = _as_int(v)
             if c is not v:
                 object.__setattr__(self, name, c)
-
-    @classmethod
-    def from_legacy(cls, cfg):
-        """An instance holding the values of the config fields of the same names (every
-        field of this class is a flat ``TrackGenConfig`` / ``GateGenConfig`` field),
-        uncast."""
-        # Raw values, no casts: the run snapshot then carries exactly the flat values.
-        return cls(**{f.name: getattr(cfg, f.name) for f in dataclasses.fields(cls)})
-
-    def _names(self) -> "list[str]":
-        return [f.name for f in dataclasses.fields(self)]
-
-    def _apply_legacy(self, cfg) -> None:
-        """Write every field onto ``cfg`` (the orchestrator's private run snapshot)."""
-        for name in self._names():
-            object.__setattr__(cfg, name, getattr(self, name))
-
-    def _check_no_flat_conflict(self, cfg) -> None:
-        """With ``generator_params`` given, a flat field this class owns must stay at
-        its default (this class's, which equals the base config's) or equal the given
-        value. A config subclass that changes the default of such a field therefore
-        conflicts with a ``generator_params`` that leaves it at the class default."""
-        defaults = {f.name: f.default for f in dataclasses.fields(type(self))}
-        dyn = set(_dynamic_f32(type(self)))
-        dyn_i = set(_dynamic_i32(type(self)))
-
-        def differs(n, ref) -> bool:
-            # A flat dynamic value compares after the construction coercion, in float32
-            # (the value its array holds), so np.float32(0.4) / torch.tensor(0.4) equal
-            # 0.4 as they did under NumPy 2's comparison rules; a dynamic int32 one after
-            # int() (roadmap PR13d: YAML 9.0 / numpy.int64(9) equal 9).
-            v = getattr(cfg, n)
-            if n in dyn:
-                v = _as_float(v)
-                if _is_real(v) and _is_real(ref):
-                    return _f32(v) != _f32(ref)
-            if n in dyn_i:
-                v, ref = _as_int(v), _as_int(ref)
-            return _norm(v) != _norm(ref)
-
-        bad = sorted(
-            n for n in self._names()
-            if hasattr(cfg, n)
-            and differs(n, defaults[n])
-            and differs(n, getattr(self, n)))
-        if bad:
-            raise ValueError(
-                f"generator_params and the flat {type(cfg).__name__} fields {bad} both "
-                f"configure generator {cfg.generator!r} with different values; set them "
-                f"in one place (generator_params, or the flat fields alone)")
-
-    def _check_legacy_config(self, cfg) -> None:
-        """Cross-field rules that need the (core) config; none by default."""
 
     def _instance_bounds(self) -> dict:
         """``field -> (lo, hi, reason)``: per-instance bounds narrower than a dynamic
@@ -290,7 +212,7 @@ def _check_num_points_per_segment(p) -> None:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class _PointFamilyParams(_FlatParams):
+class _PointFamilyParams(_BuiltinParams):
     """The corner sampler shared by ``"bezier"`` and ``"hull"``."""
 
     min_num_points: int = dynamic(9, lo=_MIN_COUNT_LO,
@@ -390,7 +312,7 @@ class HullParams(_PointFamilyParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class PolarParams(_FlatParams):
+class PolarParams(_BuiltinParams):
     """Parameters of the ``"polar"`` track generator (the jitters' bounds are the
     generator's former clamps: ``0.85`` keeps the radius positive, ``0.45`` the knot
     order)."""
@@ -463,7 +385,7 @@ def _check_voronoi_variation(p) -> None:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class VoronoiParams(_FlatParams):
+class VoronoiParams(_BuiltinParams):
     """Parameters of the ``"voronoi"`` track generator."""
 
     num_points_per_segment: int = static(30, lo=2, doc="Dense samples per anchor segment.")
@@ -511,7 +433,7 @@ def _check_checkpoint_radius(p) -> None:
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class CheckpointParams(_FlatParams):
+class CheckpointParams(_BuiltinParams):
     """Parameters of the ``"checkpoint"`` track generator."""
 
     checkpoint_count: int = static(12, lo=3, doc="Number of radial checkpoints.")
@@ -561,7 +483,7 @@ _DOMAIN_SCALE_REF = 4.9029
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class RepulsiveParams(_FlatParams):
+class RepulsiveParams(_BuiltinParams):
     """Parameters of the ``"repulsive"`` track generator."""
 
     repulsive_grow_mult_min: float = static(2.0, lo=1.0, doc="Lower bound of the per-env "
@@ -685,21 +607,13 @@ class RepulsiveParams(_FlatParams):
             raise ValueError(
                 f"repulsive_stall_window must be >= 1, got {self.repulsive_stall_window!r}")
 
-    def _check_legacy_config(self, cfg) -> None:
-        # The last stage is the tail input resolution (a cross-stage capacity rule).
-        stages = tuple(self.repulsive_stages)
-        if int(stages[-1]) != int(cfg.num_points):
-            raise ValueError(
-                "repulsive_stages[-1] must equal num_points for generator='repulsive', got "
-                f"{stages[-1]!r} != {cfg.num_points!r}")
-
 
 # ---------------------------------------------------------------------------------------
 # Gate generators
 # ---------------------------------------------------------------------------------------
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class PointGateParams(_FlatParams):
+class PointGateParams(_BuiltinParams):
     """Parameters of the ``"bezier"`` and ``"hull"`` gate generators (the corner
     sampler; the curve knobs are inert for gates)."""
 
@@ -731,7 +645,7 @@ class PointGateParams(_FlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class PolarGateParams(_FlatParams):
+class PolarGateParams(_BuiltinParams):
     """Parameters of the ``"polar"`` gate generator."""
 
     #: No size: the normalize.extent stage re-normalizing its gates holds it.
@@ -750,7 +664,7 @@ class PolarGateParams(_FlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class VoronoiGateParams(_FlatParams):
+class VoronoiGateParams(_BuiltinParams):
     """Parameters of the ``"voronoi"`` gate generator (anchors are emitted directly as
     gates, so three control points suffice)."""
 
@@ -783,7 +697,7 @@ class VoronoiGateParams(_FlatParams):
 
 
 @dataclasses.dataclass(frozen=True, kw_only=True)
-class CheckpointGateParams(_FlatParams):
+class CheckpointGateParams(_BuiltinParams):
     """Parameters of the ``"checkpoint"`` gate generator."""
 
     #: No size: the normalize.extent stage re-normalizing its gates holds it.
