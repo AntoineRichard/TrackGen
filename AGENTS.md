@@ -6,7 +6,10 @@ CUDA-graph capturable: no host syncs or allocations on hot paths, and every laun
 through a `LaunchContext` (`ctx`). Read `docs/library-readiness/target-architecture.md` for
 the architecture and the roadmap, and `CHANGELOG.md` for what shipped.
 
-## State (2026-10-26)
+## State (2026-12-13)
+- **0.3.0 is released** (tag `v0.3.0`, merged to `main` with a merge commit; GitHub
+  release `v0.3.0`). The notes below record how the 0.3 line got there.
+
 - `main` = **v0.2.0** (released). The 0.1/0.2 migration records are retained under
   `docs/library-readiness/archive/`, outside the published site.
 - The combined working candidate is **0.3.0rc4** (rc3 plus the approved auto-spacing

@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.3.0 (2026-12-13, tag `v0.3.0`)
+
+TrackGen 0.3 is a breaking cleanup of the 0.2 API. Upgrade with the
+[0.2 to 0.3 migration guide](https://github.com/AntoineRichard/TrackGen/blob/v0.3.0/docs/library-readiness/archive/upgrading/from-0.2.rst). The candidate notes below
+(rc1 to rc4) list every change. In summary:
+
+- **Removed:** every deprecated and legacy surface, with no compatibility shims. That
+  includes the 0.1 plugin ABIs (`GateGeneratorSpec` and context-free generators),
+  `set_capturing`, `style_sampling`, `output_mode`, unused config fields, the frozen
+  `generate_*_warp` functions, the legacy registries and the `/1` spec format.
+- **Hashed RNG:** built-in generators key their streams with `ops.rng.init` hashed
+  salts, which fixes the seed-0 salt collapse. Every track changes for a given seed.
+- **Strict defaults:** `on_invalid="poison"` everywhere, frozen configs, and required
+  `Track` / `GateSequence` fields. `TrackGenConfig.spacing` stays `None` when
+  derived; read `resolved_spacing`.
+- **Repulsive repair:** the whole finished road clears every obstacle and stays inside
+  its wall, with stable growth and parallel solver searches.
+- **Documentation:** rebuilt racing-focused guides, with generator and solver movies.
+
+0.3.0 is byte-identical to `v0.3.0rc4`.
+
 ## 0.3.0rc4 (release candidate, tag `v0.3.0rc4`)
 
 The fourth candidate adds the last PR #4 review fix (automatic spacing after
