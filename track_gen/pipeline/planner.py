@@ -51,11 +51,9 @@ def build(spec: PipelineSpec, *, registry=None, seeds=None, out=None, stream=Non
           prepare: bool = True):
     """Plan, allocate and bind ``spec``; return its :class:`~track_gen.pipeline.Program`.
 
-    The generator (the first stage) is resolved through ``registry`` exactly as the
-    facades resolve ``config.generator``: a centerline generator (``kind="generator"``)
-    with the config :func:`track_gen.pipeline.legacy.generator_config` derives from the
-    spec, a gate generator (``kind="gate_generator"``) with
-    :func:`track_gen.pipeline.legacy.gate_generator_config`. The open-kind stages
+    The generator (the first stage, ``kind="generator"`` for a centerline pipeline or
+    ``kind="gate_generator"`` for a gate pipeline) is resolved through ``registry`` with
+    its stage params from ``spec``. The open-kind stages
     (``relax`` / ``width`` / ``elevation`` / ``validity`` / ``order`` / ``stations``) are
     resolved through ``registry`` too (the class is captured at build: later registry
     edits never change a built Program); the others come from TrackGen's built-in

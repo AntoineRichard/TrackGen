@@ -18,10 +18,8 @@ Parameters: ``Params``
 
 A generator declares its own parameters as a ``Params`` class: a frozen, keyword-only
 dataclass deriving from ``track_gen.plugin.Params``. Users set the values with
-``generator_params=`` (of ``presets.track``, ``presets.gates``, ``TrackGenConfig`` or
-``GateGenConfig``), so a plugin does not subclass ``TrackGenConfig`` to add knobs. A
-``Stage`` names the class in its ``Params`` attribute; a ``GeneratorSpec`` passes it as
-``params=``.
+``generator_params=`` (of ``presets.track`` or ``presets.gates``), and a ``Stage``
+names the class in its ``Params`` attribute.
 
 Each field is made with ``static`` or ``dynamic`` (a plain dataclass field counts as
 static):
@@ -34,8 +32,7 @@ static):
      - ``static(default, *, lo=None, hi=None, choices=None, doc="", ui=None)``
      - ``dynamic(default, *, lo=None, hi=None, doc="", ui=None)``
    * - The stage gets
-     - A host value, on the ``params`` object ``build`` receives
-       (``config.generator_params`` for a ``GeneratorSpec``).
+     - A host value, on the ``params`` object ``build`` receives.
      - An ``[E]`` device array, ``b.param(field)``, that its kernels read by pointer.
    * - Types
      - Any value: ``int``, ``float``, ``bool``, ``str``, tuples, ``None``, enums.
@@ -47,9 +44,6 @@ static):
    * - Use it for
      - Shapes, buffer sizes, iteration counts, enums, anything a Python branch reads.
      - Continuous knobs a curriculum or a domain randomisation varies per env.
-   * - Declared by
-     - A ``Stage`` or a ``GeneratorSpec``.
-     - A ``Stage`` only.
 
 The keyword arguments describe the field. ``lo`` and ``hi`` are inclusive bounds: a value
 with ``v < lo`` or ``v > hi`` raises ``ValueError`` at construction (a NaN passes, as with
@@ -71,51 +65,42 @@ a check is quarantined under ``warn``, :ref:`plugin-quarantine`):
   ``@dataclasses.dataclass(frozen=True, kw_only=True)`` itself (an undecorated subclass is
   rejected);
 - every field has a default, inside its own ``lo``/``hi``/``choices``, so the class can
-  be built with no arguments and ``from_legacy`` always works;
-- no field is named ``validate``, ``from_legacy``, ``to_dict``, ``from_dict``,
+  be built with no arguments;
+- no field is named ``validate``, ``to_dict``, ``from_dict``,
   ``replace``, ``schema``, ``fields`` or ``describe``, or starts with ``_`` (reserved for
   Params helpers);
-- a dynamic field is annotated ``float``, ``int`` or ``bool``;
-- the ``params=`` class of a ``GeneratorSpec`` has static fields only: a dynamic field
-  needs a Stage's ``b.param``. The built-ins' classes have dynamic fields, so
-  ``GeneratorSpec(..., params=registry.get("generator", "bezier").Params)`` is refused
-  (``TypeError``).
+- a dynamic field is annotated ``float``, ``int`` or ``bool``.
 
-Two methods can be overridden:
+Override ``validate(self, layout)`` to check cross-field invariants and raise
+``ValueError``. It runs when the generator is constructed, and only for the selected
+generator, before the generic ``lo``/``hi``/``choices`` checks. ``layout`` is the run's
+``Layout`` (``num_envs``, ``stride``, ``device``, ``closed``). The default checks
+nothing:
 
-- ``validate(self, layout)`` checks the object's own fields and raises ``ValueError``. It
-  runs when the generator is constructed, and only for the selected generator, before the
-  generic ``lo``/``hi``/``choices`` checks. ``layout`` is the run's ``Layout``
-  (``num_envs``, ``stride``, ``device``, ``closed``). The default checks nothing.
-- ``from_legacy(cls, cfg)``, a classmethod, gives the instance used when
-  ``generator_params`` is ``None``. The default returns ``cls()``. Override it to map
-  fields from a custom ``TrackGenConfig`` subclass into typed Params:
-
-.. snippet: group=legacy-params requires=contributing/writing-a-generator#wobble
+.. snippet: group=params-validate requires=contributing/writing-a-generator#wobble
 
 .. code-block:: python
 
    @dataclasses.dataclass(frozen=True, kw_only=True)
-   class WobbleParams(plugin.Params):
+   class CheckedWobbleParams(plugin.Params):
        lobes: int = plugin.static(3, lo=2, hi=12, doc="lobes per loop")
        amp: float = plugin.dynamic(0.2, lo=0.0, hi=0.4, doc="radial wobble amplitude")
 
-       @classmethod
-       def from_legacy(cls, cfg):
-           # map the field declared by your custom TrackGenConfig subclass
-           return cls(lobes=getattr(cfg, "acme_lobes", 3))
+       def validate(self, layout) -> None:
+           if self.lobes * self.amp > 3.0:
+               raise ValueError("lobes * amp must be <= 3.0")
 
 .. snippet: after
 
-   from track_gen import TrackGenConfig
-   assert WobbleParams.from_legacy(TrackGenConfig()).lobes == 3
+   from track_gen import Layout
+   CheckedWobbleParams(lobes=4, amp=0.3).validate(Layout(8, 384, "cpu"))
 
 When a ``TrackGenerator`` or ``GateGenerator`` (or a :term:`course`) is constructed, it
 resolves the parameters before it allocates anything:
 
 1. The registry looks the generator up, so an unknown name is reported first.
 2. ``generator_params`` becomes an instance of the class. ``None`` gives
-   ``from_legacy(config)``. An instance of the class is used as it is. A mapping gives
+   ``cls()`` (all defaults). An instance of the class is used as it is. A mapping gives
    ``WobbleParams(**mapping)`` (for the quick start): keys left out take the class
    defaults, and an unknown key raises ``ValueError`` listing the valid fields. Any other
    type raises ``TypeError`` naming the expected class. A mapping's values are converted
@@ -172,8 +157,7 @@ instance per generator, with no arguments, and calls ``capacity`` and ``build`` 
      - ``True`` (default): the output depends on the seed. Declare ``False`` for a
        generator whose output is the same for every seed (an ingestion generator, see
        :ref:`ingestion-generator`); the conformance kit then reports its ``diversity``
-       check as skipped instead of failing it, and ``describe()`` reports it. A
-       ``GeneratorSpec`` counts as seeded.
+       check as skipped instead of failing it, and ``describe()`` reports it.
    * - ``preferred``
      - ``{}`` by default. A centerline generator may set the single key ``"relax"``: the
        relax stage presets use when ``relax="auto"`` (their default), a registered relax
@@ -289,13 +273,12 @@ Hard rules
 ~~~~~~~~~~
 
 Five rules hold for the ``enqueue`` of every Stage whose capture class is not ``HOST``
-(and for the ``generate`` of a ``GeneratorSpec`` with the default ``capturable=True``,
-:ref:`plugin-abis`):
+(:ref:`plugin-abis`):
 
 1. **Pure Warp kernels only.** Launch through ``ctx.launch``; one env per row. No torch
    code: TrackGen does not depend on torch.
 2. **Zero dynamic allocation in** ``enqueue``. Every buffer comes from the
-   ``StageBuilder`` in ``build`` (from ``alloc_scratch`` for a ``GeneratorSpec``).
+   ``StageBuilder`` in ``build``.
    ``track_gen.ops`` never allocates: you pass it the working buffers, allocated there.
 3. **Recordable in a CUDA graph.** No host sync, no host-side retry loop conditioned on
    generated data, no per-env Python branching in ``enqueue``.
@@ -304,7 +287,7 @@ Five rules hold for the ``enqueue`` of every Stage whose capture class is not ``
    static bound, in a ``BOUNDED`` Stage (see :ref:`stage-bounded`).
 5. **Deterministic in the per-env seed and the parameters.** Draw every random number
    with the Warp RNG from the env's effective seed. A Stage takes its salts from
-   ``b.salt`` (:ref:`stage-salts`); a ``GeneratorSpec`` chooses constants of its own.
+   ``b.salt`` (:ref:`stage-salts`).
    Mix each salt through ``ops.rng.init`` or ``init_at``. For the public ops samplers,
    give each independent stream its own uint32 salt and int32 index
    (:ref:`ops-rng-keying`). Existing plugin streams can retain their own formulas.
@@ -670,8 +653,7 @@ pipeline stage with a dynamic field (an ``"elevation"`` with a non-flat profile,
 randomizer), keyed by its stage id (see :ref:`stage-runtime-params`).
 
 - ``gen.params["generator"].params`` is the resolved Params instance: the static values
-  and the *initial* dynamic values. It is ``None`` for a ``GeneratorSpec`` without
-  ``params=``.
+  and the *initial* dynamic values.
 - ``gen.params["generator"]`` maps each **dynamic** field to its *live* ``[E]`` device
   array. The pointer is stable for the generator's lifetime, so your own kernels can write
   it, inside your own CUDA graph too. A static field raises ``KeyError`` ("build a new
@@ -779,8 +761,8 @@ A per-env size
 ~~~~~~~~~~~~~~
 
 The built-in generators have a per-env course :term:`size`, ``size``
-(``generator.size``, :ref:`tuning-size`), which ``TrackGenConfig.size``,
-``presets.track(size=)`` and ``randomize={"generator.size": ...}`` set. A plugin
+(``generator.size``, :ref:`tuning-size`), which ``presets.track(size=)``,
+``presets.gates(size=)`` and ``randomize={"generator.size": ...}`` set. A plugin
 generator gets the same axis by declaring the field with the convention bounds,
 ``track_gen.ops.constants.SIZE_BOUNDS``, and passing it to the op that applies its
 ``scale``. The quick start's generator, with a size (and its kernel):
@@ -844,21 +826,17 @@ and ``randomize={"generator.size": (0.8, 1.6)}`` draws one per env at every gene
   point by ``size[e]`` after ``scale``. Both clamp the value to ``SIZE_BOUNDS`` (by
   comparisons: a NaN passes), and a size-1 array gives exactly the bytes of
   ``size=None``, on CPU and CUDA.
-- The flat ``TrackGenConfig.size`` / ``GateGenConfig.size`` reaches the field too: when
-  your ``Params.from_legacy`` leaves ``size`` at its default (the default
-  ``from_legacy`` returns ``cls()``), the flat value is set on it, as ``half_width`` is.
-- Without a ``size`` field, a flat ``TrackGenConfig.size`` other than ``1.0`` with your
-  generator raises ``ValueError`` (naming the declaration above), and
-  ``randomize={"generator.size": ...}`` raises ``PlanError``: a size is never silently
-  dropped. A ``size`` field that is static or an ``int`` (an arena cell count, say) is
-  your own: the flat ``size`` and ``presets.track / gates(size=)`` never write it, and
-  a value other than ``1.0`` raises. A ``GeneratorSpec`` cannot take one (its
-  ``params=`` class is static only): port it to a Stage first.
+- Without a ``size`` field, ``presets.track(size=...)`` or ``presets.gates(size=...)``
+  other than ``1.0`` with your generator raises ``ValueError`` (naming the declaration
+  above), and ``randomize={"generator.size": ...}`` raises ``PlanError``: a size is never
+  silently dropped. A ``size`` field that is static or an ``int`` (an arena cell count,
+  say) is your own: ``presets.track / gates(size=)`` never write it, and a value other
+  than ``1.0`` raises.
 - **A gate generator whose gates are re-normalized** (``preferred["normalize"] ==
   "extent"``, as the ``polar`` / ``voronoi`` / ``checkpoint`` gate generators) needs no
   ``size``: ``normalize.extent`` rescales its gates to ``scale * TARGET_EXTENT *
-  normalize.size``, which erases any size of its own. ``GateGenConfig.size`` and
-  ``presets.gates(size=)`` go to ``normalize.size`` for it even when it declares
+  normalize.size``, which erases any size of its own. ``presets.gates(size=)`` goes to
+  ``normalize.size`` for it even when it declares
   ``size``, and a ``generator.size`` randomizer or construction value on it emits a
   ``UserWarning`` at build (a ``set`` is not checked).
 - **In your own kernel**, multiply by the size where the product does not feed an
@@ -1010,16 +988,14 @@ built-ins' unit-sized loops, far too small for a 4 km circuit in metres. Set
 ``external`` has no per-env ``size``: it ingests your geometry as given (a size would
 scale a circuit about your data's origin, and the sizing check above could not see it).
 To vary the size, scale ``centerline.xy`` in your own graph before the generation;
-``TrackGenConfig.size`` other than ``1.0``, ``presets.track(generator="external",
-size=...)`` and ``randomize={"generator.size": ...}`` raise with that hint.
+``presets.track(generator="external", size=...)`` and
+``randomize={"generator.size": ...}`` raise with that hint.
 
 **Relaxation is off by default.** ``presets.track`` and ``presets.gates`` take
 ``relax="auto"`` (their default), which picks the generator's preferred relax stage:
 ``external`` prefers ``"none"``, so your points are resampled but not moved. Pass
 ``relax="xpbd"`` to let XPBD repair ingested loops (it separates points closer than the
-road's width, and can move every point). ``TrackGenConfig(generator="external")``
-follows the config's ``relax_enable`` (``True`` by default): set ``relax_enable=False``
-to keep the points there too.
+road's width, and can move every point).
 
 **Loading from the host.**
 
@@ -1245,7 +1221,7 @@ an explicit argument. Every op:
    * - ``angle_sort(ctx, src, stride, keys, out, *, count, out_stride=None)``
      - The first ``count[e]`` points of each env, sorted by angle around their centroid
        (ascending ``atan2(x - cx, y - cy)``), NaN after them. This is the order
-       ``order.ccw`` (``gate_ordering="ccw"``) produces; in a y-up frame it runs
+       ``order.ccw`` (``order="ccw"``) produces; in a y-up frame it runs
        clockwise (``turning_number`` of the result is about ``-2*pi``).
    * - ``closed_catmull_rom(ctx, src, stride, per_seg, out, *, count=None,
        endpoint=False)``
@@ -1318,61 +1294,73 @@ A generator from ops
 This generator follows the ``hull`` recipe without its midpoint displacement: sampled
 points sorted into a star-shaped polygon, a smooth spline through them, a straight
 fallback for the envs whose spline crosses itself, and the built-ins' size. Each step is
-one op. It is written as a ``GeneratorSpec`` and reuses ``SALT`` and the imports of that
-quick start (in a Stage, the same calls go in ``enqueue`` and the buffers come from
-``b.scratch``):
+one op, with every buffer allocated through ``b.scratch`` in ``build``:
 
-.. snippet: group=star requires=contributing/writing-a-generator#spec register=register_star
+.. snippet: group=star register=register_star
 
 .. code-block:: python
+
+   import warp as wp
+
+   from track_gen import ops, plugin
 
    K, PER_SEG = 12, 16            # controls per env, dense samples per segment
    M = K * PER_SEG                # dense points per env
 
 
-   def alloc_star_scratch(config):
-       E, dev = int(config.num_envs), str(config.device)
-       return SimpleNamespace(
-           count=wp.empty(E, dtype=wp.int32, device=dev),
-           used=wp.empty(E * K, dtype=wp.int32, device=dev),
-           points=wp.empty(E * K, dtype=wp.vec2f, device=dev),
-           keys=wp.empty(E * K, dtype=wp.float32, device=dev),
-           ctrl=wp.empty(E * K, dtype=wp.vec2f, device=dev),
-           dense=wp.empty(E * M, dtype=wp.vec2f, device=dev),
-           arc=ops.ArcScratch.alloc(E, M, dev),
-           arc_count=wp.empty(E, dtype=wp.int32, device=dev),
-           crossings=wp.empty(E, dtype=wp.int32, device=dev))
+   class Star(plugin.Stage):
+       kind = "generator"
+       name = "acme.star"
+       output = "centerline"
+       writes = {"xy": "raw.xy", "valid": "gen.valid"}
 
+       def build(self, b, params):
+           E, N = b.E, b.raw
+           xy = b.write("xy", wp.vec2f, per="raw")
+           valid = b.write("valid", wp.int32)
+           count = b.scratch("count", wp.int32, E)
+           used = b.scratch("used", wp.int32, E * K)
+           points = b.scratch("points", wp.vec2f, E * K)
+           keys = b.scratch("keys", wp.float32, E * K)
+           ctrl = b.scratch("ctrl", wp.vec2f, E * K)
+           dense = b.scratch("dense", wp.vec2f, E * M)
+           arc = ops.ArcScratch(
+               b.scratch("arc_real", wp.vec2f, E * M),
+               b.scratch("arc_seg", wp.float32, E * M),
+               b.scratch("arc_s", wp.float32, E * (M + 1)),
+               b.scratch("arc_cr", wp.int32, E),
+           )
+           arc_count = b.scratch("arc_count", wp.int32, E)
+           crossings = b.scratch("crossings", wp.int32, E)
+           salt = b.salt("controls")
+           num_cells, cell = ops.grid_cells(0.1)
+           extent = ops.constants.TARGET_EXTENT * float(b.scale)
 
-   def generate_star(seeds_wp, config, out_centerline, out_valid_wp, scratch, *, ctx):
-       ctx = resolve(ctx, out_centerline.device)
-       N = int(config.num_points)
-       sc = scratch
-       num_cells, cell = ops.grid_cells(0.1)
-       # 1. 6..K jittered grid points per env, sorted by angle into a star-shaped polygon.
-       ops.sample_counts(ctx, seeds_wp, SALT, 103, 6, K, sc.count)
-       ops.sample_grid_points(ctx, seeds_wp, SALT, 104, K, num_cells, cell, 1.0,
-                              sc.used, sc.points)
-       ops.angle_sort(ctx, sc.points, K, sc.keys, sc.ctrl, count=sc.count)  # NaN past count
-       # 2. Closed Catmull-Rom spline through the first count[e] controls (NaN past them).
-       ops.closed_catmull_rom(ctx, sc.ctrl, K, PER_SEG, sc.dense, count=sc.count)
-       # 3. Drop the NaN samples; N points evenly spaced by arc length.
-       ops.arc_resample(ctx, sc.dense, M, N, sc.arc, out_centerline, sc.arc_count)
-       # 4. Envs whose spline crosses itself fall back to the straight polygon.
-       ops.self_intersections(ctx, out_centerline, N, sc.crossings, count=sc.arc_count)
-       ops.closed_polyline(ctx, sc.ctrl, K, PER_SEG, sc.dense, count=sc.count,
-                           active=sc.crossings)
-       ops.arc_resample(ctx, sc.dense, M, N, sc.arc, out_centerline, sc.arc_count,
-                        active=sc.crossings)
-       # 5. The built-ins' size, then the stage flag.
-       ops.normalize_extent(ctx, out_centerline, N,
-                            ops.constants.TARGET_EXTENT * float(config.scale))
-       ops.fill(ctx, out_valid_wp, 1)
+           def enqueue(ctx):
+               # 1. 6..K jittered grid points per env, sorted by angle into a star-shaped polygon.
+               ops.sample_counts(ctx, b.seed, salt, 103, 6, K, count)
+               ops.sample_grid_points(ctx, b.seed, salt, 104, K, num_cells, cell, 1.0,
+                                      used, points)
+               ops.angle_sort(ctx, points, K, keys, ctrl, count=count)  # NaN past count
+               # 2. Closed Catmull-Rom spline through the first count[e] controls (NaN past them).
+               ops.closed_catmull_rom(ctx, ctrl, K, PER_SEG, dense, count=count)
+               # 3. Drop the NaN samples; N points evenly spaced by arc length.
+               ops.arc_resample(ctx, dense, M, N, arc, xy, arc_count)
+               # 4. Envs whose spline crosses itself fall back to the straight polygon.
+               ops.self_intersections(ctx, xy, N, crossings, count=arc_count)
+               ops.closed_polyline(ctx, ctrl, K, PER_SEG, dense, count=count,
+                                   active=crossings)
+               ops.arc_resample(ctx, dense, M, N, arc, xy, arc_count,
+                                active=crossings)
+               # 5. The built-ins' size, then the stage flag.
+               ops.normalize_extent(ctx, xy, N, extent)
+               ops.fill(ctx, valid, 1)
+
+           return enqueue
 
 
    def register_star(reg):
-       reg.add(GeneratorSpec(name="acme.star", alloc_scratch=alloc_star_scratch,
-                             generate=generate_star))
+       reg.add(Star)
 
 .. snippet: after
 
@@ -1470,13 +1458,12 @@ Gate generators have their own page: :ref:`writing-a-gate-generator`. It covers 
 anchors ``Stage`` (``kind="gate_generator"``, ``output="anchors"``), its contract, the
 ordering stages and provided attributes.
 
-The ``GeneratorSpec`` contract
-------------------------------
+Execution and capture ABI
+-------------------------
 
-The ``GeneratorSpec`` contract (its fields, ``alloc_scratch``, ``generate``, the stream
-rule of the required ``ctx``, ``capturable=False``, its static ``params=`` class) is on
-:ref:`plugin-abis`, with its storage, capture and stream requirements, and
-the reusable operations in ``track_gen.ops``.
+The stream rules of ``LaunchContext``, opting out of capture with
+``CaptureClass.HOST``, the warm-up and graph-replay lifecycle, and the reusable
+operations in ``track_gen.ops`` are summarized on :ref:`plugin-abis`.
 
 Testing your generator
 ----------------------
@@ -1496,12 +1483,11 @@ centerlines you load (:ref:`ingesting-centerlines`). Call
 installed plugins included (``available("gate_generator")`` for gate generators), and
 :ref:`generators-overview` for what each one draws. Each built-in track generator is a
 ``Stage`` class (``STATIC``; ``repulsive``: ``BOUNDED``) and each built-in gate
-generator an anchors ``Stage``, with a Params class whose fields are the flat
-``TrackGenConfig`` / ``GateGenConfig`` knobs it reads, under the same names: its shape
-knobs are dynamic, the rest static (the :ref:`configuration reference
+generator an anchors ``Stage``, with a Params class whose fields hold its knobs:
+its shape knobs are dynamic, the rest static (the :ref:`configuration reference
 <builtin-generator-params>` lists them). ``registry.get("generator", "polar")`` is that
 class: its parameters are ``.Params``. ``external`` is a
-``STATIC`` ``Stage`` with its own ``ExternalParams`` (no flat field).
+``STATIC`` ``Stage`` with its own ``ExternalParams``.
 
 The Voronoi method is implemented as a fixed-budget site-field / graph-cycle generator
 rather than exact Voronoi ridge walking; exact Delaunay/Voronoi construction remains an

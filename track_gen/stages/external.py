@@ -39,7 +39,7 @@ No per-env ``size``: the ingested geometry is taken as given (a size
 would scale it about the data's own origin while its altitude, half-width and attributes
 stay, and :func:`~track_gen.pipeline.load_centerlines`' host sizing check could not see
 it). Scale ``centerline.xy`` in your own graph; ``generator.size`` (a randomizer,
-``set("size")``, a flat ``TrackGenConfig.size`` other than 1) raises with that hint.
+``set("size")``, ``presets.track(size=...)`` other than 1) raises with that hint.
 """
 from __future__ import annotations
 

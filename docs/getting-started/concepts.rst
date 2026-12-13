@@ -73,11 +73,12 @@ Glossary
    E
    num_envs
       The batch size: the number of envs a generator builds in every generation
-      (``num_envs=`` in the presets and configs). It is fixed when the generator is built.
+      (``num_envs=`` in ``presets.track``, ``presets.gates`` and ``BatchSpec``). It is
+      fixed when the generator is built.
 
    N_max
-      A ``Track``'s per-env point capacity (``n_max=`` in ``presets.track``, ``N_max`` in
-      ``TrackGenConfig``; 384 by default): every per-point array has ``E * N_max`` rows,
+      A ``Track``'s per-env point capacity (``n_max=`` in ``presets.track`` and
+      ``BatchSpec``; 384 by default): every per-point array has ``E * N_max`` rows,
       and env ``e`` uses the first ``count[e]``. A track that needs more points is cut
       short and marked invalid (fail bit ``truncation``): keep
       ``N_max >= max perimeter / spacing + 1``.

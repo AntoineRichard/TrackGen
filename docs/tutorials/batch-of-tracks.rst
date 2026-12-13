@@ -35,8 +35,8 @@ per-env point capacity) to 512 (see `Choosing spacing and N_max`_).
    generator = TrackGenerator(spec, seeds=0)    # env e gets seed 0 + e
 
 ``seeds=k`` gives env ``e`` the seed ``k + e``; an ``[E]`` ``int32`` ``wp.array`` or a
-``PerEnvSeededRNG`` sets each env's seed yourself (:ref:`generating-seeds`). A
-``TrackGenConfig`` builds the same generator (:ref:`generating-ways`).
+``PerEnvSeededRNG`` sets each env's seed yourself (:ref:`generating-seeds`). Edit the
+returned ``PipelineSpec`` to swap or insert stages (:ref:`generating-ways`).
 
 Generating the Track Batch
 --------------------------

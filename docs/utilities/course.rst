@@ -50,8 +50,8 @@ auto-reset included.
    :local:
    :depth: 1
 
-Three ways to build a course
-----------------------------
+Two ways to build a course
+--------------------------
 
 .. snippet: group=ways requires=utilities/course#main
 
@@ -59,7 +59,7 @@ Three ways to build a course
 
    from track_gen import TrackGenerator, tools
 
-   # 1. A preset: a config or a spec, plus the components of a track (or gate) course
+   # 1. A preset: a PipelineSpec or built generator, plus the components of a track (or gate) course
    course = Course.track(presets.track(num_envs=E, device=device),
                          checkpoint_spacing=0.6, collision="segments", seeds=42)
    course = Course.gates(presets.gates(num_envs=E, device=device, gate_width=0.1),
@@ -70,14 +70,12 @@ Three ways to build a course
    course = Course(gen, [tools.Checkpoints(0.6), tools.Progress(),
                          tools.BandCollision("segments"), tools.Localizer()])
 
-- ``Course.track`` / ``Course.gates`` take a ``TrackGenConfig`` / ``GateGenConfig``, a
-  :term:`PipelineSpec` (``presets.track(...)``, ``presets.gates(...)``, or one you edited)
-  or a built generator, and build the components a track or gate course needs.
-  ``extra=[...]`` appends components of your own.
+- ``Course.track`` / ``Course.gates`` take a :term:`PipelineSpec`
+  (``presets.track(...)``, ``presets.gates(...)``, or one you edited) or a built
+  generator, and build the components a track or gate course needs. ``extra=[...]``
+  appends components of your own.
 - ``Course(generator, components)`` takes a built generator and an ordered list of
   :term:`components <component>` (:mod:`track_gen.tools`, or your own).
-- ``Course(CourseConfig(...))`` builds the course a flat ``CourseConfig`` describes (`From
-  a CourseConfig`_).
 
 :doc:`/utilities/composing-a-course` covers the presets' arguments, the components and
 their order, ``bind`` routing, and the results of your own components.
@@ -133,8 +131,8 @@ once, the results being ordered on the stream like every other library call.
   ``reset(mask)`` into.
 - ``seeds`` is the generator's :class:`~track_gen.seeds.SeedState` (each env's seed and
   epoch); ``result.generation`` (``[E]`` int32, the :term:`generation`) is the epoch each
-  env's current course was built with. ``rng`` is the ``PerEnvSeededRNG`` you passed as ``seeds=`` (a
-  ``CourseConfig`` course builds its own), else ``None``.
+  env's current course was built with. ``rng`` is the ``PerEnvSeededRNG`` you passed as
+  ``seeds=``, else ``None``.
 - ``generator`` and ``result`` are the generator and its result (a ``Track`` or a
   ``GateSequence``); ``components`` maps each component's name to it, in execution order.
 - The utilities stay reachable as ``course.progress``, ``course.collision``,
@@ -150,8 +148,8 @@ only statistically (fp32 rounding).
 **One course per generator.** A course owns its generator: regenerate through the course,
 never through ``course.generator`` (that would skip the refresh). Building a second course
 over the same generator object takes it over, and the first one then raises
-``RuntimeError`` at its next call. A ``CourseConfig`` course and a preset given a config
-or a spec build their own generator.
+``RuntimeError`` at its next call. A preset given a ``PipelineSpec`` builds its own
+generator.
 
 Reading a step
 --------------
@@ -217,28 +215,22 @@ frames) or ``None``:
 - The bar width also decides how many envs are valid: see
   :ref:`gate-width-invalid-fraction`, and :ref:`gates-3d-runtime` for 3D gate courses.
 
-From a ``CourseConfig``
------------------------
+From a saved ``PipelineSpec``
+-----------------------------
 
-``Course(CourseConfig(...))`` (also ``Course(config=cfg)`` and
-``Course.from_config(cfg)``) builds the course a flat config describes: ``mode="track"``
-or ``"gates"``, a ``TrackGenConfig`` / ``GateGenConfig`` as ``gen``, and the utilities'
-settings as flat fields. It builds the same components as the presets, with its own
-``PerEnvSeededRNG`` as ``course.rng``, and stays supported:
+A pipeline :term:`spec` is plain serializable data (``PipelineSpec.to_dict()`` /
+``PipelineSpec.from_dict()``; :ref:`generating-saving`). Round-trip a preset spec to save
+or share a generator configuration, then pass it to ``Course.track`` or ``Course.gates``:
 
 .. snippet: group=config requires=utilities/course#main
 
 .. code-block:: python
 
-   from track_gen import TrackGenConfig
-   from track_gen.course import CourseConfig
+   from track_gen.pipeline import PipelineSpec
 
-   course = Course(CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=device),
-                                seeds=42, collision="segments", checkpoint_spacing=0.6))
-
-Its SDF and height-field components declare no largest course size, so they never warn
-about their resolution (:ref:`collision-resolution-check`). Prefer the explicit presets when declaring
-maximum course sizes and component capacities.
+   spec_dict = presets.track(num_envs=E, device=device).to_dict()
+   course = Course.track(PipelineSpec.from_dict(spec_dict),
+                         checkpoint_spacing=0.6, collision="segments", seeds=42)
 
 .. _course-checkpoint-capacity:
 
@@ -246,8 +238,8 @@ Checkpoint capacity
 -------------------
 
 A track course samples a ring of checkpoints along each centerline. ``max_checkpoints`` (a
-preset argument, ``tools.Checkpoints(..., max_checkpoints=)``, or
-``CourseConfig.max_checkpoints``) is the number of slots per env: ``course.checkpoints``
+preset argument or ``tools.Checkpoints(..., max_checkpoints=)``) is the number of slots
+per env: ``course.checkpoints``
 arrays are ``[E * max_checkpoints]``, and a longer ring is clipped
 (``course.checkpoint_sampler.truncated[e] == 1``). By default the course sizes it from the
 longest track the generator can produce, read from the generator with no readback:
@@ -288,8 +280,8 @@ It does not depend on the seeds, the batch or the course :term:`size`. At the de
   are the same at any capacity its ring fits.
 - **When the generator declares no bound**, the course reads the construction batch back
   once and sizes the ring at ``ceil(1.5 * longest valid centerline / checkpoint_spacing)``:
-  an elevation whose height knobs declare no range and no ``z_valid_grade`` (every
-  elevated ``TrackGenConfig``), a generator that provides its own altitudes without a
+  an elevation whose height knobs declare no range and no ``z_valid_grade`` (any
+  elevated track spec without a grade cap), a generator that provides its own altitudes without a
   ``z_valid_grade`` or its own half-widths, a width stage other than ``width.constant``,
   a plugin geometry stage after the constant-spacing resample. A ``z_valid_grade = g > 0``
   declares one (``dZ = g * 1.5 * N_max * spacing``: 277 slots at ``g = 3``,
@@ -384,5 +376,5 @@ inside a graph (:ref:`rl-valid-recipe`, :ref:`rl-in-graph`), what a masked regen
 costs (:ref:`rl-cost`), and :ref:`utilities-invalid-envs` what every utility writes for
 an invalid env.
 
-API: :class:`track_gen.course.Course`, :class:`track_gen.course.StepResult`,
-:class:`track_gen.course.CourseConfig` (:ref:`reference-runtime`).
+API: :class:`track_gen.course.Course`, :class:`track_gen.course.StepResult`
+(:ref:`reference-runtime`).

@@ -618,7 +618,7 @@ contract, checked before anything runs (no kernel takes it):
   closed loops only. This raises ``PlanError`` even when every stage declares
   ``topology="any"``: the pipeline itself requires a closed loop.
 - Stages declare ``Stage.topology`` (``"closed"`` or ``"any"``); every built-in is
-  ``"closed"``, and a ``GeneratorSpec`` counts as ``"closed"``.
+  ``"closed"``.
 - The utilities that read a result declare ``topology = "closed"`` as a class
   attribute (``DiscChecker`` reads raw disc arrays and has none) and refuse a source
   whose layout has ``closed=False`` (``ValueError: CollisionChecker supports closed loops only

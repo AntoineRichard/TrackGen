@@ -71,10 +71,9 @@ knots lie:
      - Periodic harmonic altitude evaluated at gate XY-arclength fractions;
        static harmonic count, dynamic amplitude and bounds.
 
-There is no ``z_control_points`` field in ``GateGenConfig``. Gate-level
-uniform/random-walk stages use the gates themselves as knots; the shared stage
-Params' knot-count field does not change that. Centerline-level elevation instead
-uses the track interpolation model and its knot count.
+Gate-level uniform/random-walk stages use the gates themselves as knots; the shared
+stage Params' ``z_control_points`` field does not change that. Centerline-level
+elevation instead uses the track interpolation model and its knot count.
 
 ``z_min <= z_max`` and a nonzero window are needed for varying altitude. Native gate
 ``size`` changes XY coordinates while leaving Z, width and radius absolute. A positive

@@ -268,10 +268,9 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
     -> frames -> offset -> elevation -> checks -> lift (the width runs before relax:
     ``cl.half_width`` is the per-point half-width XPBD, the offset and validity read).
 
-    ``presets.track(num_envs=E, device=d)`` has the stages of the spec
-    ``TrackGenerator(TrackGenConfig(num_envs=E, device=d))`` builds, and the generators
-    produce byte-identical Tracks (the two specs do not compare equal: the preset's
-    stages carry plain values or no params where the config's carry Params instances).
+    ``presets.track(num_envs=E, device=d)`` builds the default closed-loop track
+    :class:`PipelineSpec` ready to pass to :class:`~track_gen.TrackGenerator` or
+    :meth:`~track_gen.course.Course.track`.
 
     A generator that ``provides`` attributes has the stage computing
     them dropped: ``"z"`` (its ``raw.z`` is carried to ``cl.z``): no elevation stage,
@@ -282,9 +281,9 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
         num_envs: ``E``.
         device: The Warp device.
         n_max: Per-env point capacity (``N_max``).
-        scale: ``TrackGenConfig.scale``.
+        scale: Course scale factor (``BatchSpec.scale``).
         size: The INITIAL per-env course size: the generator's dynamic
-            ``size`` (``generator.size``; ``TrackGenConfig.size``), a multiplier applied
+            ``size`` (``generator.size``), a multiplier applied
             where the generator applies ``scale`` (the plan view only: widths and z are
             absolute). ``1.0`` (default) adds nothing to the spec. A generator that
             declares no ``size`` (``external``) raises ``ValueError``, as does a
@@ -315,8 +314,8 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
             The first one's id is ``"validity"``; each further one's is its
             ``StageRef.id`` or its name.
         on_invalid: ``"poison"`` (default) or ``"keep"`` (``BatchSpec.on_invalid``).
-        z_base: The altitude of the flat lift (``elevation.flat``; the flat
-            ``TrackGenConfig.z_base``). Another elevation takes its altitude from its
+        z_base: The altitude of the flat lift (``elevation.flat``). Another elevation
+            takes its altitude from its
             own params, so a nonzero ``z_base`` with it raises ``ValueError``.
         registry: The plugin registry the generator's ``provides`` and a width
             stage's Params are looked up in (default ``track_gen.plugin.registry``;
@@ -564,8 +563,7 @@ def _gate_stages(gen_ref: StageRef, *, provides=frozenset(), upstream=(),
                  elevation_ref: "StageRef | None" = None, min_gates: int = 4,
                  z_valid_grade: float = 0.0, validity_ref: "StageRef | None" = None,
                  checks=(), carry_attributes: bool = False, size: float = 1.0) -> tuple:
-    """The gate stage list (shared by :func:`gates` and
-    ``legacy.to_gate_pipeline_spec``): generator [-> upstream] [-> stations] [-> order
+    """The gate stage list built by :func:`gates`: generator [-> upstream] [-> stations] [-> order
     [-> normalize]] [-> carry_*] [-> carry_attributes] -> gate_relax [-> gate_arclen ->
     elevation] -> lift [-> tangents] -> gate_frames -> validity [-> checks].
     The stages a
@@ -645,9 +643,9 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
     """The gate pipeline: generator -> order -> [normalize] -> gate_relax ->
     [gate_arclen -> elevation] -> lift -> tangents -> gate_frames -> checks.
 
-    ``presets.gates(num_envs=E, device=d)`` equals the spec of
-    ``GateGenerator(GateGenConfig(num_envs=E, device=d))`` (same stages, equal params;
-    byte-identical GateSequences).
+    ``presets.gates(num_envs=E, device=d)`` builds the default gate
+    :class:`PipelineSpec` ready to pass to :class:`~track_gen.GateGenerator` or
+    :meth:`~track_gen.course.Course.gates`.
 
     The generator is either a gate generator (``source="anchors"``: a registered
     ``gate_generator``, whose anchors the ``order`` stage orders), or any track
@@ -684,7 +682,7 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
         elevation: The ``elevation`` stage (``None``: flat), its ports rewired to the
             gates by the planner.
         z_base: The altitude of every real gate with ``elevation.flat`` (its
-            ``z_base``; ``GateGenConfig.z_base``). Another elevation takes its altitude
+            ``z_base``). Another elevation takes its altitude
             from its own params, so a nonzero ``z_base`` with it (or with a generator
             that provides ``z``) raises ``ValueError``.
         z_valid_grade: The validity grade cap (0: off).
@@ -693,7 +691,7 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
             ``z_valid_grade`` unless its params set them (a Params instance is taken
             as is).
         scale: ``BatchSpec.scale``.
-        size: The INITIAL per-env course size (``GateGenConfig.size``),
+        size: The INITIAL per-env course size,
             routed to the stage that holds it: ``normalize.size`` for a gate generator
             re-normalized by ``normalize.extent`` (``polar`` / ``voronoi`` /
             ``checkpoint``; also one that declares a ``size`` of its own, which the

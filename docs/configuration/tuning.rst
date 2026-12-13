@@ -43,9 +43,9 @@ Extent, width and resolution
 ----------------------------
 
 **Static** settings fix the built pipeline; rebuild to change them. **Dynamic**
-settings have live per-env arrays under ``gen.params[stage_id]``. A frozen
-``TrackGenConfig`` or ``GateGenConfig`` sets their initial values; changing a live
-parameter does not mutate that config.
+settings have live per-env arrays under ``gen.params[stage_id]``. The frozen
+``PipelineSpec`` (from ``presets.track`` or ``presets.gates``) sets their initial
+values; changing a live parameter does not mutate that spec.
 
 .. list-table:: Shared controls
    :header-rows: 1
@@ -73,7 +73,7 @@ parameter does not mutate that config.
      - Static / raw samples
      - Procedural centerline resolution before constant-spacing resampling.
        It does not set the final real count.
-   * - ``n_max=384`` (config: ``N_max``)
+   * - ``n_max=384``
      - Static / slots per env
      - Storage stride and maximum final point count. Increasing it adds headroom,
        not new shape detail to a track that already fits.
@@ -162,13 +162,10 @@ TrackGen flags an overflow with ``truncated=1`` and invalidates it. The default
 preserves the failed candidate for diagnosis. Never treat the closing chord of a
 truncated candidate as a usable road. See :ref:`invalid-envs`.
 
-``TrackGenConfig.spacing`` retains ``None`` for automatic spacing;
-``cfg.resolved_spacing`` computes the numeric step from the current width.
-``dataclasses.replace(cfg, half_width=...)`` therefore follows the new width
-automatically. An explicit spacing stays fixed across width replacements; pass
-``spacing=None`` to switch it back to automatic. Imported centerlines use their
-supplied coordinates: set width, spacing and capacity for those units
-(:ref:`ingesting-centerlines`).
+``presets.track(..., spacing=None)`` resolves automatic spacing to ``0.6 * half_width``
+and stores the concrete numeric step in the resample stage Params. Pass an explicit
+``spacing=`` to override it. Imported centerlines use their supplied coordinates: set
+width, spacing and capacity for those units (:ref:`ingesting-centerlines`).
 
 Live parameters and randomization
 ---------------------------------
@@ -244,8 +241,8 @@ states are on :doc:`/relaxation/constraints`, :doc:`/relaxation/solver` and
        Set both to zero to view the main solve alone.
 
 The presets' ``relax="auto"`` selects the generator's preference: XPBD for procedural
-built-ins, none for external geometry. ``relax=None`` skips it; flat configs use
-``relax_enable=False``. ``relax_tol=0.02`` belongs to **validity**, not the solver:
+built-ins, none for external geometry. ``relax=None`` skips it. ``relax_tol=0.02``
+belongs to **validity**, not the solver:
 the accepted sampled thickness threshold is ``(1 - relax_tol) * half_width``.
 ``turning_tol=.1`` radians, ``w_floor=.001`` distance,
 ``validity_border_check=False`` and ``z_valid_grade=0`` (off) are also static acceptance
@@ -254,10 +251,10 @@ controls. See :ref:`geometry-validity` for their limits.
 Execution settings do not shape the road
 ----------------------------------------
 
-``device="cpu"`` and ``num_envs=1`` are the config defaults; presets require both
-explicitly. They select execution device and batch rows. ``generator_params=None``
+``presets.track`` and ``presets.gates`` require ``num_envs=`` and ``device=``
+explicitly. They select batch rows and execution device. ``generator_params=None``
 uses the chosen family's defaults; a Params instance or mapping configures only that
-family. Conflicting non-default flat shortcuts raise rather than silently win.
+family.
 
 Construction allocates and warms the generator. ``seeds``, ``advance``, ``mask``,
 ``stream`` and ``out`` govern reproducibility, execution and storage, not a new geometry

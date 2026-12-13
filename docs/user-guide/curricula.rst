@@ -103,9 +103,7 @@ stage id is ``"generator"``, the elevation's ``"elevation"``, in ``presets.track
 - **Placement.** Each entry adds a ``randomize.uniform`` stage, with the id
   ``randomize.<stage>.<field>``, right before its target, so the target reads this
   generation's draw. In a spec you edit by hand, ``spec.with_randomize({...})`` inserts
-  them the same way; a spec built from a config takes them the same way
-  (``legacy.to_pipeline_spec(cfg).with_randomize({...})``; the configs have no
-  ``randomize`` field).
+  them the same way.
 - **What can be drawn.** A dynamic ``float32`` field. A static, ``int32`` or unknown
   field raises ``PlanError`` when the generator is built, listing the fields of the
   pipeline that can be drawn (with a hint where another key holds the axis:
@@ -446,15 +444,14 @@ s``, the normalized generators within one ``float32`` rounding of it. ``external
 no ``size``: it ingests your geometry as given (a size would move a circuit ingested in
 world coordinates about the data's origin); scale ``centerline.xy`` in your own graph.
 
-- **Initial value**: ``presets.track(size=)`` / ``presets.gates(size=)``,
-  ``TrackGenConfig.size`` / ``GateGenConfig.size``; per env:
+- **Initial value**: ``presets.track(size=)`` / ``presets.gates(size=)``; per env:
   ``randomize={"generator.size": (lo, hi)}`` (or ``normalize.size``),
   ``gen.params["generator"].set("size", ...)``, your kernel. It is not the batch size
   (``num_envs``).
-- **A route that cannot apply it raises** ``ValueError`` instead of ignoring it: a flat
-  ``size != 1`` with a generator that declares no ``size`` (``external``, a plugin whose
-  Params lack it, a ``GeneratorSpec``), ``presets.track(generator="external",
-  size=2.0)`` or ``size=`` together with ``generator_params={"size": ...}``.
+- **A route that cannot apply it raises** ``ValueError`` instead of ignoring it:
+  ``size != 1`` with a generator that declares no ``size`` (``external``, or a plugin
+  whose Params lack it), e.g. ``presets.track(generator="external", size=2.0)``, or
+  ``size=`` together with ``generator_params={"size": ...}``.
 
 **Plan view only.** ``size`` scales xy, with Repulsive's width-reservation effect
 above. The widths (``half_width``, ``spacing``, the relax
@@ -577,8 +574,7 @@ small and grows must not outrun them while the tracks stay valid:
   (:ref:`collision-resolution-check`). Their default ``size_hi="auto"`` reads the
   generator's declared range (a ``generator.size`` randomizer's construction ``hi``, else
   the construction ``size``), so a ``Course`` built with ``Course.track`` or
-  ``Course(generator, components)`` warns (:doc:`/utilities/composing-a-course`);
-  ``Course(CourseConfig)`` declares no ``size_hi`` and does not warn.
+  ``Course(generator, components)`` warns (:doc:`/utilities/composing-a-course`).
 
 .. _curricula-course:
 
@@ -624,8 +620,7 @@ not checked again, so pass the curriculum's final ``hi`` explicitly
 sized from the construction batch: pass ``max_checkpoints``, or construct at the largest
 size and ``set`` it down.
 
-A ``Course(CourseConfig)`` course declares no ``size_hi`` and never warns; its
-generator's size is the config's ``TrackGenConfig.size``. The bar width of a gates
-course is ``course.generator.params["gate_frames"]`` (:ref:`gate-width-per-env`). To
-end an episode on a new course at the new difficulty, regenerate the done envs
-(:ref:`rl-auto-reset`); ``in_effect`` tells which difficulty each env is running.
+The bar width of a gates course is ``course.generator.params["gate_frames"]``
+(:ref:`gate-width-per-env`). To end an episode on a new course at the new difficulty,
+regenerate the done envs (:ref:`rl-auto-reset`); ``in_effect`` tells which difficulty
+each env is running.

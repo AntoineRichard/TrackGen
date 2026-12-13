@@ -8,13 +8,11 @@ The track and gate pipelines as ordered lists of :term:`stages <stage>`: the
 builds, and the Params of the built-in stages. :ref:`generating` shows how to use them;
 :ref:`pipeline-stages` describes the default stages and the planner.
 
-``TrackGenerator(spec)`` builds the spec it is given, usually from :func:`presets.track
-<track_gen.pipeline.presets.track>`; ``TrackGenerator(config)`` builds the spec of
-:func:`legacy.to_pipeline_spec <track_gen.pipeline.legacy.to_pipeline_spec>` with
-:func:`~track_gen.pipeline.build`. ``GateGenerator`` does the same with
+``TrackGenerator(spec)`` builds the :class:`~track_gen.pipeline.PipelineSpec` it is
+given, usually from :func:`presets.track <track_gen.pipeline.presets.track>`, with
+:func:`~track_gen.pipeline.build`. ``GateGenerator(spec)`` does the same with
 :func:`presets.gates <track_gen.pipeline.presets.gates>` (a spec whose
-``BatchSpec.max_gates`` is set) and :func:`legacy.to_gate_pipeline_spec
-<track_gen.pipeline.legacy.to_gate_pipeline_spec>`. ``track_gen.pipeline`` is a
+``BatchSpec.max_gates`` is set). ``track_gen.pipeline`` is a
 subpackage outside ``track_gen.__all__``: import it explicitly (``import track_gen``
 does not import it).
 
@@ -50,20 +48,6 @@ Presets
 
    The type of a preset's stage keyword: a stage name, a ``(name, params)`` pair, a
    ``StageRef``, or ``None``.
-
-From a configuration
---------------------
-
-.. automodule:: track_gen.pipeline.legacy
-   :no-members:
-
-.. autofunction:: track_gen.pipeline.legacy.to_pipeline_spec
-
-.. autofunction:: track_gen.pipeline.legacy.to_gate_pipeline_spec
-
-.. autofunction:: track_gen.pipeline.legacy.generator_config
-
-.. autofunction:: track_gen.pipeline.legacy.gate_generator_config
 
 Planner and Program
 -------------------
@@ -132,14 +116,13 @@ such as the built-in ``external``; see :ref:`ingesting-centerlines`.
 Built-in stage parameters
 -------------------------
 
-Each built-in stage's :term:`Params`. Most keep the ``TrackGenConfig`` /
-``GateGenConfig`` field names (their ``from_legacy`` copies the flat values, see
-:ref:`pipeline-stages`); these take more: ``width.from_channel`` (see
-:ref:`pipeline-width`), the ``stations`` stages (see :ref:`pipeline-stations-xyz`),
+Each built-in stage's :term:`Params` (see :ref:`pipeline-stages`). In addition to the
+standard track and gate stage parameters, these classes cover ``width.from_channel``
+(see :ref:`pipeline-width`), the ``stations`` stages (see :ref:`pipeline-stations-xyz`),
 ``randomize.uniform`` (see :ref:`config-randomize`), the ``external`` generator (see
 :ref:`ingesting-centerlines`), and ``normalize.extent``, whose one field is the per-env
 :term:`size` of the ``polar``, ``voronoi`` and ``checkpoint`` gate generators (key
-``normalize.size``, set by ``GateGenConfig.size``; see :ref:`config-size`). A
+``normalize.size``, set by ``presets.gates(size=...)``; see :ref:`config-size`). A
 :term:`dynamic field` of these classes is a live per-env array (:ref:`curricula`).
 
 .. automodule:: track_gen.stages.params
@@ -152,13 +135,9 @@ Each built-in stage's :term:`Params`. Most keep the ``TrackGenConfig`` /
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.NormalizeExtentParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 Randomizers
 ~~~~~~~~~~~
@@ -187,89 +166,61 @@ The ``external`` generator
 The other built-in stages
 ~~~~~~~~~~~~~~~~~~~~~~~~~
 
-Their fields keep the ``TrackGenConfig`` / ``GateGenConfig`` names, and ``from_legacy``
-reads them from a config.
+Pass any of these as a Params instance or field mapping in a ``StageRef`` or preset
+stage selection.
 
 .. autoclass:: track_gen.stages.params.ConstantSpacingParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.ElevationFlatParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.ElevationNoiseParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.ElevationRandomWalkParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.ElevationUniformParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.GateFramesParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.GateFramesPosedParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.GateRelaxParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.GateValidityParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.LiftFlatParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.OffsetParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.ValidityParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy
 
 .. autoclass:: track_gen.stages.params.WidthConstantParams
    :no-members:
    :no-show-inheritance:
 
-   .. automethod:: from_legacy
-
 .. autoclass:: track_gen.stages.params.XpbdParams
    :no-members:
    :no-show-inheritance:
-
-   .. automethod:: from_legacy

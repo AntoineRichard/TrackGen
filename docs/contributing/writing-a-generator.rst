@@ -23,14 +23,10 @@ track pipeline, the first one: a ``Stage`` subclass that declares its own parame
 per-env :term:`dynamic fields <dynamic field>` that a caller changes between or inside
 CUDA graph replays without recording anything again.
 
-Two related forms have pages of their own:
-
-- a **gate generator** writes plan-view gate anchors that the gate pipeline orders,
-  spreads, lifts and frames: :ref:`writing-a-gate-generator`. A track generator also
-  makes gates with no code of its own: the gates :term:`preset` (``presets.gates``)
-  places arc-length stations on its centerline (:ref:`pipeline-stations`);
-- a ``GeneratorSpec`` wraps two callables for a simple fixed-shape track generator.
-  The quick start below shows it; :ref:`plugin-abis` describes its contract.
+A **gate generator** writes plan-view gate anchors that the gate pipeline orders,
+spreads, lifts and frames: :ref:`writing-a-gate-generator`. A track generator also makes
+gates with no code of its own: the gates :term:`preset` (``presets.gates``) places
+arc-length stations on its centerline (:ref:`pipeline-stations`).
 
 Centerlines that come from elsewhere (a dataset, a learned model, a hand-drawn track)
 need no generator code: the built-in ``external`` generator reads them from device arrays
@@ -166,9 +162,8 @@ keep their defaults:
    assert track.valid.numpy().all()
    assert gen.params["generator"].params.lobes == 5
 
-The flat configuration selects it the same way:
-``TrackGenConfig(generator="acme.wobble", generator_params={"lobes": 5}, ...)``
-(:ref:`generating-ways`).
+See :ref:`generating` for editing specs, selecting other pipeline stages, and saving
+specs to dictionaries.
 
 Entry points are read from installed package metadata, so an editable install is enough
 but a bare source tree on ``PYTHONPATH`` is not. Without an install (a notebook, a quick
@@ -192,92 +187,11 @@ On the ``cpu`` device, Warp's first compile of a module that uses
 compiler warnings for its ``uint32`` constants. They are harmless: the values round-trip,
 and the CPU kernel matches ``track_gen.ops.hash32_host`` bit for bit.
 
-.. _generator-spec-recipe:
-
-Quick start: a ``GeneratorSpec`` generator
-------------------------------------------
-
-A ``GeneratorSpec`` wraps two callables: ``alloc_scratch`` allocates the generator's
-buffers once, and ``generate`` writes into the buffers the pipeline passes on every call.
-It is the supported simple track-plugin form (:ref:`plugin-abis` has its contract
-and how to port one to a Stage). The same wobbly circle, with a fixed shape and no
-parameters:
-
-.. snippet: group=spec register=register
-
-.. code-block:: python
-
-   from types import SimpleNamespace
-
-   import warp as wp
-
-   from track_gen import ops
-   from track_gen.exec import resolve
-   from track_gen.plugin import GeneratorSpec
-
-   SALT = 0x61636D65  # this plugin's own RNG stream (hard rule 5)
-   track_gen_api = 1  # optional: the plugin API version this package targets
-
-
-   @wp.kernel
-   def _phase_k(seeds: wp.array(dtype=wp.int32), salt: wp.uint32,
-                phase: wp.array(dtype=wp.float32)):
-       e = wp.tid()                              # one thread per env
-       state = ops.rng.init(seeds[e], salt)
-       phase[e] = wp.randf(state) * 6.2831853
-
-
-   @wp.kernel
-   def _wobbly_circle_k(phase: wp.array(dtype=wp.float32), n: int,
-                        out: wp.array(dtype=wp.vec2f)):
-       t = wp.tid()                              # one thread per point: t = e * n + i
-       e = t // n
-       theta = 6.2831853 * float(t - e * n) / float(n)
-       r = 1.0 + 0.2 * wp.sin(3.0 * theta + phase[e])
-       out[t] = wp.vec2f(r * wp.cos(theta), r * wp.sin(theta))
-
-
-   def alloc_scratch(config):
-       E = int(config.num_envs)
-       return SimpleNamespace(
-           phase=wp.empty(E, dtype=wp.float32, device=str(config.device)))
-
-
-   def generate(seeds_wp, config, out_centerline, out_valid_wp, scratch, *, ctx):
-       ctx = resolve(ctx, out_centerline.device)  # the facades always pass ctx
-       E, N = int(config.num_envs), int(config.num_points)
-       ctx.launch(_phase_k, E, [seeds_wp, SALT, scratch.phase])
-       ctx.launch(_wobbly_circle_k, E * N, [scratch.phase, N, out_centerline])
-       # Centre each loop and scale its longest side to the size the built-ins use.
-       ops.normalize_extent(ctx, out_centerline, N,
-                            ops.constants.TARGET_EXTENT * float(config.scale))
-       ops.fill(ctx, out_valid_wp, 1)
-
-
-   def register(reg):
-       reg.add(GeneratorSpec(
-           name="acme.wobbly",
-           alloc_scratch=alloc_scratch,
-           generate=generate,
-       ))
-
-.. snippet: after
-
-   from track_gen import TrackGenerator
-   from track_gen.pipeline import presets
-
-   _gen = TrackGenerator(presets.track(num_envs=8, device="cpu", generator="acme.wobbly"))
-   assert _gen.generate().valid.numpy().all()
-
-It ships, registers and is selected exactly like the Stage
-(``presets.track(generator="acme.wobbly", ...)``). Its knobs can be a ``Params`` class
-too, static fields only, passed as ``GeneratorSpec(..., params=...)``
-(:ref:`generator-spec-params`).
-
 Choose the next level of detail
 -------------------------------
 
-The recipes above are complete fixed-shape and dynamic examples. Use
+The recipe above is a complete generator Stage with both static and dynamic parameters
+(omit ``Params`` for a fixed-shape generator with no parameters). Use
 :ref:`generator-params` for typed fields, :ref:`generator-stage-contract` for Stage
 ports/build/enqueue, :ref:`generator-attributes` for data carried along the route,
 :ref:`generator-runtime-params` for live arrays and streams, and

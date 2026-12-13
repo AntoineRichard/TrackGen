@@ -571,7 +571,7 @@ class ComponentContext:
         term (only the grade of the built-in ``validity.default`` counts: a plugin check
         promises nothing about the final altitudes). The key is OMITTED (pass explicit
         capacities) when no term is finite (an elevation whose ``z_min`` / ``z_max``
-        declare no range: every elevated ``TrackGenConfig`` today; a randomizer's range
+        declare no range: every built-in elevated preset today; a randomizer's range
         does not count: its ``lo`` / ``hi`` are dynamic), when the altitudes come from
         the generator (it ``provides`` ``z``: ``lift.elevated`` with no elevation stage
         after the resample) and no grade is declared, when no ``width.constant`` stage

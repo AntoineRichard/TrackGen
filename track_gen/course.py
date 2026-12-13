@@ -4,20 +4,18 @@ A ``Course`` drives one producer (a ``TrackGenerator``, a ``GateGenerator``, a b
 ``Program``, or any object with the :class:`track_gen.pipeline.Producer` surface) and an
 ordered list of components (:mod:`track_gen.tools`: checkpoints, progress, collision,
 localization, bakes, your own), and owns the orchestration invariants that are otherwise
-the caller's burden. Three front doors build one:
+the caller's burden. Two front doors build one:
 
 - ``Course(generator, components)``: any producer, any components (sorted by their
   ``after`` / ``source`` dependencies);
-- the presets ``Course.track(source, ...)`` / ``Course.gates(source, ...)``: the 0.x
-  component sets over a config, a ``PipelineSpec`` or a built generator;
-- ``Course.from_config(CourseConfig)`` (and the 0.x ``Course(CourseConfig)``): the 0.x
-  course, byte for byte and launch for launch:
+- the presets ``Course.track(source, ...)`` / ``Course.gates(source, ...)``: the
+  standard component sets over a ``PipelineSpec`` or a built generator:
 
-  - ``mode="track"``: TrackGenerator -> ``Checkpoints`` (``CheckpointSampler``) ->
+  - ``Course.track``: TrackGenerator -> ``Checkpoints`` (``CheckpointSampler``) ->
     ``Progress`` (``ProgressTracker``) -> out-of-bounds ``BandCollision``
-    (``CollisionChecker``: ``"segments"`` / ``"sdf"`` / none) -> optional
-    ``HeightFieldBake``;
-  - ``mode="gates"``: GateGenerator -> ``GateCheckpoints`` (``CheckpointSet.from_gates``)
+    (``CollisionChecker``: ``"segments"`` / ``"sdf"`` / none) -> optional ``extra``
+    components (e.g. ``HeightFieldBake``);
+  - ``Course.gates``: GateGenerator -> ``GateCheckpoints`` (``CheckpointSet.from_gates``)
     -> ``CenterlineFromGates`` (``CourseLine``: the 3D spline centerline through the
     gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``FrameCollision``
     -> ``Localizer`` (``TrackLocalizer`` on the line: ``step()`` returns the per-env
@@ -417,7 +415,7 @@ def _check_components(components) -> None:
 class Course:
     """The composition root: one producer and its runtime components.
 
-    Three ways to build one (all run ``__init__``, so a subclass initializes normally):
+    Two ways to build one (both run ``__init__``, so a subclass initializes normally):
 
     - ``Course(generator, components=(), *, stream=None, prepare=True)``: ``generator``
       is any producer (a ``TrackGenerator``, a ``GateGenerator``, a built
@@ -425,10 +423,8 @@ class Course:
       :class:`track_gen.pipeline.Producer` surface); ``components`` are
       :mod:`track_gen.tools` components (built-in adapters or your own), sorted by their
       ``after`` / ``source`` dependencies (stable: an ordered list is kept as given);
-    - the presets :meth:`track` / :meth:`gates` (the 0.x component sets over a config, a
-      ``PipelineSpec`` or a built generator, plus ``extra`` components);
-    - :meth:`from_config` (``Course(cfg)`` and ``Course(config=cfg)``, the 0.x forms, are
-      its aliases): the 0.x course, byte for byte and launch for launch.
+    - the presets :meth:`track` / :meth:`gates` (the standard component sets over a
+      ``PipelineSpec`` or a built generator, plus ``extra`` components).
 
     Lifecycle: construct -> :meth:`bind` (stable sim buffers; required for :meth:`step`
     when a component declares a required input) -> per-step :meth:`step` / per-env
@@ -478,8 +474,7 @@ class Course:
     respawn them on the same invalid course).
 
     Args:
-        generator: The producer (see above), or a ``CourseConfig`` (the 0.x form, then
-            ``components`` / ``stream`` / ``prepare=False`` raise ``TypeError``).
+        generator: The producer (see above).
         components: The components (unattached instances; each belongs to one course).
         stream: The course's default stream: calls that pass no ``stream=`` (and run
             outside an ambient scope) run on it. Default: the producer's
@@ -490,12 +485,10 @@ class Course:
             regeneration body uses). ``False`` defers it: :meth:`prepare` runs it, as
             does the first regeneration call outside a capture; recording one first
             raises ``CaptureError``.
-        config: The 0.x keyword (``Course(config=cfg)``).
 
     Raises:
-        TypeError: a config or spec given to the generic form (use the presets), a
-            ``CourseConfig`` with components / ``stream`` / ``prepare=False``, a producer
-            missing a required member, a component missing a method.
+        TypeError: a ``PipelineSpec`` given to the generic form (use the presets), a
+            producer missing a required member, a component missing a method.
         ValueError: duplicate component names, a dependency that is not a component, a
             cycle, an attached component, an input declared with two specs or by a
             component and the generator.
@@ -531,12 +524,12 @@ class Course:
         """A track course: ``[Checkpoints, Progress, collision] + extra``.
 
         Args:
-            source: A ``TrackGenConfig`` or a track ``PipelineSpec`` (the preset builds
+            source: A track ``PipelineSpec`` (the preset builds
                 ``TrackGenerator(source, seeds=seeds, stream=stream)``), or a built
                 ``TrackGenerator`` / track ``Program`` (used as is: ``seeds=`` /
                 ``stream=`` raise ``TypeError``).
             checkpoint_spacing: Centerline checkpoint spacing (a number ``> 0``).
-            collision: ``None`` (default, as ``CourseConfig.collision``), ``"segments"``
+            collision: ``None`` (default), ``"segments"``
                 / ``"sdf"`` (a ``tools.BandCollision`` of that method), or a component
                 named ``"collision"`` (it fills ``StepResult.contacts`` and
                 ``course.collision``; e.g. ``tools.BandCollision("sdf",
@@ -608,7 +601,7 @@ class Course:
         Localizer] + extra`` (the localizer on the gates' centerline).
 
         Args:
-            source: A ``GateGenConfig`` or a gate ``PipelineSpec`` (the preset builds
+            source: A gate ``PipelineSpec`` (the preset builds
                 ``GateGenerator(source, seeds=seeds, stream=stream)``), or a built
                 ``GateGenerator`` / gate ``Program`` (used as is: ``seeds=`` /
                 ``stream=`` raise ``TypeError``). Its construction
@@ -1315,11 +1308,11 @@ class Course:
         so ``generate(seeds=s)`` reproduces a fresh course built with ``seeds=s``
         whatever was advanced before.
 
-        Who writes the seeds follows their owner's rule: with ``rng`` (a config
-        course, or a generator built with a ``PerEnvSeededRNG``) the reseed goes through
+        Who writes the seeds follows their owner's rule: with ``rng`` (a generator built
+        with a ``PerEnvSeededRNG``) the reseed goes through
         ``rng.set_seeds_warp``, which overwrites ``rng.seeds_warp`` in place: when
-        ``CourseConfig.seeds`` was a ``wp.array``, that IS your array (the rng binds it
-        without a copy), so ``generate(seeds=...)`` rewrites it. Without an rng, owned
+        that ``PerEnvSeededRNG`` was given a ``wp.array``, that IS your array (the rng
+        binds it without a copy), so ``generate(seeds=...)`` rewrites it. Without an rng, owned
         seeds are set with ``SeedState.set`` (a copy, epochs zeroed); seeds bound to your
         array are never written (``RuntimeError``: write the array, then
         ``regenerate()``).

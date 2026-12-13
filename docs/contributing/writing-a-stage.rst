@@ -152,21 +152,9 @@ number of launches, which a recorded graph replays forever.
    gen.params["relax"].set("lam", 0.6)     # every env, from the next generation on
    track = gen.generate(advance=True)
 
-Or through the flat config, whose ``relax_solver`` names any registered relax stage (it
-then takes ``TaubinParams.from_legacy(config)``, its defaults here):
-
-.. snippet: group=taubin
-
-.. code-block:: python
-
-   from track_gen import TrackGenConfig
-
-   gen = TrackGenerator(TrackGenConfig(num_envs=64, device=device,
-                                       relax_solver="acme.taubin"))
-
 .. snippet: after
 
-   assert gen.params["relax"].params.passes == 10
+   assert gen.params["relax"].params.passes == 20
 
 The rest of the pipeline is unchanged: the uniform resample, frames, offsets, elevation,
 validity and lift run on the smoothed loop, and ``gen.program.tap("cl.xy",

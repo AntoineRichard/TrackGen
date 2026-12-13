@@ -7,13 +7,11 @@ A Stage is a class that allocates everything it needs ONCE, through the
 ``registry.add(MyStage)``. Third parties register stages of these kinds:
 
 - ``"generator"`` (``output="centerline"``): the raw closed centerline, selected with
-  ``TrackGenConfig(generator=MyStage.name)``;
+  :func:`track_gen.presets.track` (``generator=MyStage.name``);
 - ``"gate_generator"`` (``output="anchors"``): gate anchors, selected with
-  ``GateGenConfig(generator=MyStage.name)`` or
-  :func:`track_gen.pipeline.presets.gates`;
+  :func:`track_gen.presets.gates` (``generator=MyStage.name``);
 - ``"relax"``, ``"width"``, ``"elevation"``, ``"validity"``: a stage of
-  the track pipeline, selected with :func:`track_gen.pipeline.presets.track` (or the
-  flat shortcuts ``TrackGenConfig.relax_solver`` / ``z_profile``). It reads and writes
+  the track pipeline, selected with :func:`track_gen.presets.track`. It reads and writes
   named channels through :meth:`StageBuilder.read` / :meth:`StageBuilder.write`.
   ``elevation`` and ``validity`` stages also run in the gate pipeline (an elevation's
   ``cl.*`` ports are rewired to their ``gates.*`` counterparts by the planner);
@@ -25,7 +23,7 @@ gate_relax, gate_arclen, tangents, gate_frames) are TrackGen's built-ins.
 
 A generator stage writes the raw closed centerline (channel ``"raw.xy"``,
 ``[E * raw]`` ``vec2f``, ``raw`` from :meth:`Stage.capacity`, default
-``TrackGenConfig.num_points``) and optionally a per-env validity flag (``"gen.valid"``,
+``StageRef.capacity["raw"]`` / ``presets.track(num_points=...)``) and optionally a per-env validity flag (``"gen.valid"``,
 ``[E]`` ``int32``; when it is never written the orchestrator sets it to 1 once). It may
 also write per-point attributes: the altitude ``"raw.z"`` and the
 half-width ``"raw.half_width"`` it ``provides`` (``{"z"}`` / ``{"half_width"}``), and
@@ -414,7 +412,7 @@ class Stage(abc.ABC):
     def capacity(self, params, layout: Layout) -> Mapping[str, int]:
         """Buffer capacities this stage needs. A generator may return ``{"raw": n}``
         (points per env of its ``"raw.xy"`` output, an integer ``n >= 3``); the default
-        ``{}`` uses ``TrackGenConfig.num_points``. A gate generator (and a ``stations``
+        ``{}`` uses ``StageRef.capacity["raw"]`` (``presets.track(num_points=...)``). A gate generator (and a ``stations``
         stage) returns ``{"gates": A, "min_gates": k}``: ``A`` anchor rows per env (the
         most real anchors it emits, ``>= 1``; it must fit ``max_gates``) and ``k`` the
         fewest (default 0, at most ``A``). Any other key raises ``ValueError``."""
@@ -458,7 +456,7 @@ class StageBuilder:
         layout: The run's :class:`~track_gen.results.Layout`.
         device: The ``wp.Device``.
         stage_id: The stage's id in the pipeline (``"generator"`` for the generator).
-        scale: ``TrackGenConfig.scale`` (a core field, not a generator Param).
+        scale: ``BatchSpec.scale`` (a core field, not a generator Param).
         seed: ``[E]`` int32: the effective per-env seed of the current generation
             (seed and epoch folded); read it in ``enqueue``.
         raw: Points per env of the ``"raw.xy"`` channel.

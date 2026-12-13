@@ -34,8 +34,7 @@ last column lists only what a module loads beyond ``import track_gen``.
    * - ``track_gen.results``
      - :ref:`reference-results`
      - Nothing more.
-   * - ``track_gen.pipeline``, ``track_gen.pipeline.presets``,
-       ``track_gen.pipeline.legacy``
+   * - ``track_gen.pipeline``, ``track_gen.pipeline.presets``
      - :ref:`reference-pipeline`
      - The planner and ``track_gen.plugin``.
    * - ``track_gen.stages.params``, ``track_gen.stages.randomize``,
@@ -92,8 +91,8 @@ Top-level names
      - Documented
    * - ``TrackGenerator``, ``GateGenerator``, ``PerEnvSeededRNG``, ``__version__``
      - Below.
-   * - ``TrackGenConfig``, ``GateGenConfig``
-     - :ref:`config-classes`.
+   * - ``presets``
+     - Lazy alias for ``track_gen.pipeline.presets``: :ref:`reference-pipeline`.
    * - ``Track``, ``GateSequence``, ``Layout`` and the protocols ``HasBand``,
        ``HasCenterline``, ``HasCheckpoints``, ``HasGateFrames``, ``HasGates``,
        ``HasGeneration``, ``HasValidity``
@@ -113,7 +112,7 @@ Generators
 ~~~~~~~~~~
 
 A generator builds a batch of :term:`E` tracks or gate sequences, one per
-:term:`env`, from a :term:`preset`, a :term:`spec`, or a configuration; see
+:term:`env`, from a :term:`preset` or a :term:`spec`; see
 :ref:`generating` for how to choose.
 
 .. autoclass:: track_gen.TrackGenerator
@@ -159,9 +158,9 @@ with a message naming the setting or data that needs attention.
        (the capturing stream) to a call you record. See :ref:`capture-troubleshooting`.
        All the capture errors below derive from it.
    * - :class:`~track_gen.exec.NotCapturableError` (``CaptureError``)
-     - A producer that cannot be recorded (a pipeline with ``HOST`` stages, a generator
-       registered with ``capturable=False``) is called inside a caller's capture. It is
-       raised before any device work, so your capture is left untouched.
+     - A producer that cannot be recorded (a pipeline with ``HOST`` stages) is called
+       inside a caller's capture. It is raised before any device work, so your capture
+       is left untouched.
      - Call it outside the capture (it then runs eagerly), or use stages that can be
        recorded; ``PipelineSpec(require_caller_capturable=True)`` rejects ``HOST`` stages
        when the spec is built. See :ref:`capture-troubleshooting`.

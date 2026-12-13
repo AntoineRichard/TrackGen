@@ -227,7 +227,7 @@ def _check_z_draws(params, ranges) -> None:
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class ElevationFlatParams(_BuiltinParams):
     """``elevation.flat``: every real point at ``z_base``. On a gate pipeline it fills
-    ``gates.z`` with ``z_base`` (``GateGenConfig.z_base``); on a track it must stay 0
+    ``gates.z`` with ``z_base`` (``presets.gates(z_base=...)``); on a track it must stay 0
     (the flat lift adds ``presets.track(z_base=...)``)."""
 
     z_base: float = static(0.0, doc="Altitude of every real gate (gate pipelines; a "
@@ -348,7 +348,7 @@ class GateRelaxParams(_BuiltinParams):
 @dataclasses.dataclass(frozen=True, kw_only=True)
 class NormalizeExtentParams(_BuiltinParams):
     """``normalize.extent``: the per-env size of the normalized gate layout
-    (``GateGenConfig.size`` for the polar / voronoi / checkpoint gate generators)."""
+    (``presets.gates(size=...)`` for the polar / voronoi / checkpoint gate generators)."""
 
     size: float = dynamic(1.0, lo=SIZE_BOUNDS[0], hi=SIZE_BOUNDS[1],
                           doc="Per-env size multiplier of the target extent (scale * "

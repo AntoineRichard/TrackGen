@@ -32,50 +32,38 @@ The ways to build a generator
 -----------------------------
 
 Every generator runs a :term:`spec`: a ``PipelineSpec``, the ordered list of the
-:term:`stages <stage>` it runs and the batch they share. There are three ways to get
-one, and they give the same generator:
+:term:`stages <stage>` it runs and the batch they share. There are two ways to get one:
 
 - **A** :term:`preset` **(recommended).** ``presets.track(...)`` and ``presets.gates(...)``
   return a spec, with each replaceable stage chosen by a keyword (`Presets:
   presets.track`_, `Gate presets: presets.gates`_).
-- **A config.** ``TrackGenConfig`` and ``GateGenConfig`` hold one flat field per knob
-  (:ref:`config-classes`). ``TrackGenerator(cfg)`` builds the default spec of the config,
-  ``legacy.to_pipeline_spec(cfg)`` (``legacy.to_gate_pipeline_spec`` for gates).
-  ``presets.track(num_envs=E, device=d)`` builds what
-  ``legacy.to_pipeline_spec(TrackGenConfig(num_envs=E, device=d))`` builds: the same
-  stage list, equal parameters once resolved, byte-identical outputs.
-- **An edited spec.** A spec is plain data: ``replace``, ``insert_after``,
+- **An edited or hand-built spec.** A spec is plain data: ``replace``, ``insert_after``,
   ``insert_before``, ``remove`` and ``with_randomize`` return a new spec (`What a spec
   holds`_).
 
 .. code-block:: python
 
-   import numpy as np
-   from track_gen import TrackGenConfig, TrackGenerator
+   from track_gen import TrackGenerator
    from track_gen.pipeline import StageRef, presets
 
    E, device = 64, "cuda:0"  # or "cpu"
 
    spec = presets.track(num_envs=E, device=device, half_width=0.05)        # a preset
-   cfg = TrackGenConfig(num_envs=E, device=device, half_width=0.05)         # a config
    no_relax = spec.replace("relax", StageRef("relax", "none"))              # an edited spec
 
    a = TrackGenerator(spec)
-   b = TrackGenerator(cfg)
-   c = TrackGenerator(no_relax)
-   same = np.array_equal(a.generate().center.numpy(), b.generate().center.numpy(),
-                         equal_nan=True)                                     # True
+   b = TrackGenerator(no_relax)
 
 .. snippet: after
 
-   assert same
-   assert c.config.ids == spec.ids and c.config.stages[3].name == "none"
+   assert a.spec == spec
+   assert b.spec.ids == spec.ids and b.spec.stages[3].name == "none"
 
 Constructing a generator
 ~~~~~~~~~~~~~~~~~~~~~~~~
 
-``TrackGenerator(config_or_spec, rng=None, *, seeds=None, stream=None, out=None)`` takes
-a ``TrackGenConfig`` or a track pipeline's ``PipelineSpec``:
+``TrackGenerator(spec, rng=None, *, seeds=None, stream=None, out=None)`` takes a track
+pipeline's ``PipelineSpec``:
 
 - Seeds come from ``rng`` (a ``PerEnvSeededRNG``) or ``seeds`` (an ``int`` ``k``: env
   ``e`` gets seed ``k + e``; an ``[E]`` int32 ``wp.array``, bound by pointer; a
@@ -89,21 +77,20 @@ every buffer the generator will ever use, and runs one generation, so the result
 holds a batch when the constructor returns. Construct a generator before you begin a
 :term:`capture`: construction inside one raises ``CaptureError``
 (:ref:`capture-rules`). A gate pipeline's spec raises ``ValueError`` pointing at
-``GateGenerator``, before anything is bound; anything other than a config or a spec
+``GateGenerator``, before anything is bound; anything other than a ``PipelineSpec``
 raises ``TypeError``.
 
-- ``gen.config`` returns what was passed (a frozen copy of a config; a spec is immutable
-  and returned as is), so ``TrackGenerator(gen.config, rng)`` rebuilds an identical generator.
+- ``gen.spec`` returns the ``PipelineSpec`` that built the generator (immutable), so
+  ``TrackGenerator(gen.spec, rng)`` rebuilds an identical generator.
 - ``gen.params`` maps ``"generator"`` and every stage with a :term:`dynamic field` to its
   live parameters (`Parameters`_).
 - ``gen.program`` is the pipeline the spec built: its result (``gen.program.result``),
   its :term:`fail bits`, its taps (`Inspecting a generator`_).
 - ``gen.inputs`` and ``gen.input_info`` are the generator's device inputs (``regen_mask``,
   and those a stage declares, such as ``external``'s centerlines).
-- ``gen.num_envs``, ``gen.device`` and ``gen.n_max`` read the batch, whichever form was
-  passed.
+- ``gen.num_envs``, ``gen.device`` and ``gen.n_max`` read ``gen.spec.batch``.
 
-A :term:`course` (``Course``) takes a spec, a config or a generator (:doc:`/utilities/course`).
+A :term:`course` (``Course``) takes a spec or a built generator (:doc:`/utilities/course`).
 
 .. _pipeline-presets:
 
@@ -189,13 +176,13 @@ empty sequence or another first check ``ValueError``. The other arguments:
   ``half_width=`` (``width=("constant", {"half_width": 0.2})`` with the default
   ``half_width=0.1``). The relax, offset and validity stages read the per-point
   half-width the width stage writes (:ref:`pipeline-width`).
-- ``spacing`` (:term:`spacing`) defaults to ``0.6 * half_width``, as in
-  ``TrackGenConfig``. For a width stage without a ``half_width`` field
+- ``spacing`` (:term:`spacing`) defaults to ``0.6 * half_width``. For a width stage
+  without a ``half_width`` field
   (``width.from_channel``) or a generator that provides its half-widths, ``half_width``
   is only this nominal width for the default spacing; a ``half_width`` other than the
   default 0.1 that nothing reads (such a width and an explicit ``spacing``) raises
   ``ValueError``.
-- ``lift`` is ``lift.flat`` (at ``z_base``, default ``0``, as ``TrackGenConfig.z_base``)
+- ``lift`` is ``lift.flat`` (at ``z_base``, default ``0``)
   when the elevation is ``elevation.flat``, else ``lift.elevated`` (a nonzero ``z_base``
   then raises ``ValueError``: the elevation's own parameters set its altitude). A
   generator that provides its altitudes gets ``lift.elevated`` and no elevation stage.
@@ -239,9 +226,7 @@ Gate presets: ``presets.gates``
                  spacing_metric="xy", elevation_on=None,
                  registry=None, randomize=None) -> PipelineSpec
 
-``presets.gates(num_envs=E, device=d)`` builds what
-``legacy.to_gate_pipeline_spec(GateGenConfig(num_envs=E, device=d))`` builds: the same
-stage list, equal parameters once resolved, a byte-identical ``GateSequence``. It reads
+``presets.gates(...)`` returns the ``PipelineSpec`` of a gate pipeline. It reads
 the registry (``registry``, default ``track_gen.plugin.registry``) to see the
 generator's output, what it provides and the orderings it accepts, which decide the
 stage list.
@@ -260,13 +245,13 @@ stage list.
   forms of `Presets: presets.track`_ (a name, ``(name, params)``, a ``StageRef``, or
   ``None``: ``elevation=None`` is ``elevation.flat``, ``relax=None`` is ``relax.none``;
   ``relax`` defaults to ``"auto"``, the centerline generator's preferred relax, else
-  ``"xpbd"``). ``order=None`` is the generator's default order: its preferred order when
-  it accepts it, else ``"ccw"`` when it accepts it, else the first order it accepts
-  (the rule of ``GateGenConfig.gate_ordering=None``). ``checks`` starts with
+  ``"xpbd"``).   ``order=None`` is the generator's default order: its preferred order when
+  it accepts it, else ``"ccw"`` when it accepts it, else the first order it accepts.
+  ``checks`` starts with
   ``"gate_default"``. ``stations=`` with an anchors generator raises ``ValueError`` (it
   writes its own anchors).
 - ``gate_radius``, ``gate_solve_iters``, ``gate_width``, ``gate_align``, ``z_base``,
-  ``z_valid_grade``, ``min_gates`` and ``scale`` are the ``GateGenConfig`` fields, passed
+  ``z_valid_grade``, ``min_gates`` and ``scale`` are passed
   to every stage that takes them (one value per pipeline, see :ref:`Planner rules for gate
   pipelines <pipeline-gate-plan-rules>`). ``gate_width`` is the initial value of
   ``gate_frames.default``'s per-env bar width (:ref:`gate-width-per-env`): keep it
@@ -306,17 +291,17 @@ stage list.
 Running a gate spec: ``GateGenerator(spec)``
 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``GateGenerator(config_or_spec, rng=None, *, seeds=None, stream=None, out=None)`` takes
-a ``GateGenConfig`` or a gate pipeline's ``PipelineSpec`` (and ``out=`` a
+``GateGenerator(spec, rng=None, *, seeds=None, stream=None, out=None)`` takes
+a gate pipeline's ``PipelineSpec`` (and ``out=`` a
 ``GateSequence`` you own, :ref:`results-out`), with the seed rules of
 ``TrackGenerator`` (``rng`` or ``seeds``, not both; with neither, env ``e`` gets seed
 ``e``). A track pipeline's spec raises ``ValueError`` pointing at ``TrackGenerator``,
 anything else ``TypeError``.
 
-- ``gen.config`` returns what was passed, so ``GateGenerator(gen.config, rng)`` rebuilds
-  an identical generator.
+- ``gen.spec`` returns the ``PipelineSpec`` that built the generator, so
+  ``GateGenerator(gen.spec, rng)`` rebuilds an identical generator.
 - ``gen.program`` is the pipeline; ``gen.num_envs``, ``gen.device`` and
-  ``gen.max_gates`` read the batch whichever form was passed.
+  ``gen.max_gates`` read ``gen.spec.batch``.
 - ``gen.params`` maps ``"generator"`` and every stage with a dynamic field to its live
   parameters (``gate_frames`` for the bar width, ``normalize`` for the size of the
   ``polar``, ``voronoi`` and ``checkpoint`` gate generators).
@@ -362,22 +347,6 @@ What a spec holds
    ``with_randomize(randomize)`` inserts randomizers, as the presets do
    (:ref:`config-randomize`). ``to_dict()`` and ``from_dict(d)`` save and load it
    (`Saving and loading specs`_).
-
-``legacy.to_pipeline_spec(config, *, registry=None)``
-   The default spec for a ``TrackGenConfig``, the one ``TrackGenerator(config)`` builds
-   (see :ref:`The default track stages <pipeline-stages-the-default-track-stages>`). It
-   resolves the generator's parameters, and the ``relax_solver`` and ``z_profile`` names
-   (see :ref:`flat-stage-shortcuts`), through ``registry``, and raises the
-   ``relax_solver`` and ``z_profile`` errors of
-   ``TrackGenerator(config)``.
-
-``legacy.to_gate_pipeline_spec(config, *, registry=None)``
-   The default gate spec for a ``GateGenConfig``, the one ``GateGenerator(config)``
-   builds (see :ref:`The gate stages <pipeline-gate-stages>`). It resolves the gate
-   generator and its parameters, the ``gate_ordering`` (``None``: the generator's default
-   order) and the ``z_profile`` through ``registry``, and raises the errors of
-   ``GateGenerator(config)`` (unknown names, an unsupported ordering, the gate-count
-   checks of :ref:`gate-capacity-config`).
 
 .. _generating-params:
 
@@ -425,8 +394,8 @@ stages`_). Give them as a mapping of field names, or as an instance:
   ``[E]`` array, initialised from the configured value, that you can rewrite between
   generations or draw per env with ``randomize=``: :doc:`/user-guide/curricula` lists
   them and shows how.
-- **The configuration is copied at construction.** ``gen.config`` and
-  ``gen.params[stage].params`` keep the construction values; mutating the config or the
+- **The configuration is copied at construction.** ``gen.spec`` and
+  ``gen.params[stage].params`` keep the construction values; mutating a
   mapping you passed afterwards has no effect. To change a dynamic field, write
   ``gen.params[stage]`` (``set(field, value)``, a scalar or an ``[E]`` array, or your own
   kernel into ``gen.params[stage][field]``); to change a static field, build a new
@@ -799,10 +768,8 @@ stage needs its plugin installed to build).
    assert loaded == spec
 
 The device is saved with the batch: to load a spec on another device, edit
-``d["batch"]["device"]`` before ``from_dict``. A ``TrackGenConfig`` is saved through its
-spec: ``legacy.to_pipeline_spec(cfg).to_dict()``. The spec stores the concrete
-numeric resampling step from ``cfg.resolved_spacing``; it does not retain the
-config's automatic-spacing intent.
+``d["batch"]["device"]`` before ``from_dict``. The spec stores the concrete
+numeric resampling step in its resample stage Params.
 
 .. _pipeline-spec-format:
 
@@ -832,7 +799,7 @@ Inspecting a generator
    E, device = 64, "cuda:0"  # or "cpu"
 
    gen = TrackGenerator(presets.track(num_envs=E, device=device))
-   gen.config.ids                         # the slot ids, in pipeline order
+   gen.spec.ids                           # the slot ids, in pipeline order
    gen.program.fail_bits                  # {'generator': 0, 'turning': 1, ..., 'truncation': 7}
    xy = gen.program.tap("cl.xy", after="resample")   # an intermediate channel, read-only
    info = registry.describe("generator", "bezier")   # origin, capture, Params schema, ...

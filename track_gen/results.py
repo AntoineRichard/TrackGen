@@ -620,7 +620,7 @@ class GateSequence:
     ``wp.to_torch(...).view(E, max_gates, 3)``. ``count[e]`` gives the real gate
     count for environment ``e`` and slots ``i >= count[e]`` are NaN-padded (any
     NaN component marks a padded slot). Each real slot's ``z`` follows the
-    configured ``GateGenConfig.z_profile``; it is 0 only for the default
+    configured elevation stage (``presets.gates(elevation=...)``); it is 0 only for the default
     ``"flat"`` profile at ``z_base=0``.
 
     .. warning::
@@ -772,8 +772,8 @@ class Track:
     ----------
     outer : wp.array
         Flat ``[E * N_max]`` ``vec3f`` outer boundary points.  Each real point's
-        ``z`` follows the configured ``TrackGenConfig.z_profile`` — 0 only for
-        the default ``"flat"`` profile at ``z_base=0`` — and shares the
+        ``z`` follows the configured elevation stage (``presets.track(elevation=...)``)
+        — 0 only for the default ``"flat"`` profile at ``z_base=0`` — and shares the
         ``center`` point's altitude at the same index (level cross-sections;
         see :doc:`/tracks-25d`).  Reshape via
         ``wp.to_torch(...).view(E, N_max, 3)``.  Points at ``i >= count[e]`` are
@@ -781,14 +781,14 @@ class Track:
         default).
     center : wp.array
         Flat ``[E * N_max]`` ``vec3f`` centerline points.  ``z`` follows the
-        configured ``TrackGenConfig.z_profile`` (see ``outer``).  Reshape via
+        configured elevation stage (see ``outer``).  Reshape via
         ``wp.to_torch(...).view(E, N_max, 3)``.  Index-aligned with ``outer`` and
         ``inner``; ``‖outer[i] - center[i]‖`` gives the per-point half-width
         (an XY-plane distance: level cross-sections share a Z, so the vertical
         component cancels).  Points at ``i >= count[e]`` are NaN-padded.
     inner : wp.array
         Flat ``[E * N_max]`` ``vec3f`` inner boundary points.  ``z`` follows the
-        configured ``TrackGenConfig.z_profile`` (see ``outer``).  Reshape
+        configured elevation stage (see ``outer``).  Reshape
         via ``wp.to_torch(...).view(E, N_max, 3)``.  Points at ``i >= count[e]``
         are NaN-padded.
     tangent : wp.array

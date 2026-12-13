@@ -597,7 +597,7 @@ env. ``for_producer`` derives it from the plan, never from a batch:
   ``z_valid_grade = g > 0``, ``g * 1.5 * N_max * spacing`` (a plugin check's field of
   that name does not count). The smallest available term is used.
 - The key is **omitted** when no ``dZ`` term is finite (every elevated
-  ``TrackGenConfig`` today: ``z_min`` / ``z_max`` declare no bounds, and a randomizer's
+  preset today: ``z_min`` / ``z_max`` declare no bounds, and a randomizer's
   range does not give them one: its ``lo`` / ``hi`` are dynamic), when the generator
   provides its altitudes (``provides`` ``z``: no elevation stage, ``lift.elevated``) and
   no grade is declared, when no ``width.constant`` follows the resample (another width
@@ -606,7 +606,7 @@ env. ``for_producer`` derives it from the plan, never from a batch:
   stage follows the constant-spacing resample, and without that resample (gate
   pipelines, ``external``).
 
-At the ``TrackGenConfig`` defaults (``N_max = 384``, ``spacing = 0.06``, flat) it is
+At the ``presets.track`` defaults (``N_max = 384``, ``spacing = 0.06``, flat) it is
 ``34.56``. Treat it as a sizing bound, not a guarantee: clamp each env to your capacity and
 report what you clipped (the built-in samplers' ``truncated``). A component that needs the
 key and does not find it raises ``ValueError`` naming its explicit capacity argument
@@ -785,16 +785,17 @@ read target (``Progress``, ``Localizer``), and a dependency read through ``after
 named by its role (``FrameCollision(progress=...)``). ``Props`` and ``Checkpoints`` size
 their ring from ``cc.capacity["max_loop_length"]`` when their capacity is ``None``
 (``max(3, ceil(max_loop_length / spacing))``) and raise ``ValueError`` without the key.
-``Checkpoints(max_checkpoints="auto")`` (what the ``Course`` presets and
-``Course(CourseConfig)`` use) takes the same bound and, without the key, reads the batch
-it attaches to back once (the ``CourseConfig`` readback of elevated configs); its
+``Checkpoints(max_checkpoints="auto")`` (what the ``Course.track`` and ``Course.gates``
+presets use) takes the same bound and, without the key, reads the batch
+it attaches to back once (the readback used for elevated pipelines without a finite
+``dZ`` bound); its
 ``defaulted`` attribute says how a capacity it chose itself was chosen (``None`` for an
 explicit one), and a ``Course`` warns once when such a capacity clips a valid env of the
 first batch. ``BandCollision(method="sdf")`` and ``HeightFieldBake`` take the largest
 course size they will see (``size_hi``) and warn at ``attach`` when the grid is too
 coarse for it (:ref:`collision-resolution-check`); the default ``size_hi="auto"`` reads
 ``cc.bounds["size_hi"]`` (no warning without the key, or at ``size_hi <= 1``), and
-``size_hi=None`` turns the check off, as ``Course(CourseConfig)`` does.
+``size_hi=None`` turns the check off.
 
 TrackGen's own suite runs ``check_component`` over every adapter (on CPU, and on
 ``cuda:0`` in its GPU lane).

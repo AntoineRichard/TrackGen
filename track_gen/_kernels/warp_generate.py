@@ -313,8 +313,7 @@ def _enqueue_bezier(seeds_wp, config, out_centerline, out_valid_wp, scratch, ctx
     # Step 1-3: sample the corner count and the grid corners, sort the first count[e]
     # corners by angle about their centroid. The sort is ops.angle_sort's kernel with the
     # legacy count floor of 1 (a count < 1 sorts the first corner), so the output does not
-    # depend on TrackGenConfig's min_num_points >= 2 check (a config mutated after
-    # construction is not re-validated).
+    # depend on the params min_num_points >= 2 check.
     _sample_counts_launch(ctx, seeds_wp, CORNER_COUNT_SALT, 0, dyn["min_num_points"],
                           int(config.max_num_points), scratch.gen_count)
     num_cells, cell = ops.grid_cells(config.min_point_distance)

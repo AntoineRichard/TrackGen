@@ -17,7 +17,7 @@ what differs.
 
 .. code-block:: python
 
-   from track_gen import GateGenConfig, GateGenerator
+   from track_gen import GateGenerator
    from track_gen.pipeline import presets
 
    spec = presets.gates(num_envs=64, device="cpu")     # bezier anchors, ccw order
@@ -30,9 +30,6 @@ what differs.
    gates.fail_mask                                      # [E] int32: one bit per failed check
    gates.fail_bits                                      # {'count': 0, 'finite': 1, ..., 'grade': 5}
    gen.program.tap("anchors.xy")                        # the anchors, before ordering
-
-   # The same Program from the flat config (byte-identical):
-   GateGenerator(GateGenConfig(num_envs=64, device="cpu"))
 
    # Another order and elevation, by registered name:
    presets.gates(num_envs=64, device="cpu", generator="polar", order="raw",
@@ -48,7 +45,7 @@ what differs.
 The gate stages
 ---------------
 
-``legacy.to_gate_pipeline_spec(config)`` and ``presets.gates(...)`` produce this list
+``presets.gates(...)`` produces this list
 from a native gate generator. Stages in *italics* below are present only when their
 condition holds (`Launches`_ counts what they launch).
 
@@ -61,12 +58,12 @@ condition holds (`Launches`_ counts what they launch).
      - reads
      - writes
    * - ``generator``
-     - ``gate_generator.<config.generator>``
+     - ``gate_generator.<generator>``
      - nothing (its seed is ``b.seed``)
      - ``anchors.xy``, ``anchors.count``, plus the attributes it provides and its
        ``anchors.<package>.<name>`` channels
    * - ``order``
-     - ``order.<config.gate_ordering>`` (``None``: the generator's default order,
+     - ``order.<order>`` (``None``: the generator's default order,
        :ref:`pipeline-ordering-registry`)
      - ``anchors.xy``, ``anchors.count`` (``random_pairs``: also ``seed``)
      - ``gates.xy``, ``gates.count``
@@ -95,7 +92,7 @@ condition holds (`Launches`_ counts what they launch).
      - ``gates.xy``, ``gates.count``
      - ``gates.cum``, ``gates.perim``
    * - *elevation*
-     - ``elevation.<config.z_profile>``, unless the generator provides ``z``
+     - ``elevation.<elevation>``, unless the generator provides ``z``
      - ``seed``, ``gates.count``, ``gates.cum``, ``gates.perim`` (``flat``:
        ``gates.count``)
      - ``gates.z``
@@ -119,8 +116,8 @@ condition holds (`Launches`_ counts what they launch).
      - the seven frame outputs, ``gates.count``
      - ``gates.valid``, ``valid.fail``
 
-The built-in stages' params keep the flat ``GateGenConfig`` field names, copied from the
-config: ``gate_relax.spheres`` takes ``gate_radius`` and ``gate_solve_iters`` (and refuses
+Each built-in stage receives its preset arguments as stage Params:
+``gate_relax.spheres`` takes ``gate_radius`` and ``gate_solve_iters`` (and refuses
 a pair that would not move anything: use ``gate_relax.none``); ``gate_frames.default``
 takes ``gate_width`` and ``gate_align``, ``gate_frames.posed`` ``gate_align`` only; the
 elevation stages take the ``z_*`` fields their profile uses (``elevation.flat`` takes
@@ -129,7 +126,7 @@ elevation stages take the ``z_*`` fields their profile uses (``elevation.flat`` 
 ``gate_width`` is a :term:`dynamic field` (per env) (:ref:`gate-width-per-env`). The generator's
 params are its ``generator_params``; the order and ``carry`` stages take none, and
 ``normalize.extent`` takes ``size`` (``NormalizeExtentParams``, a dynamic per-env
-multiplier, default ``1.0``, ``GateGenConfig.size`` for the ``polar``, ``voronoi`` and
+multiplier, default ``1.0``, set via ``presets.gates(size=...)`` for the ``polar``, ``voronoi`` and
 ``checkpoint`` gate generators): it scales to ``ops.constants.TARGET_EXTENT *
 BatchSpec.scale * size[e]``.
 
@@ -324,9 +321,9 @@ that no later stage reads raises ``PlanError`` (``stage 'generator'
 'elevation' (elevation.noise) writes gates.z instead: carry it with carry.z (presets.gates
 drops the stages a generator provides)``), and so does a ``carry`` stage after an order
 other than ``order.raw``. The presets refuse an
-explicit elevation (``ValueError``: ``... provides its own altitudes (z); leave elevation
-at its default ('flat')``), and ``GateGenConfig`` a ``z_profile`` other than ``"flat"`` or a
-non-zero ``z_base``, for a generator that provides ``z``.
+explicit non-flat elevation or a non-zero ``z_base`` (``ValueError``: ``... provides
+its own altitudes (z); leave elevation at its default ('flat')``) for a generator that
+provides ``z``.
 
 .. _pipeline-gate-plugin-channels:
 
@@ -400,10 +397,9 @@ longer order their own anchors. An order stage reads ``anchors.xy`` and
    * - ``order.random_pairs``
      - Random gate pairs for training objectives, keyed on the effective seed.
 
-``GateGenConfig.gate_ordering`` and ``presets.gates(order=...)`` name any registered
+``presets.gates(order=...)`` names any registered
 order, a third party's included (:ref:`writing-an-ordering`). An unknown name raises
-``ValueError`` with the registry's list (``GateGenConfig.gate_ordering: unknown order
-'spiral'; available: ['ccw', 'random_pairs', 'raw']``), a quarantined plugin its
+``PlanError`` at build with the registry's list, and a quarantined plugin raises its
 ``PluginLoadError``.
 
 A generator declares which orders it accepts, in one of two ways:
@@ -417,21 +413,18 @@ A generator declares which orders it accepts, in one of two ways:
 
 ``preferred = {"order": name, "normalize": name}`` names the generator's default order
 and its normalization (``preferred["normalize"] = "extent"`` inserts
-``normalize.extent``). An order the generator does not accept raises (``PlanError`` from
-the planner, ``ValueError`` from the config): ``gate generator 'polar' does not support
-gate_ordering 'random_pairs'; supported: ['ccw', 'raw'] (its preferred order is 'ccw')``,
+``normalize.extent``). An order the generator does not accept raises ``PlanError`` from
+the planner: ``gate generator 'polar' does not support
+order 'random_pairs'; supported: ['ccw', 'raw'] (its preferred order is 'ccw')``,
 the hint only when the generator declares a preferred order. ``presets.gates`` does not
 check the order: ``build`` (or the generator's construction) does.
 
 The default order is one rule, for an anchors generator: its ``preferred["order"]`` when
 it accepts it, else ``"ccw"`` when it accepts it, else the first order it accepts
-(``"raw"`` for stations). ``presets.gates(order=None)``,
-``GateGenConfig.gate_ordering=None`` (the config default, resolved by
-``bind_generator`` before the run config and pipeline spec are constructed)
-and the conformance kit all apply it, so ``GateGenerator(GateGenConfig(
-generator="acme.helix"))`` runs ``order.raw``. The run config holds the resolved name, never ``None``. For the five
-built-ins the rule gives ``"ccw"``. An explicit name is checked against the orders the
-generator accepts.
+(``"raw"`` for stations). ``presets.gates(order=None)`` and the conformance kit both
+apply it, so ``presets.gates(num_envs=E, device=d, generator="acme.helix")`` runs
+``order.raw``. For the five built-ins the rule gives ``"ccw"``. An explicit name is
+checked against the orders the generator accepts.
 
 .. _pipeline-stations:
 
@@ -612,21 +605,15 @@ arc tables, as the ``PlanError`` says: ``spec.replace("elevation", StageRef("ele
 :doc:`/contributing/writing-a-stage` does, runs on gates unchanged: ``per`` is checked
 against the port's declared channel and the buffer sized by the wired one.
 
-``GateGenConfig.z_profile`` names any registered elevation stage, as
-``TrackGenConfig.z_profile`` does; a plugin gets its ``Params.from_legacy(config)``,
-where ``config`` is the ``GateGenConfig``: only the ``z_*`` fields are shared with
-``TrackGenConfig``, so a ``from_legacy`` written for tracks should read any other field
-with ``getattr(config, name, default)`` (one that reads a ``TrackGenConfig``-only field
-raises ``ValueError`` naming it). An unknown name raises at ``GateGenerator``
-construction: ``GateGenConfig.z_profile: unknown elevation 'bogus'; available: ['flat',
-'noise', 'random_walk', 'uniform']``. An elevation port left on a ``cl.*`` channel with no
-gate counterpart raises ``PlanError``.
+An unknown elevation name raises ``PlanError`` at build, listing the registered
+elevation stages. An elevation port left on a ``cl.*`` channel with no gate counterpart
+also raises ``PlanError``.
 
 On gates, ``elevation.uniform`` and ``elevation.random_walk`` draw one altitude per
 gate: the gates are the knots, so their ``z_control_points`` is not
-read (``GateGenConfig`` has no such field; a value set through ``presets.gates(
-elevation=("uniform", {...}))`` changes nothing). ``elevation.flat`` writes ``z_base``
-into every real gate (``presets.gates(z_base=...)``, ``GateGenConfig.z_base``); on a
+read (a value set through ``presets.gates(elevation=("uniform", {...}))`` changes
+nothing). ``elevation.flat`` writes ``z_base`` into every real gate
+(``presets.gates(z_base=...)``); on a
 track it launches nothing and ``lift.flat`` adds the altitude, so a non-zero ``z_base``
 on a track's ``elevation.flat`` raises: ``ValueError`` from ``presets.track``,
 ``PlanError`` from the planner, before anything is allocated. The dynamic fields of the
@@ -715,7 +702,7 @@ The gate Program ends with the commit of :ref:`The commit <pipeline-commit>`, ov
   (``orientation`` and ``half_size`` included), every attribute its padding and
   ``valid = 0``, keeping ``fail_mask``;
   ``CheckpointSet.from_gates`` and ``ProgressTracker`` then take their empty-course path
-  for that env. ``GateGenConfig`` and ``presets.gates`` expose the same policy;
+  for that env. ``presets.gates(on_invalid=...)`` sets this policy;
   a saved ``/2`` batch missing the key also defaults to poison.
 - **Cost.** As for tracks: no launch for an unmasked explicit-keep generation, one for a derived
   ``valid`` (a check after ``validity.gate_default``) or for poison, two for a masked

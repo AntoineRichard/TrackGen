@@ -1,10 +1,10 @@
 """The generator docs stay in step with the code (roadmap PR7, PR8).
 
-* The three code examples of the generator guides (the quick start's wobbly circle and
-  the star generator built from ``track_gen.ops`` in
-  ``docs/contributing/writing-a-generator.rst``, the scatter gate generator Stage (roadmap
-  PR11) in ``docs/contributing/writing-a-gate-generator.rst``) run on CPU and produce
-  valid tracks and gates.
+* The three code examples of the generator guides (the quick start's ``Wobble`` Stage in
+  ``docs/contributing/writing-a-generator.rst``, the ``Star`` Stage built from
+  ``track_gen.ops`` in ``docs/reference/generator-contracts.rst``, and the ``Scatter``
+  gate generator Stage in ``docs/contributing/writing-a-gate-generator.rst``) run on CPU
+  and produce valid tracks and gates.
 * The guide's Stage quick start (``Wobble``) registers, generates, takes a dynamic
   ``set("amp", ...)``, and ``describe()`` reports the JSON schema the guide prints.
 * ``docs/configuration/reference.rst`` lists every field of every built-in Params class
@@ -27,20 +27,14 @@ import textwrap
 import numpy as np
 import pytest
 
-from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
-                       TrackGenerator)
-from track_gen.plugin import GeneratorSpec, registry
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
+from track_gen.plugin import registry
 
 _DOCS = pathlib.Path(__file__).resolve().parent.parent / "docs"
 _GUIDE = _DOCS / "contributing" / "writing-a-generator.rst"
 _GATE_GUIDE = _DOCS / "contributing" / "writing-a-gate-generator.rst"
 _BLOCK = re.compile(r"\.\. code-block:: python\n\n((?:(?:   .*)?\n)+)")
 _JSON_BLOCK = re.compile(r"\.\. code-block:: json\n\n((?:(?:   .*)?\n)+)")
-# The gate example is a Stage class (PR11) that shares the guide's imports and SALT; its
-# ``register`` (which elides the quick start's registrations) is dropped and the class
-# registered directly.
-_GATE_HEADER = ("import warp as wp\n\nfrom track_gen import ops, plugin\n\n"
-                "SALT = 0x61636D65\n\n")
 _REGISTER = re.compile(r"^def register\(reg\):\n(?:(?:    .*)?\n)*", flags=re.M)
 
 
@@ -56,16 +50,15 @@ def _guide_block(marker: str, guide: pathlib.Path = _GUIDE) -> str:
 
 @pytest.fixture(scope="module")
 def guide_module(tmp_path_factory):
-    """The guide's examples as one importable module (Warp kernels need a source file,
-    so the blocks are written out and imported rather than exec'd)."""
-    quick = _guide_block("def generate(seeds_wp, config, out_centerline")
+    """The guide's Star and Scatter examples as one importable module (Warp kernels need
+    a source file, so the blocks are written out and imported rather than exec'd)."""
+    star = _guide_block("class Star(plugin.Stage)")
     gate = _guide_block("class Scatter(plugin.Stage)", _GATE_GUIDE)
-    star = _guide_block("def generate_star(")
     assert _REGISTER.search(gate), "the gate example registers its Stage"
     gate = _REGISTER.sub("", gate)
     gate = gate + "\n\ndef register_gates(reg):\n    reg.add(Scatter)\n"
     path = tmp_path_factory.mktemp("guide") / "acme_guide_examples.py"
-    path.write_text(quick + "\n\n" + star + "\n\n" + _GATE_HEADER + gate + "\n")
+    path.write_text(star + "\n\n" + gate + "\n")
     spec = importlib.util.spec_from_file_location("acme_guide_examples", path)
     mod = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = mod
@@ -76,25 +69,24 @@ def guide_module(tmp_path_factory):
         sys.modules.pop(spec.name, None)
 
 
-def test_guide_examples_generate_valid_tracks_and_gates(guide_module):
+def test_guide_examples_generate_valid_tracks_and_gates(guide_module, stage_guide_module):
     g, E = guide_module, 8
     with registry.scoped():
-        g.register(registry)
+        stage_guide_module.register(registry)
+        g.register_star(registry)
         g.register_gates(registry)
-        registry.add(GeneratorSpec(name="acme.star", alloc_scratch=g.alloc_star_scratch,
-                                   generate=g.generate_star))
-        for name in ("acme.wobbly", "acme.star"):
-            cfg = TrackGenConfig(generator=name, num_envs=E, device="cpu")
+        for name in ("acme.wobble", "acme.star"):
+            spec = presets.track(generator=name, num_envs=E, device="cpu")
             rng = PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")
-            track = TrackGenerator(cfg, rng).generate()
+            track = TrackGenerator(spec, rng).generate()
             valid, count = track.valid.numpy(), track.count.numpy()
             assert valid.any(), name
             center = track.center.numpy().reshape(E, -1, track.center.numpy().shape[-1])
             for e in np.flatnonzero(valid):
                 assert np.isfinite(center[e, :count[e]]).all(), (name, e)
-        gcfg = GateGenConfig(generator="acme.scatter", num_envs=E, device="cpu")
+        gspec = presets.gates(generator="acme.scatter", num_envs=E, device="cpu")
         rng = PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")
-        gates = GateGenerator(gcfg, rng).generate()
+        gates = GateGenerator(gspec, rng).generate()
         count = gates.count.numpy()
         assert ((count >= g.MIN_GATES) & (count <= g.MAX_GATES)).all()
         assert gates.valid.numpy().any()
@@ -125,9 +117,9 @@ def test_guide_stage_example_runs_and_matches_its_schema(stage_guide_module):
     g, E = stage_guide_module, 8
     with registry.scoped():
         g.register(registry)
-        cfg = TrackGenConfig(generator="acme.wobble", num_envs=E, device="cpu",
+        spec = presets.track(generator="acme.wobble", num_envs=E, device="cpu",
                              generator_params={"lobes": 5})
-        gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu"))
+        gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu"))
         track = gen.generate()
         assert track.valid.numpy().any()
         before = np.nan_to_num(track.center.numpy()).copy()

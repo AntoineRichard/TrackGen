@@ -252,7 +252,7 @@ def grid_cells(min_point_distance: float) -> "tuple[int, float]":
 
     Raises:
         ValueError: ``min_point_distance`` is not a finite float in ``(0, 0.5]`` (the
-            range ``TrackGenConfig`` accepts; above 0.5 the grid would be empty).
+            range the built-in generators accept; above 0.5 the grid would be empty).
     """
     d = _check_float("min_point_distance", min_point_distance, positive=True)
     if d > 0.5:

@@ -359,7 +359,7 @@ def xpbd_solve_inplace(
         l0_wp:      [E] wp.float32 rest segment length per env.
         count_wp:   [E] wp.int32 real bead count per env.
         n_max:      int buffer stride (== total points per env slot).
-        config:     TrackGenConfig (half_width, relax_margin, relax_iters, relax_*_relax,
+        config:     Relaxation parameters object (half_width, relax_margin, relax_iters, relax_*_relax,
                     relax_sep_every, relax_sep_cache_slots, relax_sep_cache_skin).
         sep_cache_idx_wp: [E*n_max*relax_sep_cache_slots] int32 candidate indices. Required
                     only when relax_sep_cache_slots > 0 and relax_sep_every > 1.
@@ -527,7 +527,7 @@ def band_l0_inplace(
         band_wp:    [E] wp.int32 output — separation band per env.
         l0_wp:      [E] wp.float32 output — rest segment length per env.
         count_wp:   [E] wp.int32 real bead count per env.
-        config:     TrackGenConfig (uses half_width, relax_band).
+        config:     Relaxation parameters object (uses half_width, relax_band).
         ctx: optional track_gen.exec.LaunchContext; default resolves the
             device's stream (see track_gen.exec).
     """

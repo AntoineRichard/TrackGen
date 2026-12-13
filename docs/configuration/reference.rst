@@ -3,18 +3,18 @@
 Configuration reference
 =======================
 
-A ``TrackGenerator`` takes a ``TrackGenConfig`` and a ``GateGenerator`` a
-``GateGenConfig`` (or a :term:`spec` built from one, :ref:`generating-ways`). The core
-fields (batch, device, relaxation, inflation, :term:`spacing`, Z profile, gate counts)
-apply whatever the generator. A generator's own knobs are its :term:`Params`: set them
-through ``generator_params``, or, for the built-in generators, through the flat fields
-that carry the same names. This page lists:
+``TrackGenerator`` and ``GateGenerator`` take a :term:`spec` (a ``PipelineSpec``,
+usually built with ``presets.track(...)`` or ``presets.gates(...)``,
+:ref:`generating-ways`). The batch and shared-stage arguments (batch size, device,
+relaxation, inflation, :term:`spacing`, elevation, gate counts) apply whatever the
+generator. A generator's own knobs are its :term:`Params`, passed through
+``generator_params``. This page lists:
 
-- the two config classes and every field (:ref:`config-classes`), the gate width
-  (:ref:`gate-width-config`) and the course size (:ref:`config-size`);
-- how ``relax_solver`` and ``z_profile`` select registered pipeline
-  :term:`stages <stage>` (:ref:`flat-stage-shortcuts`), and ``gate_ordering`` and
-  ``z_profile`` the gate pipeline's (:ref:`gate-stage-shortcuts`);
+- the preset functions, ``BatchSpec`` and ``PipelineSpec`` (:ref:`config-classes`), the
+  gate width (:ref:`gate-width-config`) and the course size (:ref:`config-size`);
+- how ``presets.track`` selects registered pipeline :term:`stages <stage>`
+  (:ref:`flat-stage-shortcuts`), and ``presets.gates`` selects ordering and elevation
+  (:ref:`gate-stage-shortcuts`);
 - how a gate generator's capacity meets ``max_gates`` and ``min_gates``
   (:ref:`gate-capacity-config`);
 - the road's half-width, its floor and the gate stations' spacing metric
@@ -49,7 +49,7 @@ Every distance uses the same coordinate units as your geometry.
      - XPBD iteration, correction, margin, cache, acceleration and smoothing fields
      - :ref:`relax-knobs`, :ref:`geometry-validity`
    * - Shape altitude
-     - ``z_profile``, altitude bounds, steps, harmonics and control points
+     - ``elevation``, altitude bounds, steps, harmonics and control points
      - :ref:`course-elevation`
    * - Place and frame gates
      - source/stations, count/capacity, ordering, radius, width and alignment
@@ -65,40 +65,43 @@ Every distance uses the same coordinate units as your geometry.
      - :ref:`collision-backends`
 
 Static settings shape storage or execution and require a rebuild. Dynamic fields are
-per-environment arrays; the config supplies their initial values. The generator tables
+per-environment arrays; the spec supplies their initial values. The generator tables
 mark this distinction, and :ref:`reference-pipeline` lists shared stage Params including
 channel-based width and station spacing.
 
 .. _config-classes:
 
-Config classes
---------------
+Presets and pipeline specs
+--------------------------
 
-.. autoclass:: track_gen.TrackGenConfig
+.. autofunction:: track_gen.pipeline.presets.track
+
+.. autofunction:: track_gen.pipeline.presets.gates
+
+.. autoclass:: track_gen.pipeline.BatchSpec
    :no-members:
 
-.. autoclass:: track_gen.GateGenConfig
+.. autoclass:: track_gen.pipeline.PipelineSpec
    :no-members:
 
-Both configs are frozen dataclasses. Build a replacement with ``dataclasses.replace``
-instead of assigning fields, and make dataclass subclasses frozen too.
+``BatchSpec``, ``StageRef`` and ``PipelineSpec`` are frozen dataclasses. Use the spec
+edit methods (``replace``, ``insert_after``, ``insert_before``, ``remove``,
+``with_randomize``) or ``dataclasses.replace`` instead of assigning fields.
 
-``TrackGenConfig.spacing`` retains ``None`` for automatic spacing. Read
-``cfg.resolved_spacing`` for the numeric step: it computes ``0.6 * half_width``
-on each access, or returns the explicit spacing. Replacing ``half_width`` alone
-updates automatic spacing; explicit spacing remains fixed. Config-to-spec
-conversion stores the concrete numeric step in the resample stage Params.
+``presets.track(..., spacing=None)`` resolves automatic spacing to ``0.6 * half_width``
+and stores the concrete numeric step in the ``resample.constant_spacing`` stage Params.
+Pass an explicit ``spacing=`` to override it.
 
-``on_invalid`` defaults to ``"poison"`` on both configs; ``"keep"`` explicitly
-retains invalid geometry for diagnostics. Config-to-spec conversion preserves
-this policy. A missing policy in a saved ``/2`` spec defaults to ``"poison"``.
+``on_invalid`` defaults to ``"poison"`` on both presets and on ``BatchSpec``; ``"keep"``
+explicitly retains invalid geometry for diagnostics. A missing policy in a saved ``/2``
+spec defaults to ``"poison"``.
 
 .. _gate-width-config:
 
 Gate width and radius
 ~~~~~~~~~~~~~~~~~~~~~
 
-Two ``GateGenConfig`` fields size a gate, and they are easy to confuse:
+Two ``presets.gates`` arguments size a gate, and they are easy to confuse:
 
 - ``gate_width`` is the **full** width of the gate bar, from ``left`` to ``right``:
   ``GateSequence.half_size`` is ``0.5 * gate_width``, and ``left`` / ``right`` sit at
@@ -125,8 +128,8 @@ the generator (:ref:`pipeline-provides`).
 Course size: ``size``
 ~~~~~~~~~~~~~~~~~~~~~
 
-``TrackGenConfig.size`` and ``GateGenConfig.size`` (default ``1.0``) are the **initial**
-value of the generator's per-env :term:`size`, a :term:`dynamic field`: a multiplier of
+``presets.track(size=...)`` and ``presets.gates(size=...)`` (default ``1.0``) set the
+**initial** value of the per-env :term:`size`, a :term:`dynamic field`: a multiplier of
 the plan view applied after ``scale`` (a dynamic ``float32`` field in ``[0.1, 10]``, the
 bounds ``track_gen.ops.constants.SIZE_BOUNDS``). The course gets ``size`` times larger while
 the road width, the spacing, the gate radius and bar width and the altitudes stay
@@ -134,39 +137,30 @@ absolute. Repulsive also uses ``size`` to reserve this absolute road width in
 unscaled growth coordinates; its raw layout and shape can change with size
 (:ref:`repulsive-dynamic`). Array writes use its effective clamp in ``[0.1, 10]``
 for both geometry and barrier checks; NaN remains invalid. It is not the batch
-size (:term:`num_envs`). For ``bezier`` / ``hull`` at ``scale = 1`` it equals ``scale``. Per-env
-values come from ``randomize=`` or a curriculum (:ref:`tuning-size`); the flat field is
-the only construction-time route for ``Course``.
+size (:term:`num_envs`). For ``bezier`` / ``hull`` at ``scale = 1`` it equals ``scale``.
+Per-env values come from ``randomize=`` or a curriculum (:ref:`tuning-size`).
 
-- ``TrackGenConfig.size`` sets ``generator.size``, a field of every built-in track
+- ``presets.track(size=...)`` sets ``generator.size``, a field of every built-in track
   generator's Params except ``ExternalParams``.
-- ``GateGenConfig.size`` sets ``generator.size`` for the ``bezier`` and ``hull`` gate
-  generators, and ``normalize.size`` for ``polar``, ``voronoi`` and ``checkpoint``: their
-  anchors are re-normalized by the ``normalize.extent`` stage, which holds the size (its
-  ``StageRef`` gets ``params={"size": ...}`` only when the size is not ``1.0``: a spec at
-  the default size holds no size entry). A gate generator
+- ``presets.gates(size=...)`` sets ``generator.size`` for the ``bezier`` and ``hull``
+  gate generators (and for the track generator of a ``source="stations"`` /
+  ``"relaxed_stations"`` gate pipeline), and ``normalize.size`` for ``polar``, ``voronoi``
+  and ``checkpoint``: their anchors are re-normalized by the ``normalize.extent`` stage,
+  which holds the size (its ``StageRef`` gets ``params={"size": ...}`` only when the size
+  is not ``1.0``: a spec at the default size holds no size entry). A gate generator
   re-normalized by ``normalize.extent`` gets it there even when it declares a ``size`` of
   its own, which the normalization erases.
-- A config-built spec (``legacy.to_pipeline_spec`` / ``to_gate_pipeline_spec``) whose
-  generator declares ``size`` (every track generator but ``external``; the ``bezier`` /
-  ``hull`` gate generators), or any spec built with such a Params instance, writes
-  ``"size": 1.0`` in the generator's params of its dict.
+- ``size=1.0`` adds nothing to the spec.
 - A plugin Stage whose Params declare ``size`` as a dynamic ``float`` (``size =
-  plugin.dynamic(1.0, lo=SIZE_BOUNDS[0], hi=SIZE_BOUNDS[1])``, and whose
-  ``from_legacy`` leaves it at its default) receives the flat value too; a static or
-  ``int`` field named ``size`` is the plugin's own: neither the flat ``size`` nor
-  ``presets.*(size=)`` writes it (a value other than ``1.0`` raises).
-- ``presets.track(size=)`` / ``presets.gates(size=)`` route it the same way (and to the
-  track generator of a ``source="stations"`` gate pipeline); ``size=1.0`` adds nothing to
-  the spec.
-- Like every flat knob, a flat ``size`` and ``generator_params={"size": ...}`` that
-  disagree raise ``ValueError``; with the presets, ``size=`` together with
-  ``generator_params={"size": ...}`` raises ``ValueError`` (give it once).
+  plugin.dynamic(1.0, lo=SIZE_BOUNDS[0], hi=SIZE_BOUNDS[1])``) receives
+  ``presets.*(size=)`` too; a static or ``int`` field named ``size`` is the plugin's own
+  and is never written (a value other than ``1.0`` raises).
+- Passing ``size=`` together with ``generator_params={"size": ...}`` raises ``ValueError``
+  (give it once).
 - A ``size`` other than ``1.0`` that no stage can apply raises ``ValueError`` (rather
-  than being ignored): ``legacy.to_pipeline_spec`` / ``to_gate_pipeline_spec`` for a
-  generator whose Params declare no ``size`` (``external``: "external ingests your
-  geometry as given: scale centerline.xy in your graph"; a plugin generator; a
-  ``GeneratorSpec``), and the presets for ``external``.
+  than being ignored): for example ``external`` ("external ingests your geometry as given:
+  scale centerline.xy in your graph") or a plugin generator whose Params declare no
+  dynamic ``size``.
 
 A larger :term:`course` needs more resampled points: size ``n_max`` (:term:`N_max`) and
 ``num_points`` for the largest size, and ``Course``'s checkpoint capacity for it
@@ -174,45 +168,46 @@ A larger :term:`course` needs more resampled points: size ``n_max`` (:term:`N_ma
 
 .. _flat-stage-shortcuts:
 
-Pipeline stages: ``relax_solver`` and ``z_profile``
----------------------------------------------------
+Track pipeline stages: ``relax``, ``elevation``, ``width`` and ``checks``
+-------------------------------------------------------------------------
 
-``TrackGenerator(config)`` builds the default pipeline of
-:doc:`/how-it-works/pipeline-stages`, and two flat fields pick its replaceable stages by
-name through the plugin registry (``track_gen.plugin.registry``), the way
-``generator`` picks the generator:
+``presets.track(...)`` builds the track pipeline of :doc:`/how-it-works/pipeline-stages`,
+and its stage keywords pick each replaceable stage by name, ``(name, params)`` pair or
+``StageRef`` through the plugin registry (``track_gen.plugin.registry``):
 
 .. list-table::
    :header-rows: 1
    :widths: 20 40 40
 
-   * - Field
+   * - Argument
      - Selects
      - Params of the stage
-   * - ``relax_solver``
-     - The ``relax`` stage registered under that name: ``"xpbd"`` (default) or a
-       plugin's, such as ``"acme.taubin"``. ``relax_enable=False`` selects
-       ``relax.none`` instead (``relax_solver`` is still resolved first).
-     - ``relax.xpbd``: the ``relax_*`` fields (it reads the half-width from the width
-       stage, see :ref:`width-config`). A plugin: its
-       ``Params.from_legacy(config)``.
-   * - ``z_profile``
-     - The ``elevation`` stage registered under that name: ``"flat"`` (default),
-       ``"uniform"``, ``"random_walk"``, ``"noise"`` or a plugin's, such as
-       ``"acme.sinusoid_hills"``. Any name other than ``"flat"`` lifts with
+   * - ``relax``
+     - The ``relax`` stage registered under that name: ``"auto"`` (default, see
+       :ref:`config-relax-auto`), ``"xpbd"``, ``None`` (``relax.none``), or a plugin's,
+       such as ``"acme.taubin"``.
+     - ``relax.xpbd``: ``XpbdParams`` (the ``relax_*`` fields; it reads the half-width
+       from the width stage, see :ref:`width-config`). Pass non-default values as
+       ``relax=("xpbd", {"relax_iters": 80})`` or ``relax=("acme.taubin", {"passes": 20})``.
+   * - ``elevation``
+     - The ``elevation`` stage registered under that name: ``"flat"`` (default; ``None``
+       is ``"flat"``), ``"uniform"``, ``"random_walk"``, ``"noise"`` or a plugin's, such
+       as ``"acme.sinusoid_hills"``. Any name other than ``"flat"`` lifts with
        ``lift.elevated`` (3D tangents and arc length).
-     - The built-ins: the ``z_*`` fields their profile uses. A plugin: its
-       ``Params.from_legacy(config)``, which may map the flat ``z_*`` fields.
+     - The stage's Params (the ``z_*`` fields for built-ins), passed as
+       ``elevation=("noise", {"z_min": -0.3, "z_max": 0.3, "z_noise_amplitude": 0.2})``.
+   * - ``width``
+     - The ``width`` stage: ``"constant"`` (default), ``"from_channel"`` or a plugin's
+       (:ref:`width-config`).
+     - ``half_width=`` fills ``width.constant`` (and any width stage with a ``half_width``
+       field); pass others via ``(name, params)`` or ``StageRef``.
+   * - ``checks``
+     - Sequence of ``validity`` stages starting with ``"default"`` (``validity.default``;
+       plugin checks follow it).
+     - Pass ``validity.default`` fields such as ``z_valid_grade`` or ``w_floor`` via
+       ``checks=(("default", {"z_valid_grade": 0.5}),)``.
 
-``Params.from_legacy`` returns the class defaults unless the plugin overrides it, so a
-plugin stage selected by a flat field runs with its defaults; to pass other values, build
-the pipeline with :ref:`presets.track <pipeline-presets>` (``relax=("acme.taubin",
-{"passes": 20})``) and hand the spec to ``TrackGenerator``. The width and validity
-stages have no flat field: use the preset (``width=...``, ``checks=(...)``).
-
-The names are resolved when the generator is constructed, in the order
-``relax_solver``, then ``z_profile``, after the generator and its
-``generator_params``:
+Stage names are resolved when ``TrackGenerator`` (or ``pipeline.build``) builds the spec:
 
 .. list-table::
    :header-rows: 1
@@ -220,77 +215,65 @@ The names are resolved when the generator is constructed, in the order
 
    * - Cause
      - Error at ``TrackGenerator`` construction
-   * - ``relax_solver="energy"`` or ``"tp_sobolev"``
-     - ``ValueError``: an oracle-only backend (``tests/_oracle``), not a relax stage; the
-       message lists the registered relax stages.
-   * - Another unknown ``relax_solver``
-     - ``ValueError``: ``TrackGenConfig.relax_solver: unknown relax 'bogus'; available:
+   * - An unknown ``relax`` stage
+     - ``PlanError``: ``stage 'relax' (relax.bogus): unknown relax 'bogus'; available:
        ['none', 'xpbd']`` (plus the installed plugins' names).
-   * - An unknown ``z_profile``
-     - ``ValueError``: ``TrackGenConfig.z_profile: unknown elevation 'bogus';
+   * - An unknown ``elevation`` stage
+     - ``PlanError``: ``stage 'elevation' (elevation.bogus): unknown elevation 'bogus';
        available: ['flat', 'noise', 'random_walk', 'uniform']`` (plus the installed
        plugins' names).
    * - A name served by a plugin that failed to load
      - That plugin's ``PluginLoadError``.
 
-``TrackGenConfig`` construction does not check ``z_profile`` against a fixed set: it
-only requires a non-empty string, since the registry, not the config, knows the
-installed stages. ``TrackGenConfig(z_profile="bogus")`` therefore constructs, and
-``TrackGenerator`` raises the error above; the ``z_*`` range rules
-(``z_min <= z_max``, ...) still run at config construction. ``Course`` takes a
-``TrackGenConfig``, so both fields work there too.
+``presets.track`` does not reject unknown stage names itself, so a spec can be built or
+serialized before plugins are registered; ``TrackGenerator`` and ``pipeline.build``
+resolve and validate every stage against the registry.
 
 .. _gate-stage-shortcuts:
 
-Gate pipeline stages: ``gate_ordering`` and ``z_profile``
-~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+Gate pipeline stages: ``order`` and ``elevation``
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
-``GateGenerator(config)`` builds the default gate pipeline
-(:ref:`pipeline-gate-stages`), and two ``GateGenConfig`` fields pick its replaceable
-stages through the registry, the way ``generator`` picks the gate generator:
+``presets.gates(...)`` builds the gate pipeline (:ref:`pipeline-gate-stages`), and its
+``order`` and ``elevation`` arguments pick those replaceable stages through the registry:
 
 .. list-table::
    :header-rows: 1
    :widths: 20 40 40
 
-   * - Field
+   * - Argument
      - Selects
      - Params of the stage
-   * - ``gate_ordering``
+   * - ``order``
      - The ``order`` stage registered under that name: ``"ccw"``, ``"raw"``,
        ``"random_pairs"`` or a plugin's, such as ``"acme.reverse"``
        (:ref:`writing-an-ordering`). It must be one the generator accepts (see below).
        ``None`` (default): the generator's default order (see below).
-     - None for the built-ins. A plugin order runs with its default Params; pass others
-       with ``presets.gates(order=(name, params))``.
-   * - ``z_profile``
+     - None for the built-ins. Pass plugin order params as ``order=(name, params)``.
+   * - ``elevation``
      - The ``elevation`` stage registered under that name, as for tracks: ``"flat"``
        (default), ``"uniform"``, ``"random_walk"``, ``"noise"`` or a plugin's, such as
-       ``"acme.sinusoid_hills"``. It runs on the gates
-       (:ref:`pipeline-gate-elevation`).
+       ``"acme.sinusoid_hills"``. It runs on the gates (:ref:`pipeline-gate-elevation`),
+       or on the centerline with ``elevation_on="centerline"``.
      - The built-ins: the ``z_*`` fields their profile uses
        (``uniform`` / ``random_walk`` draw one altitude per gate: the gates are the
-       knots, so ``z_control_points`` is not read on gates). A plugin: its
-       ``Params.from_legacy(config)``, which receives the ``GateGenConfig`` (only the
-       ``z_*`` fields are shared with ``TrackGenConfig``).
+       knots, so ``z_control_points`` is not read on gates). Pass params as
+       ``elevation=(name, params)``.
 
 Which orders a generator accepts is its own declaration: every registered order except
 ``"raw"`` for ``bezier`` and ``hull`` (an unordered cloud of points), every registered
 order except ``"random_pairs"`` for ``polar``, ``checkpoint`` and ``voronoi`` (a loop in
 generation order), so a plugin's order works with all five. A plugin generator may
 whitelist its orders instead; one that provides its own altitudes or tangents accepts
-``"raw"`` only. ``gate_ordering=None`` (the default) selects the generator's default
+``"raw"`` only. ``order=None`` (the default) selects the generator's default
 order: its preferred order when it accepts it, else ``"ccw"`` when it accepts it, else
-the first order it accepts, the rule of ``presets.gates(order=None)`` and of the
-conformance kit. That is ``"ccw"`` for the five built-ins and ``"raw"`` for such a
-provider, so ``GateGenConfig(generator="acme.helix")``
-needs no ``gate_ordering``. The name is resolved when ``GateGenerator`` (hence
-``Course``) is constructed, by ``legacy.to_gate_pipeline_spec``; the generator's run
-config holds it, while
-``GateGenerator.config`` reports the config as passed.
+the first order it accepts. That is ``"ccw"`` for the five built-ins, ``"raw"`` for
+stations, and ``"raw"`` for a provider such as ``"acme.helix"``, so
+``presets.gates(num_envs=E, device=d, generator="acme.helix")`` needs no explicit
+``order=``.
 
-As for tracks, the config only requires non-empty strings, and ``GateGenerator`` (hence
-``Course``) resolves the names, after the generator and its ``generator_params``:
+Stage names and order compatibility are resolved when ``GateGenerator`` (or
+``pipeline.build``) builds the spec:
 
 .. list-table::
    :header-rows: 1
@@ -298,25 +281,22 @@ As for tracks, the config only requires non-empty strings, and ``GateGenerator``
 
    * - Cause
      - Error at ``GateGenerator`` construction
-   * - An unknown ``gate_ordering``
-     - ``ValueError``: ``GateGenConfig.gate_ordering: unknown order 'spiral'; available:
+   * - An unknown ``order``
+     - ``PlanError``: ``stage 'order' (order.spiral): unknown order 'spiral'; available:
        ['ccw', 'random_pairs', 'raw']`` (plus the installed plugins' names).
    * - An order the generator does not accept
-     - ``ValueError``: ``gate generator 'polar' does not support gate_ordering
-       'random_pairs'; supported: ['ccw', 'raw'] (its preferred order is 'ccw')`` (the
-       hint only when the generator declares a preferred order).
-   * - An unknown ``z_profile``
-     - ``ValueError``: ``GateGenConfig.z_profile: unknown elevation 'bogus'; available:
-       ['flat', 'noise', 'random_walk', 'uniform']`` (plus the installed plugins'
-       names).
-   * - A ``z_profile`` other than ``"flat"``, or a non-zero ``z_base``, with a generator
+     - ``PlanError``: ``gate generator 'polar' does not support order 'random_pairs';
+       supported: ['ccw', 'raw'] (its preferred order is 'ccw')`` (the hint only when the
+       generator declares a preferred order).
+   * - An unknown ``elevation``
+     - ``PlanError``: ``stage 'elevation' (elevation.bogus): unknown elevation 'bogus';
+       available: ['flat', 'noise', 'random_walk', 'uniform']`` (plus the installed
+       plugins' names).
+   * - An explicit non-flat ``elevation``, or a non-zero ``z_base``, with a generator
        that provides its own altitudes
-     - ``ValueError`` naming the generator.
+     - ``ValueError`` from ``presets.gates`` naming the generator.
    * - A name served by a plugin that failed to load
      - That plugin's ``PluginLoadError``.
-
-``GateGenConfig(gate_ordering="spiral")`` and ``GateGenConfig(z_profile="bogus")``
-therefore construct; their names are resolved when the generator is built.
 
 .. _gate-capacity-config:
 
@@ -325,40 +305,36 @@ Gate counts: ``max_gates``, ``min_gates`` and the generator's capacity
 
 Three numbers bound the gates of an env:
 
-- ``GateGenConfig.max_gates`` (``BatchSpec.max_gates``) is the ``GateSequence`` row
+- ``presets.gates(max_gates=...)`` (``BatchSpec.max_gates``) is the ``GateSequence`` row
   stride: the slots per env, NaN past ``count[e]``.
 - The generator's **capacity** is the most anchors it emits per env (a gate generator
   Stage's ``capacity()["gates"]``): 13 for
   ``bezier`` and ``hull`` at the default ``max_num_points``, ``polar_num_knots`` for
   ``polar``, ``checkpoint_count`` for ``checkpoint``, ``voronoi_control_points`` for
   ``voronoi``. A Stage also declares the fewest it emits (``capacity()["min_gates"]``).
-- ``GateGenConfig.min_gates`` is the validity floor: an env with fewer real gates is an
-  :term:`invalid env` (fail bit ``count``).
+- ``presets.gates(min_gates=...)`` (``validity.gate_default``'s ``min_gates``) is the
+  validity floor: an env with fewer real gates is an :term:`invalid env` (fail bit
+  ``count``).
 
 ``GateGenerator`` requires ``min_gates <= capacity <= max_gates``, computed from the
-resolved ``generator_params``:
-``GateGenConfig.min_gates=16 is too large for gate generator 'polar'; generator can
-produce at most 12 gates.`` or ``GateGenConfig.max_gates=8 is too small for gate
-generator 'polar'; required max_gates 12.`` (``PlanError`` with ``BatchSpec.max_gates`` /
-``min_gates`` in the text when a spec is built). So
-``GateGenConfig(generator="polar", generator_params={"polar_num_knots": 9})`` makes 9
-gates per env.
+resolved ``generator_params`` (raising ``PlanError`` with ``BatchSpec.max_gates`` /
+``min_gates`` in the text). So
+``presets.gates(num_envs=E, device=d, generator="polar", generator_params={"polar_num_knots": 9})``
+makes 9 gates per env.
 
 .. _width-config:
 
 Road width: ``half_width``, ``w_floor`` and the width stage
 -----------------------------------------------------------
 
-``TrackGenConfig.half_width`` is the road's half-width. ``TrackGenerator(config)`` turns
-it into the pipeline's width stage, ``width.constant(half_width=config.half_width)``,
-which writes the per-point half-width ``cl.half_width`` before relaxation; XPBD, the band
-offset and the validity checks all read that :term:`channel` (see
-:ref:`pipeline-width`). It also sets the default ``spacing`` (``0.6 * half_width``).
-``Track.half_width`` reports it per point: the constant on the real points, NaN on the
-padding.
+``presets.track(half_width=...)`` sets the road's half-width. By default it configures
+the pipeline's width stage, ``width.constant(half_width=...)``, which writes the
+per-point half-width ``cl.half_width`` before relaxation; XPBD, the band offset and the
+validity checks all read that :term:`channel` (see :ref:`pipeline-width`). It also sets
+the default ``spacing`` (``0.6 * half_width``). ``Track.half_width`` reports it per
+point: the constant on the real points, NaN on the padding.
 
-A half-width that varies along the road needs a pipeline spec (the flat config has no
-width shortcut):
+To vary the half-width along the road, pass a ``width=`` selection to ``presets.track``:
 
 .. list-table::
    :header-rows: 1
@@ -387,10 +363,10 @@ width shortcut):
 ``presets.gates(width=...)`` is the same for a ``source="relaxed_stations"`` gate
 pipeline, whose centerline is relaxed with the width before the stations are placed.
 
-``TrackGenConfig.w_floor`` (``validity.default``'s ``w_floor``) is the smallest
-half-width a valid track may have: fail bit 4 (``w_floor``) is set when a real final
-point's half-width is not above it, or is NaN. At a constant half-width every point
-passes or fails together; with a per-point width the check finds the pinch.
+``validity.default``'s ``w_floor`` (passed via ``checks=(("default", {"w_floor": ...}),)``)
+is the smallest half-width a valid track may have: fail bit 4 (``w_floor``) is set when a
+real final point's half-width is not above it, or is NaN. At a constant half-width every
+point passes or fails together; with a per-point width the check finds the pinch.
 ``relax_tol`` is the tolerance of the thickness check (fail bit 3), which compares each
 point's curvature radius and its distance to the non-neighbouring points with the
 half-widths there.
@@ -401,8 +377,7 @@ which needs an altitude on the centerline: a generator that provides ``z``, or
 ``source="relaxed_stations"`` with ``elevation_on="centerline"``).
 ``presets.gates(elevation_on=...)`` chooses where the elevation runs: ``"gates"`` (on the
 gate slots, the default for ``"xy"``) or ``"centerline"`` (on the relaxed centerline,
-before the stations, the default for ``"xyz"``). ``GateGenConfig`` has no such fields:
-its gate generators place their own gates. See :ref:`pipeline-stations-xyz`.
+before the stations, the default for ``"xyz"``). See :ref:`pipeline-stations-xyz`.
 
 A pipeline spec saved with ``to_dict()`` carries ``"format": "track_gen.pipeline/2"``.
 ``PipelineSpec.from_dict`` accepts the current ``/2`` format and rejects other format
@@ -419,8 +394,6 @@ one, else ``"xpbd"``. No built-in shape generator declares one, so they relax wi
 XPBD; the ingestion generator ``external`` prefers ``"none"``,
 so loaded centerlines are resampled but not moved. An explicit ``relax=`` (a name,
 ``(name, params)``, a ``StageRef``, or ``None`` for ``relax.none``) overrides it.
-``TrackGenConfig`` has no ``"auto"``: ``relax_enable`` and ``relax_solver`` select the
-stage.
 
 .. _config-randomize:
 
@@ -502,28 +475,25 @@ yourself, and ``generator.min_num_points`` on a gate generator says it is the ga
 capacity. ``int32`` fields (``generator.min_num_points``) cannot be drawn in 0.x
 (``PlanError``).
 
-**A pipeline built from a config.** ``PipelineSpec.with_randomize(randomize)`` returns
-the spec with the randomizers inserted, exactly as the presets do (the presets call it):
+**Adding randomizers to an existing spec.** ``PipelineSpec.with_randomize(randomize)``
+returns a new spec with the randomizers inserted, exactly as the presets do (the presets
+call it):
 
 .. code-block:: python
 
-   from track_gen import GateGenConfig, GateGenerator, TrackGenConfig, TrackGenerator
-   from track_gen.pipeline import legacy
+   from track_gen import GateGenerator, TrackGenerator, presets
 
-   cfg = TrackGenConfig(generator="polar", num_envs=64, device="cuda:0")
-   spec = legacy.to_pipeline_spec(cfg).with_randomize(
+   spec = presets.track(generator="polar", num_envs=64, device="cuda:0").with_randomize(
        {"generator.polar_radial_jitter": (0.3, 0.85)})
    gen = TrackGenerator(spec)        # or TrackGenerator(spec, rng) with your seeds
 
-   # A GateGenConfig: its gate spec (legacy.to_pipeline_spec refuses it), GateGenerator.
-   gcfg = GateGenConfig(generator="polar", num_envs=64, device="cuda:0")
-   gates = GateGenerator(legacy.to_gate_pipeline_spec(gcfg).with_randomize(
-       {"generator.polar_radial_jitter": (0.3, 0.85)}))
+   gspec = presets.gates(generator="polar", num_envs=64, device="cuda:0").with_randomize(
+       {"generator.polar_radial_jitter": (0.3, 0.85)})
+   gates = GateGenerator(gspec)
 
-``TrackGenConfig`` and ``GateGenConfig`` have no ``randomize`` field. A field the spec
-already randomizes is refused (``ValueError``): to change a draw range, replace that
-randomizer (``spec.replace("randomize.generator.rad", StageRef("randomize", "uniform",
-{...}))``) or write its live ``lo`` / ``hi``.
+A field the spec already randomizes is refused (``ValueError``): to change a draw range,
+replace that randomizer (``spec.replace("randomize.generator.rad", StageRef("randomize",
+"uniform", {...}))``) or write its live ``lo`` / ``hi``.
 
 **The form.** A mapping from ``"<stage id>.<field>"`` (split at the last dot: stage ids
 may contain dots, field names may not) to ``(lo, hi)``, or a sequence of ``StageRef``\ s
@@ -586,9 +556,9 @@ without a randomizer pays nothing.
 Per-generator parameters: ``generator_params``
 ----------------------------------------------
 
-Every generator can declare its parameters as a Params class (see
-:ref:`the generator guide <generator-params>`). The last field of both configs,
-``generator_params``, selects the values:
+Every generator declares its parameters as a Params class (see
+:ref:`the generator guide <generator-params>`). The ``generator_params`` argument of
+``presets.track`` and ``presets.gates`` selects the values:
 
 .. list-table::
    :header-rows: 1
@@ -597,68 +567,58 @@ Every generator can declare its parameters as a Params class (see
    * - ``generator_params``
      - Meaning
    * - ``None`` (default)
-     - The generator's ``Params.from_legacy(config)``. For a built-in, that copies the flat
-       fields listed below (``polar_num_knots``, ``voronoi_control_points``, ...), so a
-       config's flat fields keep their meaning. A plugin gets its class defaults unless it
-       overrides ``from_legacy``.
+     - The generator's Params class defaults.
    * - A mapping
-     - The generator's complete parameter set, by field name. Keys left out take the
-       class defaults, not the flat fields. An unknown key raises ``ValueError`` listing
-       the valid fields.
+     - Field values by name. Keys left out take the class defaults. An unknown key raises
+       ``ValueError`` listing the valid fields.
    * - A Params instance
-     - The same, as an instance of the generator's own class. An instance of another
-       class raises ``TypeError`` naming the expected one.
+     - The same, as an instance of the generator's own Params class. An instance of
+       another class raises ``TypeError`` naming the expected one.
 
-These three configs build identical generators:
+These two specs build identical generators:
 
 .. code-block:: python
 
-   from track_gen import TrackGenConfig
+   from track_gen import presets
    from track_gen.plugin import registry
 
    PolarParams = registry.get("generator", "polar").Params
 
-   TrackGenConfig(generator="polar", polar_num_knots=9)
-   TrackGenConfig(generator="polar", generator_params={"polar_num_knots": 9})
-   TrackGenConfig(generator="polar", generator_params=PolarParams(polar_num_knots=9))
+   presets.track(num_envs=4, device="cpu", generator="polar",
+                 generator_params={"polar_num_knots": 9})
+   presets.track(num_envs=4, device="cpu", generator="polar",
+                 generator_params=PolarParams(polar_num_knots=9))
 
 Rules:
 
-- **Set a knob in one place.** With ``generator_params`` given, a flat field that the
-  selected built-in reads must stay at its dataclass default or equal the
-  ``generator_params`` value; otherwise construction raises ``ValueError`` naming the
-  fields. The flat fields of the other generators are ignored.
-- **Switching generators means resetting it.** ``dataclasses.replace(cfg,
-  generator="polar")`` on a config whose ``generator_params`` is a ``BezierParams`` raises
-  ``TypeError``; pass ``generator_params=None`` (or polar's) in the same ``replace``.
 - **It is resolved when the generator is constructed** (``TrackGenerator``,
-  ``GateGenerator``, hence ``Course``), together with the rules of the selected generator
-  (see :ref:`generator-params-validation`). Config construction checks only its type: a
-  value that is not ``None``, a mapping or a dataclass instance raises ``TypeError``.
+  ``GateGenerator``, ``pipeline.build``, hence ``Course``), together with the rules of
+  the selected generator (see :ref:`generator-params-validation`).
 - **A generator without a Params class takes none.** A non-empty mapping raises
   ``ValueError`` ("takes no generator_params").
-- ``gen.config`` returns the config as passed, with a mapping normalised to the Params
-  instance, so ``TrackGenerator(gen.config, rng)`` builds an identical generator.
-  ``gen.params["generator"].params`` is the resolved instance, also when
-  ``generator_params`` is ``None``. Both hold the construction-time (initial) values of a
+- ``gen.spec`` returns the immutable ``PipelineSpec`` that built the generator, so
+  ``TrackGenerator(gen.spec, rng)`` builds an identical generator.
+  ``gen.params["generator"].params`` is the resolved Params instance, also when
+  ``generator_params`` was ``None``. Both hold the construction-time (initial) values of a
   Stage's *dynamic* parameters: after ``gen.params["generator"].set("amp", ...)`` they
-  still report the initial value, and a generator rebuilt from ``gen.config`` starts
+  still report the initial value, and a generator rebuilt from ``gen.spec`` starts
   from it. The current values are the live arrays, ``gen.params["generator"]["amp"]``.
-- A ``Course`` passes ``generator_params`` through:
-  ``CourseConfig(gen=TrackGenConfig(..., generator_params=...))``.
-- ``GateGenConfig.generator_params`` works the same way, and the gate-count check
-  (``min_gates <= capacity <= config.max_gates``, see :ref:`gate-capacity-config`) sees
-  the resolved values: ``GateGenConfig(generator="polar", generator_params={"polar_num_knots":
-  9})`` makes 9 gates.
+- A ``Course`` receives ``generator_params`` through the spec:
+  ``Course.track(presets.track(..., generator_params=...), ...)``.
+- ``presets.gates(..., generator_params=...)`` works the same way, and the gate-count
+  check (``min_gates <= capacity <= max_gates``, see :ref:`gate-capacity-config`) sees
+  the resolved values: ``presets.gates(num_envs=E, device=d, generator="polar",
+  generator_params={"polar_num_knots": 9})`` makes 9 gates.
 
 The built-in Params classes have no public import path: pass a mapping, or reach a class
 through ``track_gen.plugin.registry.get(kind, name).Params`` (every built-in generator is
 a ``Stage`` class) and its schema through
-``registry.describe(kind, name).params_schema``. Their field names are the flat ones,
-prefixes included (``polar_num_knots``, ``voronoi_control_points``, ``repulsive_*``), and
-they are the parameter names used by ``generator_params`` mappings and YAML files. ``generator``, ``num_envs``, ``device``,
-``num_points``, ``scale`` and every relaxation, inflation, spacing and Z field are core
-fields: they stay flat and belong to no Params class. A Stage generator receives ``scale``
+``registry.describe(kind, name).params_schema``. Their field names are prefixed by
+generator family (``polar_num_knots``, ``voronoi_control_points``, ``repulsive_*``), and
+they are the parameter names used by ``generator_params`` mappings and saved specs.
+``num_envs``, ``device``, ``n_max``, ``num_points``, ``scale`` and the relaxation,
+inflation, spacing and elevation arguments belong to the batch or to their respective
+stages rather than to the generator's Params class. A Stage generator receives ``scale``
 as ``StageBuilder.scale``, and ``num_points`` is its default raw point count.
 
 .. _builtin-generator-params:
@@ -666,7 +626,7 @@ as ``StageBuilder.scale``, and ``num_points`` is its default raw point count.
 Built-in generator parameters
 -----------------------------
 
-Each field's default is the config field's default, and the rule in the last column is
+Each field's default is its Params class default, and the rule in the last column is
 checked when the generator is constructed (``lo``/``hi`` in the schema mirror these
 rules). A field without a rule is used as given; where the
 generator clamps a value, the description says so. The descriptions of each knob are on
@@ -684,9 +644,9 @@ is its declared bounds, reported in the schema
 compare in ``float32``, so a JSON-schema validator that compares in float64 refuses a
 read-back value just above a bound that TrackGen accepts):
 
-- a scalar outside them raises ``ValueError``, at construction (after the legacy rules,
-  so ``checkpoint_radius_min_frac`` still reports ``must be in [0, 1)`` first: its
-  configured value must stay below 1, its run-time values may reach it) and from
+- a scalar outside them raises ``ValueError``, at construction (after the generator's own
+  ``validate()`` rules, so ``checkpoint_radius_min_frac`` still reports ``must be in [0, 1)``
+  first: its configured value must stay below 1, its run-time values may reach it) and from
   ``set``. The comparison is made in ``float32``, the precision the array holds (so
   ``float(np.float32(0.85))``, slightly above ``0.85``, is accepted);
 - an array value outside them (an ``[E]`` ``set``, a caller kernel) is clamped to them
@@ -1019,11 +979,9 @@ flat field: set it with ``generator_params``. Every field is static, and it has 
        ``<package>.<name>``, ``dtype`` one of ``"float32"``, ``"int32"``,
        ``"vec2f"``, ``"vec3f"``, ``interp`` a policy valid for that dtype
 
-Its raw capacity is ``num_points`` (``TrackGenConfig.num_points``,
-``presets.track(num_points=)``): the most points per env you can load.
-``TrackGenConfig(generator="external", generator_params={...})`` works through the
-legacy path; there the config's ``relax_enable`` (``True`` by default) decides whether
-XPBD runs, whereas the presets run no relax for it by default (:ref:`config-relax-auto`).
+Its raw capacity is ``num_points`` (``presets.track(num_points=)``): the most points per
+env you can load. With ``presets.track(generator="external", ...)``, ``relax="auto"``
+defaults to ``relax.none`` so ingested geometry is not moved (:ref:`config-relax-auto`).
 
 Gate generators
 ~~~~~~~~~~~~~~~
@@ -1063,7 +1021,7 @@ gate count capacity; every order except ``"raw"``):
 The ring gate generators below have no ``size``: the gate pipeline's ``normalize.extent``
 stage re-normalizes their anchors to ``TARGET_EXTENT * scale`` and holds the per-env
 size, as its one field (``NormalizeExtentParams.size``, dynamic, ``[0.1, 10]``, default
-``1.0``; key ``normalize.size``; ``GateGenConfig.size`` sets it).
+``1.0``; key ``normalize.size``; ``presets.gates(size=...)`` sets it).
 
 ``PolarGateParams`` (``generator="polar"``; one gate per knot, capacity
 ``polar_num_knots``; every order except ``"random_pairs"``; normalized to
@@ -1155,41 +1113,33 @@ Gate generator Params contain only the knobs that affect their anchors.
 When the rules are checked
 --------------------------
 
-Config construction checks the core fields only (for tracks ``num_envs``,
-``half_width``, the relaxation knobs, spacing and the Z
-fields, with ``z_profile`` only required to be a non-empty string; for gates
-``num_envs``, the gate counts, radius, width, solver iterations, alignment and the Z
-fields, with ``z_profile`` only required to be a non-empty string and ``gate_ordering``
-``None`` or a non-empty string)
-``on_invalid`` (``"poison"`` or ``"keep"``), and the type of ``generator_params``. The ``relax_solver``, ``gate_ordering`` and
-``z_profile`` names are resolved by ``TrackGenerator`` and ``GateGenerator`` (see
-:ref:`flat-stage-shortcuts` and :ref:`gate-stage-shortcuts`). The
-generator-specific rules in the tables above run when the generator is constructed
-(``TrackGenerator``, ``GateGenerator``, and so ``Course``), and only for the selected
-generator: first its ``validate()``, then the generic ``lo``/``hi``/``choices``
-checks. So:
+``presets.track`` and ``presets.gates`` check selection types and shapes,
+``on_invalid`` (``"poison"`` or ``"keep"``), ``half_width`` / ``z_base`` consistency and
+slot conflicts when building the ``PipelineSpec``. Stage names (``generator``, ``relax``,
+``elevation``, ``order``, ``width``, ``checks``), ``BatchSpec`` bounds and every stage's
+Params are resolved and validated when the generator is constructed (``TrackGenerator``,
+``GateGenerator``, ``pipeline.build``, and so ``Course``; see :ref:`flat-stage-shortcuts`
+and :ref:`gate-stage-shortcuts`). For the selected generator, its ``validate()`` runs
+first, then the generic ``lo``/``hi``/``choices`` checks. So:
 
-- **An invalid knob of a generator that is not selected is accepted and ignored.**
-  ``TrackGenConfig(generator="bezier", voronoi_control_points=3)`` builds; only
-  ``generator="voronoi"`` rejects that value.
-- **The generator raises, not the config.**
-  ``TrackGenConfig(generator="voronoi", voronoi_control_points=3)`` constructs, and
-  ``TrackGenerator(config, rng)`` raises the ``ValueError``.
+- **The generator raises, not the preset.**
+  ``presets.track(num_envs=4, device="cpu", generator="voronoi",
+  generator_params={"voronoi_control_points": 3})`` builds a spec, and
+  ``TrackGenerator(spec, rng)`` raises the ``ValueError``.
 - **An unknown generator name is reported first**, before any parameter error.
 - **The facades' own checks come before the rules.** ``TrackGenerator`` and
-  ``GateGenerator`` check ``rng`` (``None``, or a seed count other than ``num_envs``)
-  first, and ``Course`` refuses a :term:`capture` (``CaptureError``) and allocates its
-  rng first. With several errors, these are reported before the parameter error: for
-  example a ``Course`` built with a bad generator knob inside a capture raises
-  ``CaptureError``.
+  ``GateGenerator`` check ``rng`` (or ``seeds``: seed count and device) first, and
+  ``Course`` refuses a :term:`capture` (``CaptureError``) first. With several errors,
+  these are reported before the parameter error: for example a ``Course`` built with a
+  bad generator knob inside a capture raises ``CaptureError``.
 - **When several rules fail, the first error is the selected generator's first.** The
   rules run in the order of its ``validate()``: for ``repulsive``, the
   ``repulsive_stages[-1] == num_points`` rule runs after the ``settle_iters``,
   ``resample_every`` and ``stall_window`` rules.
-- **Private helpers do not validate.** Use the generator facade to apply the
-  generator-specific rules before allocating scratch.
+- **Private helpers do not validate.** Use the generator facade (or ``pipeline.build``)
+  to apply the generator-specific rules before allocating scratch.
 - **The parameter explorer reports these errors when it generates** (``generate_batch``)
-  rather than when it builds the config.
+  rather than when it builds the spec.
 
 The generator-specific rules are those in the tables: the
 point-family rules of ``bezier`` and ``hull`` (track and gate),
@@ -1209,16 +1159,13 @@ parameter checks, all at generator construction unless noted:
      - ``ValueError`` ("takes no generator_params")
    * - A Params instance of another class
      - ``TypeError`` naming the expected class
-   * - A flat field and ``generator_params`` setting the selected built-in's knob to
-       different values
-     - ``ValueError`` naming the fields
    * - A value outside a field's ``lo``/``hi`` or ``choices`` (for a dynamic field, its
        declared bounds, compared in ``float32``)
      - ``ValueError``
    * - A ``bool`` for a dynamic field
      - ``ValueError``
-   * - A flat ``size`` other than ``1.0`` with a generator that declares no ``size``
-       (``external``, a plugin, a legacy spec; :ref:`config-size`)
-     - ``ValueError``
+   * - ``size`` other than ``1.0`` with a generator that declares no dynamic ``size``
+       (``external``, or a plugin without one; :ref:`config-size`)
+     - ``ValueError``, from ``presets.track`` / ``presets.gates``
    * - A ``generator_params`` that is not ``None``, a mapping or a dataclass instance
-     - ``TypeError``, at config construction
+     - ``TypeError``

@@ -20,13 +20,13 @@ Building a course
 
 .. code-block:: python
 
-   from track_gen import TrackGenConfig, TrackGenerator, tools
-   from track_gen.course import Course, CourseConfig
+   from track_gen import TrackGenerator, tools
+   from track_gen.course import Course
    from track_gen.pipeline import presets
 
    E, device = 64, "cuda:0"                     # or "cpu"
 
-   # 1. A preset, over a config, a PipelineSpec, or a built generator
+   # 1. A preset, over a PipelineSpec or a built generator
    course = Course.track(presets.track(num_envs=E, device=device),
                          checkpoint_spacing=0.6, collision="segments", seeds=42)
    course = Course.gates(presets.gates(num_envs=E, device=device, gate_width=0.1),
@@ -38,15 +38,11 @@ Building a course
                          tools.Progress(),
                          tools.BandCollision("segments")])
 
-   # 3. A flat CourseConfig (Course.from_config(config) and Course(config=...) are the same)
-   course = Course(CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=device),
-                                seeds=42, collision="segments", checkpoint_spacing=0.6))
-
 ``Course(generator, components=(), *, stream=None, prepare=True)`` takes a built
 generator: a ``TrackGenerator``, a ``GateGenerator``, a ``Program`` (``pipeline.build(...)``,
 including one built with ``prepare=False``, which the course prepares first), or
-:ref:`an object of your own with the same surface <producer-protocol>`. A config or a
-spec there is a ``TypeError`` naming the preset to use. ``stream=`` is the course's
+:ref:`an object of your own with the same surface <producer-protocol>`. A
+``PipelineSpec`` there is a ``TypeError`` naming the preset to use. ``stream=`` is the course's
 default stream (the generator's own default stream when not given); ``prepare=`` is
 `Preparing`_.
 
@@ -88,7 +84,7 @@ append ``extra``:
        ``localizer``: ``tools.Localizer(warm_window=localize_window,
        source="centerline")``; then ``extra``.
 
-- **Sources.** A ``TrackGenConfig`` / ``GateGenConfig`` or a :term:`PipelineSpec` is built
+- **Sources.** A :term:`PipelineSpec` is built
   by the preset, with ``seeds=`` (anything ``TrackGenerator(seeds=)`` takes: an ``int``,
   an ``[E]`` int32 array bound by pointer, a ``PerEnvSeededRNG``, a ``SeedState``) and
   ``stream=``. A built ``TrackGenerator`` / ``GateGenerator`` / ``Program`` is used as is
@@ -109,7 +105,7 @@ append ``extra``:
   ``extra`` sorted together with the preset's own names (duplicate names, an unknown
   ``after`` / ``source``, a cycle, an attached component) raise before any generator is
   built. ``gates`` also reads the construction ``gate_frames.gate_width`` from the
-  config, the spec or the built generator and raises ``ValueError`` when it is ``0``
+  spec or the built generator and raises ``ValueError`` when it is ``0``
   (a width-0 gate can never be passed); when a randomizer draws the width
   (``with_randomize({"gate_frames.gate_width": (lo, hi)})``), its construction ``lo``
   must be ``> 0`` instead and the construction width is not used. After building, it
@@ -134,9 +130,7 @@ append ``extra``:
   the rule of whoever owns the seeds: through the rng when there is one (it writes the
   rng's array), ``SeedState.set`` on seeds the generator owns, and a ``RuntimeError``
   for seeds bound to your array with no rng (the library never writes a bound seed
-  array: write it, then ``regenerate()``). With ``seeds=PerEnvSeededRNG(...)``,
-  ``Course.gates(cfg, collision=r, seeds=rng)`` is byte-identical to
-  ``Course(CourseConfig(mode="gates", gen=cfg, seeds=s, post_radius=r))``.
+  array: write it, then ``regenerate()``).
 
 Components and their order
 --------------------------
@@ -259,8 +253,8 @@ call. Besides its four fields it gives read-only mapping access to the result of
 - **The four fields** are the entries by name: ``events`` is ``res["progress"]``,
   ``contacts`` ``res["collision"]``, ``frame`` ``res["localizer"]`` (``None`` when
   absent), and :term:`valid` is ``course.result.valid`` (generator state: never write it;
-  it is live, so read it before a regeneration). On a ``CourseConfig`` course the
-  entries are exactly the sources of these fields.
+  it is live, so read it before a regeneration). On a preset course the
+  entries are the sources of these fields.
 - **Not a** ``collections.abc.Mapping``: ``bool(res)`` is ``True``, ``iter(res)`` raises
   ``TypeError`` (use ``keys()`` / ``items()``), and it stays a dataclass
   (``dataclasses.fields``, ``==``, positional construction, its generated repr, which

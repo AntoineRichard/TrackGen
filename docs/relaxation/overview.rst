@@ -31,10 +31,11 @@ Try a different budget
 
 .. code-block:: python
 
-   from track_gen import TrackGenConfig, TrackGenerator
+   from track_gen import TrackGenerator, presets
 
-   config = TrackGenConfig(num_envs=4, device="cuda:0", relax_iters=75)
-   gen = TrackGenerator(config, seeds=42)
+   spec = presets.track(num_envs=4, device="cuda:0",
+                        relax=("xpbd", {"relax_iters": 75}))
+   gen = TrackGenerator(spec, seeds=42)
    track = gen.generate()
    accepted = track.valid.numpy() != 0
    failures = track.fail_mask.numpy()
@@ -53,8 +54,8 @@ The default ``relax.xpbd`` stage applies 50 Chebyshev-accelerated Jacobi sweeps 
 smoothing tail. It is a position-projection solver: it does not retain XPBD constraint
 multipliers or solve a physical vehicle model. It can reshape the course and does not
 guarantee that every input becomes valid. In a preset, ``relax=None`` selects
-``relax.none``; the flat config equivalent is ``relax_enable=False``. External tracks
-default to no relaxation so their supplied shape is preserved apart from resampling.
+``relax.none``. External tracks default to no relaxation so their supplied shape is
+preserved apart from resampling.
 
 .. figure:: ../assets/racing/geometry-validity.svg
    :alt: Actual validity results on selected synthetic centerlines show close

@@ -45,8 +45,7 @@ Try it
 Change the altitude model
 -------------------------
 
-``presets.track(elevation=...)`` accepts a stage name, ``(name, params)`` or StageRef.
-A flat ``TrackGenConfig`` uses ``z_profile`` and its ``z_*`` shortcuts instead.
+``presets.track(elevation=...)`` accepts a stage name, ``(name, params)`` or ``StageRef``.
 Distances are in your coordinate units; a grade is ``abs(dz) / XY distance``.
 
 .. list-table:: Profiles and controls
@@ -115,7 +114,7 @@ NaNs can fail validity.
 mean it is not a guarantee for every final segment. ``z_valid_grade=0`` disables
 the final check; a positive static value rejects any adjacent pair, including the
 closing pair, whose realized ``abs(dz) / XY distance`` exceeds it (fail bit ``grade``).
-Select it through ``checks=(("default", {"z_valid_grade": .5}),)`` or a config field.
+Select it through ``checks=(("default", {"z_valid_grade": 0.5}),)``.
 It changes acceptance, not the generated heights.
 
 ``generator.size`` and static ``scale`` change XY extent while altitude stays absolute.

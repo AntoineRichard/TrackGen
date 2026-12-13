@@ -69,8 +69,7 @@ package, whatever its kind:
        reg.add(Scatter)   # kind "gate_generator"
        reg.add(Taubin)    # kind "relax"
 
-It adds classes (a ``Stage`` subclass) or spec objects (a ``GeneratorSpec``,
-:ref:`plugin-abis`), never instances of a Stage. Inside ``register(reg)`` a plugin may
+It adds ``Stage`` subclasses (:ref:`plugin-abis`), never instances of a Stage. Inside ``register(reg)`` a plugin may
 only add names and unregister names it added itself. Install the package (an editable
 install is enough: ``pip install -e ./acme-tracks``) and every name it registers is
 selectable, ``presets.track(generator="acme.wobble", relax="acme.taubin", ...)``, with no
@@ -95,8 +94,8 @@ The registry
 ------------
 
 ``track_gen.plugin.registry`` is the process-wide ``Registry``. It keys specs by *kind*
-and name: ``"generator"`` (a ``Stage`` class or a ``GeneratorSpec``),
-``"gate_generator"`` (a ``Stage`` class) and the
+and name: ``"generator"`` (a ``Stage`` class), ``"gate_generator"`` (a ``Stage`` class)
+and the
 pipeline stage kinds of :ref:`writing-a-stage` (``"relax"``, ``"width"``,
 ``"elevation"``, ``"validity"``, ``"order"``, ``"stations"``). The set of kinds is
 open: plugins can register their own kinds.
@@ -109,7 +108,7 @@ open: plugins can register their own kinds.
      - What it does
    * - ``registry.add(spec, *, kind=None, replace=False)``
      - Register ``spec`` (``reg.add`` inside ``register(reg)``). The kind is read from a
-       ``Stage`` class (its ``kind``) or a ``GeneratorSpec``;
+       ``Stage`` class (its ``kind``);
        any other spec type needs ``kind=``. A Stage's declaration and its Params class
        are checked first (:ref:`generator-stage-contract`, :ref:`generator-params`,
        :ref:`stage-ports-channels`).
@@ -161,17 +160,19 @@ from colliding with each other and with built-ins, present or future. A third-pa
 without a dot still registers, with a one-time ``UserWarning``. Built-in names
 (``bezier``, ``polar``, ``xpbd``, ...) stay undotted.
 
-.. snippet: group=undotted requires=contributing/writing-a-generator#spec expect-warning=UserWarning
+.. snippet: group=undotted requires=contributing/writing-a-generator#wobble expect-warning=UserWarning
 
 .. code-block:: python
 
-   import dataclasses
-
    from track_gen.plugin import registry
 
+
+   class UndottedWobble(Wobble):
+       name = "wobbly"
+
+
    with registry.scoped():
-       spec = registry.get("generator", "acme.wobbly")
-       registry.add(dataclasses.replace(spec, name="wobbly"))   # UserWarning: not dotted
+       registry.add(UndottedWobble)   # UserWarning: not dotted
 
 A name is part of your users' code and data: it is the ``generator=`` (or ``relax=``,
 ``order=``, ...) string in their configs and in the specs they save
@@ -270,9 +271,9 @@ is the plugin's entry-point name or entry-point module, is namespaced under one 
 (``acme.wobble`` for the entry point ``acme`` or the module ``acme``), or its first
 dotted component is the plugin's distribution name (normalized, ``acme_tracks.x`` for
 ``acme-tracks``). Any other name raises the plain ``ValueError``. Name the entry point
-after your names' prefix so this matching works. The same holds for a stage: a
-``relax_solver`` or ``z_profile`` that names a stage of a quarantined plugin raises its
-``PluginLoadError``.
+after your names' prefix so this matching works. The same holds for a stage: a preset
+stage selection (such as ``relax=`` or ``elevation=``) that names a stage of a
+quarantined plugin raises its ``PluginLoadError``.
 
 .. code-block:: bash
 
@@ -304,18 +305,17 @@ class has no ``capturable`` or ``alloc_scratch``):
      - ``True`` for the specs shipped with TrackGen.
    * - ``capturable``, ``capture``
      - Whether a caller can record it into a CUDA graph, and its ``CaptureClass``, both
-       for the Params defaults (:ref:`stage-capture-classes`). A ``GeneratorSpec``
-       reports its ``capturable`` and no ``capture``.
+       for the Params defaults (:ref:`stage-capture-classes`).
    * - ``output``, ``reads``, ``writes``, ``provides``
      - A Stage's ports and the attributes it provides (``declare()`` at the Params
-       defaults for a centerline generator); ``None`` and empty for a ``GeneratorSpec``.
+       defaults for a centerline generator).
    * - ``orderings``, ``excluded_orderings``, ``preferred``
      - A gate generator's accepted orders and preferred stages; a centerline generator's
        ``preferred`` relax (:ref:`gate-generator-stage`).
    * - ``supported_orderings``
      - A gate generator Stage's accepted orders, resolved against the registry.
    * - ``seeded``
-     - Whether the output depends on the :term:`seed` (``True`` for a ``GeneratorSpec``):
+     - Whether the output depends on the :term:`seed`:
        code that enumerates generators to check seed dependence filters on it.
    * - ``params_schema``
      - The JSON schema of its Params class, ``{}`` without one

@@ -10,7 +10,7 @@ A :class:`SeedState` holds two ``[E]`` ``int32`` arrays:
   every graph replay), or use an owned state and :meth:`SeedState.set`. The rng
   itself does write its ``seeds_warp``: ``PerEnvSeededRNG.set_seeds_warp`` and
   ``Course.generate(seeds=...)`` overwrite it in place, and it IS the caller's
-  array when the rng (or ``CourseConfig.seeds``) was given a ``wp.array``.
+  array when the rng was given a ``wp.array``.
 - ``epoch``: owned, zero-initialised, and only ever changed on device
   (:meth:`SeedState.advance`, :meth:`SeedState.reset_epoch`,
   :meth:`SeedState.set`), so it can be driven from inside a CUDA graph.

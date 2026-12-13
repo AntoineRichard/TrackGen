@@ -12,8 +12,7 @@ returns a :class:`~track_gen.testing.Report`::
     report.raise_for_failures()
 
 The kit builds the producer (``source``: ``"track"`` = ``presets.track``, ``"gates"`` =
-``presets.gates(gate_width=0.1)`` (passable gates), or a ``PipelineSpec`` /
-``TrackGenConfig`` / ``GateGenConfig``) with
+``presets.gates(gate_width=0.1)`` (passable gates), or a ``PipelineSpec``) with
 explicit seeds and ``on_invalid="keep"``, attaches the ``upstream`` components (factories,
 in order) and then the component under test (``factory(cc)``: the kit passes the
 :class:`~track_gen.tools.ComponentContext`, so a component that owns device arrays builds
@@ -1320,9 +1319,8 @@ def check_component(factory: "Callable", *, source="track",
             the :class:`~track_gen.tools.ComponentContext` it will be attached through:
             its ``layout`` gives the device and ``E``).
         source: ``"track"`` (``presets.track``), ``"gates"`` (``presets.gates`` with
-            ``gate_width=0.1``), or a ``PipelineSpec`` / ``TrackGenConfig`` /
-            ``GateGenConfig`` (its ``num_envs``
-            / ``device`` replaced). Every source uses ``on_invalid="keep"`` so the
+            ``gate_width=0.1``), or a ``PipelineSpec`` (its ``num_envs`` / ``device``
+            replaced). Every source uses ``on_invalid="keep"`` so the
             checks can inspect raw invalid geometry.
         upstream: Factories of the components it reads (``after``, ``source``), attached
             first, in order.

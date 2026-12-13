@@ -79,8 +79,8 @@ class StageRef:
             ``"relax"``, ``"order"``, ...).
         name: The stage name within its kind (``"bezier"``, ``"xpbd"``, ...).
         params: The stage's Params instance, a mapping of its fields (frozen here,
-            coerced and validated by ``build``), or ``None`` for its defaults (the
-            generator: ``Params.from_legacy`` of a default config).
+            coerced and validated by ``build``), or ``None`` for its defaults
+            (``Params()``).
         id: The slot id (default: ``kind``). Two stages of one kind need explicit ids.
             Must not contain ``"/"`` (it namespaces the stage's scratch and salts).
         ports: ``local port -> channel`` rewiring, applied to the stage's read and
@@ -174,7 +174,7 @@ class BatchSpec:
         closed: Closed loops: a bool, ``True`` (``closed=False`` is refused by ``build``
             in 0.x, naming the stages that support closed loops only; every Layout the
             planner builds carries it).
-        scale: ``TrackGenConfig.scale``, handed to the stages as ``StageBuilder.scale``.
+        scale: Course scale factor, handed to the stages as ``StageBuilder.scale``.
         on_invalid: What an invalid env (``fail_mask != 0``) leaves in the ``Track``:
             ``"keep"`` (its computed geometry, ``valid = 0``) or
             ``"poison"`` (default: ``count = 0``, NaN geometry, ``length = winding = 0``, so
@@ -300,23 +300,22 @@ class PipelineSpec:
         before the stage it draws.
 
         The helper behind ``presets.track(randomize=)`` / ``presets.gates(randomize=)``,
-        for a spec built any other way, e.g. from a config::
+        for attaching randomizers to any :class:`PipelineSpec`::
 
-            from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG,
-                                   TrackGenConfig, TrackGenerator)
-            from track_gen.pipeline import legacy
+            from track_gen import (GateGenerator, PerEnvSeededRNG, TrackGenerator,
+                                   presets)
 
             E, d = 64, "cuda:0"
             rng = PerEnvSeededRNG(seeds=0, num_envs=E, device=d)
-            cfg = TrackGenConfig(num_envs=E, device=d, z_profile="uniform", z_max=0.6)
-            spec = legacy.to_pipeline_spec(cfg).with_randomize(
+            spec = presets.track(
+                num_envs=E, device=d, elevation=("uniform", {"z_max": 0.6})
+            ).with_randomize(
                 {"generator.rad": (0.1, 0.35), "elevation.z_max": (0.2, 0.6)})
             gen = TrackGenerator(spec, rng)
-            # a GateGenConfig: its gate spec, then GateGenerator
-            gcfg = GateGenConfig(num_envs=E, device=d, generator="polar")
-            spec = legacy.to_gate_pipeline_spec(gcfg).with_randomize(
+            # a gate pipeline spec, then GateGenerator
+            gspec = presets.gates(num_envs=E, device=d, generator="polar").with_randomize(
                 {"generator.polar_radial_jitter": (0.2, 0.8)})
-            gen = GateGenerator(spec, rng)
+            ggen = GateGenerator(gspec, rng)
 
         A field the spec already randomizes is refused, not replaced: to change a draw
         range (e.g. at a curriculum phase), replace that randomizer,

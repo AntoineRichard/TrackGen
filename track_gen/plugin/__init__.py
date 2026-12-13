@@ -11,7 +11,7 @@ A pip-installable package adds generators through an entry point in the
     acme = "acme_tracks:register"
 
 and in ``acme_tracks/__init__.py`` (``Superformula`` is the package's generator, a
-:class:`Stage` subclass; a :class:`GeneratorSpec` registers the same way):
+:class:`Stage` subclass):
 
 .. snippet: skip=plugin-package
 
@@ -24,7 +24,7 @@ and in ``acme_tracks/__init__.py`` (``Superformula`` is the package's generator,
     def register(reg):
         reg.add(Superformula)     # the class, not an instance
 
-after which ``TrackGenConfig(generator="acme.superformula")`` selects it. Names:
+after which ``presets.track(generator="acme.superformula", ...)`` selects it. Names:
 third-party names should be dotted (``"package.name"``); a non-dotted one registers with
 a one-time ``UserWarning``. Code that registers at run time (scripts, tests) calls
 :data:`registry`'s :meth:`~Registry.add` directly; ``registry.scoped()`` snapshots and
@@ -51,12 +51,11 @@ module its entry point names, or on the register callable), when it registers a 
 that already exists without ``replace=True`` (built-ins always win unless a plugin
 explicitly overrides them), or when it unregisters a name it did not register.
 
-Parameters and stages. A generator declares its own parameters as a frozen
-:class:`Params` dataclass (fields marked :func:`static` or :func:`dynamic`) and users
-select them with ``TrackGenConfig(generator=..., generator_params=...)`` (an instance or
-a mapping of its fields). A simple :class:`GeneratorSpec` takes a static Params class
-through ``params=``; a :class:`Stage` subclass (``kind="generator"``,
-``output="centerline"``, registered as a class) allocates through a
+Parameters and stages. A generator is a :class:`Stage` subclass (``kind="generator"``,
+``output="centerline"``, registered as a class) that declares its own parameters as a
+frozen :class:`Params` dataclass (fields marked :func:`static` or :func:`dynamic`).
+Users select them with ``presets.track(generator=..., generator_params=...)`` (an
+instance or a mapping of its fields). The stage allocates through a
 :class:`StageBuilder` and may declare dynamic, per-env params that callers write
 through ``gen.params["generator"]`` without re-capturing a graph.
 :meth:`Registry.describe` reports each spec's Params JSON schema
@@ -65,9 +64,9 @@ through ``gen.params["generator"]`` without re-capturing a graph.
 Pipeline stages. A :class:`Stage` of kind ``"relax"``, ``"width"``,
 ``"elevation"`` or ``"validity"`` (registered as a class, like a generator Stage)
 replaces or extends a stage of the track pipeline: select it with
-:func:`track_gen.pipeline.presets.track` (``relax="acme.taubin"``,
-``checks=("default", "acme.max_curvature")``, ...), or with the flat shortcuts
-``TrackGenConfig(relax_solver=...)`` / ``TrackGenConfig(z_profile=...)``. TrackGen's own
+:func:`track_gen.presets.track` (``relax="acme.taubin"``,
+``elevation="acme.hills"``, ``checks=("default", "acme.max_curvature")``, ...).
+TrackGen's own
 stages of these kinds (``relax.xpbd``, ``elevation.noise``, ``validity.default``, ...)
 are registered with the built-in generators. :func:`track_gen.testing.check_stage` runs
 the conformance checks on one.

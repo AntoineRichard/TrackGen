@@ -23,10 +23,10 @@ Bounds of a dynamic ``float32`` field are checked in float32: a value is
 in range iff ``f32(lo) <= f32(v) <= f32(hi)`` (the value the ``[E]`` array holds; NaN
 passes), at construction, by :meth:`StageParams.set` and on a randomizer's range.
 
-Users select the values with ``TrackGenConfig(generator=..., generator_params=...)``:
-``None`` (the class's :meth:`Params.from_legacy` of the flat config, ``cls()`` by
-default), an instance of the class, or a mapping of its fields (unknown keys raise and
-list the valid fields).
+Users select the values with ``presets.track(generator=..., generator_params=...)``
+(or ``StageRef(..., params=...)``): ``None`` (the class's default ``cls()``), an
+instance of the class, or a mapping of its fields (unknown keys raise and list the
+valid fields).
 """
 from __future__ import annotations
 

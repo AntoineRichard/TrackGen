@@ -27,8 +27,8 @@ the same checks over every built-in generator and stage, so a plugin is held to 
 standard the built-ins meet. The kit's functions are listed in :ref:`reference-testing`.
 
 Generator and stage diagnostics default to explicit ``on_invalid="keep"`` so checks
-can inspect failed geometry; an explicit policy in their ``config`` override is
-honored. Component diagnostics force keep for every producer form so their own
+can inspect failed geometry; an explicit policy in their ``preset_kwargs`` / ``upstream``
+override is honored. Component diagnostics force keep for every producer form so their own
 invalid-env checks can compare retained and poisoned cases. These diagnostic choices
 do not change the public poison default.
 
@@ -124,16 +124,15 @@ broke.
    * - ``construct``
      - The generator resolves and validates its params, allocates its buffers, runs
        its warm-up pass and one more ``generate()``, the batch the other checks read.
-     - An exception in ``validate``, ``alloc_scratch``, ``build`` or ``generate``; the
+     - An exception in ``validate``, ``capacity``, ``build`` or ``enqueue``; the
        message names it and where it was raised.
    * - ``output.shape``
      - The raw centerline is ``[E*R]`` ``wp.vec2f`` with ``R >= 3``, the raw validity is
        ``[E]`` ``int32``, every ``Track`` field has its documented shape and dtype, the
        result's ``layout`` equals the Program's and ``result.validate()`` passes
        (:ref:`results-validate`), and both validity arrays hold only ``0`` and ``1``.
-     - Writing a flag other than ``0`` or ``1`` into ``out_valid`` (a Stage: its
-       ``"gen.valid"`` port), or not writing it on every call (the kit's poison, ``7``,
-       survives).
+     - Writing a flag other than ``0`` or ``1`` into the ``"gen.valid"`` port,
+       or not writing it on every call (the kit's poison, ``7``, survives).
    * - ``output.view``
      - The pipeline built with ``out=`` the middle view ``big.view(1, E + 1)`` of a
        byte-poisoned ``Track.alloc`` (``GateSequence.alloc`` for gates) of ``E + 2``
@@ -151,7 +150,7 @@ broke.
        written is reported as such.
      - A NaN from a zero-length normalisation or a division by zero; a scratch value read
        before it is written; a point the kernel never writes (a launch one point short).
-       Write ``0`` to ``out_valid`` to reject an env instead.
+       Write ``0`` to ``"gen.valid"`` to reject an env instead.
    * - ``output.padding``
      - Every per-point ``Track`` field is NaN past ``count[e]``, for every env.
      - The pipeline writes these fields from the raw output, so a failure points at a
@@ -220,8 +219,8 @@ broke.
        reproduces the first batch.
      - State carried from one call to the next: a scratch buffer read before it is
        written, an output accumulated into, an output slot left unwritten, a Python
-       counter, seeds copied at construction instead of read from ``seeds_wp``
-       (``b.seed``) at every call.
+       counter, seeds copied at construction instead of read from ``b.seed`` at every
+       call.
    * - ``params.per_env``
      - For the stage under test (the generator, or the stage ``check_stage`` checks),
        every dynamic field that is not drawn is set per env with an ``[E]`` array, and
@@ -237,7 +236,7 @@ broke.
        restored afterwards. A ``size`` field with the convention bounds ``[0.1, 10]``
        (:ref:`generator-size-convention`) reaches about ``3.5`` at ``E = 4``: an env
        that truncates at that size still compares bitwise. Skipped ("no dynamic
-       parameters") for a stage without one (a ``GeneratorSpec``, ``external``, most
+       parameters") for a stage without one (``external``, most
        stages); every other built-in generator runs it (``repulsive`` and the ``bezier``
        / ``hull`` gate generators on ``size``, ``bezier`` / ``hull`` also on their
        ``int32`` ``min_num_points``).
@@ -286,7 +285,7 @@ broke.
        ``wp.HashGrid`` (nor call ``reserve``), ``wp.Mesh``, ``wp.Volume`` or
        ``wp.Bvh``.
      - A temporary allocated per call, or an allocate-if-``None`` helper: allocate it
-       once in ``alloc_scratch`` (a Stage: in ``build``, through the builder).
+       once in ``build``, through the ``StageBuilder``.
    * - ``hot_path.stream`` (CPU)
      - Every ``wp.launch``, ``wp.launch_tiled``, recorded ``wp.Launch.launch()`` and
        ``wp.copy`` issued from ``track_gen`` or from the plugin's top-level package (or
@@ -342,9 +341,7 @@ data: ``hot_path.topology`` and ``hot_path.buffers`` are reported as skipped ("w
 HOST stage(s) [...] run eagerly every call"). ``hot_path.host_sync`` and
 ``hot_path.allocation`` still run: the ``ctx.host()`` operations pass (counted in
 ``details["host_ops"]``), while a direct ``.numpy()``, a ``wp.synchronize*()`` or a
-per-call allocation in the stage fails. A ``GeneratorSpec`` registered with
-``capturable=False`` cannot use ``ctx.host()``, so its ``hot_path.host_sync`` and
-``hot_path.allocation`` are skipped too ("waived: capturable=False"). ``hot_path.stream``
+per-call allocation in the stage fails. ``hot_path.stream``
 and ``hot_path.capture`` always apply (see :ref:`generator-capture-opt-out`). On CUDA,
 ``capture.caller`` checks the refusal instead: recorded inside a caller's capture after a
 marker copy, ``generate()`` must raise ``NotCapturableError`` naming the ``HOST`` stages,
@@ -363,8 +360,8 @@ Arguments
 .. code-block:: python
 
    check_generator(name, params=None, *, devices=None, num_envs=8, seeds=(11, 1009),
-                   config=None, capture_modes=("warp", "external", "torch"), skip=(),
-                   modules=())
+                   preset_kwargs=None, capture_modes=("warp", "external", "torch"),
+                   skip=(), modules=())
 
 - ``params``: the generator's ``generator_params``, a Params instance or a mapping of
   its fields; ``None`` gives the defaults. A generator whose parameters select different
@@ -376,9 +373,9 @@ Arguments
 - ``seeds``: two base seeds. Batch A seeds env ``e`` with ``seeds[0] + e``, batch B (the
   "different seeds" batch, also used to reseed) with ``seeds[1] + e``. The two ranges
   must not overlap.
-- ``config``: extra ``TrackGenConfig`` fields, for example ``{"num_points": 64}`` to keep
-  a slow generator fast. The kit sets ``generator``, ``device`` and ``num_envs`` itself;
-  pass the Params either as ``params=`` or as ``config["generator_params"]``, not both.
+- ``preset_kwargs``: extra keyword arguments forwarded to ``presets.track``, for example
+  ``{"num_points": 64}`` to keep a slow generator fast. The kit sets ``generator``,
+  ``device`` and ``num_envs`` itself.
 - ``capture_modes``: the modes ``capture.caller`` runs (see :ref:`kit-capture`).
 - ``skip``: check names, or a prefix such as ``"hot_path"``, to report as skipped
   instead of running. Use it sparingly, and say why next to the call.
@@ -403,9 +400,9 @@ when ``device`` is ``None``). A ``CheckResult`` has ``name``, ``device``, ``pass
 as ``valid_fraction`` for ``output.closed``) and ``status`` (``"PASS"``, ``"FAIL"`` or
 ``"SKIP"``).
 
-Here is the report of a ``GeneratorSpec`` that reads its phase array back with
-``.numpy()``, allocates a temporary with ``wp.empty`` and copies it into the output with
-a bare ``wp.copy``, all inside ``generate`` (messages shortened):
+Here is the report of a ``Stage`` generator whose ``enqueue`` reads its phase array back
+with ``.numpy()``, allocates a temporary with ``wp.empty`` and copies it into the output
+with a bare ``wp.copy`` (messages shortened):
 
 .. code-block:: text
 
@@ -415,9 +412,9 @@ a bare ``wp.copy``, all inside ``generate`` (messages shortened):
      cpu  statelessness                   PASS
      cpu  params.per_env                  SKIP  skipped: no dynamic parameters
      ...
-     cpu  hot_path.host_sync              FAIL  2 host sync/readback(s) in two generate() calls: wp.array.numpy() from acme_broken.generate:35. A capturable hot path must not synchronize ...
-     cpu  hot_path.allocation             FAIL  2 allocation(s) in two generate() calls: wp.empty() from acme_broken.generate:37. A capturable hot path must not allocate ...
-     cpu  hot_path.stream                 FAIL  2 call(s) off the call's stream in two generate() calls: wp.copy without stream= from acme_broken.generate:39. Emit device work through the LaunchContext ...
+     cpu  hot_path.host_sync              FAIL  2 host sync/readback(s) in two generate() calls: wp.array.numpy() from acme_broken.enqueue:35. A capturable hot path must not synchronize ...
+     cpu  hot_path.allocation             FAIL  2 allocation(s) in two generate() calls: wp.empty() from acme_broken.enqueue:37. A capturable hot path must not allocate ...
+     cpu  hot_path.stream                 FAIL  2 call(s) off the call's stream in two generate() calls: wp.copy without stream= from acme_broken.enqueue:39. Emit device work through the LaunchContext ...
      cpu  hot_path.capture                PASS
      cpu  hot_path.topology               PASS
      cpu  hot_path.buffers                PASS
@@ -428,8 +425,9 @@ fix and ends with the rule it breaks and how to comply.
 Gate generators
 ---------------
 
-``check_gate_generator`` takes the same arguments (``config`` holds ``GateGenConfig``
-fields) and runs the same checks on the ``GateSequence``, listed in
+``check_gate_generator`` takes the same arguments (``preset_kwargs`` holds extra keyword
+arguments forwarded to ``presets.gates``) and runs the same checks on the
+``GateSequence``, listed in
 ``CHECKS["gate_generator"]``. It checks anchors Stages (:ref:`gate-generator-stage`).
 The raw output is the generator's anchors, checked before
 ``count[e]``: ``tap("anchors.xy")``, ``[E*A]`` ``wp.vec2f`` with ``A`` the generator's
@@ -437,8 +435,8 @@ The raw output is the generator's anchors, checked before
 env and ``count[e] >= min_gates`` for valid ones, and for a Stage also
 ``capacity()["min_gates"] <= anchors.count[e] <= capacity()["gates"]`` for every env;
 ``output.accepted`` (the gate pipeline accepts at least one env) replaces
-``output.closed``. Without a ``gate_ordering`` in ``config``, the kit uses the
-generator's default order, as ``GateGenConfig(gate_ordering=None)`` does: its
+``output.closed``. Without an ``order`` in ``preset_kwargs``, the kit uses the
+generator's default order, as ``presets.gates(order=None)`` does: its
 ``preferred["order"]`` when it accepts it, else ``"ccw"`` when it accepts it, else the
 first order it accepts. With the gate generator guide's ``acme.scatter``
 (:ref:`writing-a-gate-generator`):
@@ -624,8 +622,8 @@ suite checks the same way.
   and ``num_envs``. ``upstream`` holds the factories of the components it reads
   (``after``, ``source``), attached first, in order.
 - ``source`` is ``"track"`` (``presets.track``, the default), ``"gates"``
-  (``presets.gates(gate_width=0.1)``: passable gates), or a ``PipelineSpec`` /
-  ``TrackGenConfig`` / ``GateGenConfig`` (its ``num_envs`` and ``device`` replaced). The
+  (``presets.gates(gate_width=0.1)``: passable gates), or a ``PipelineSpec`` (its
+  ``num_envs`` and ``device`` replaced). The
   kit builds the producer with explicit seeds (``seeds=None``: ``7 * e + 3``) and
   ``on_invalid="keep"``, and attaches the chain through
   ``ComponentContext.for_producer``.
@@ -879,9 +877,9 @@ Launch traces: ``track_gen.testing.trace``
 each array argument and the value of each other argument (a ``wp.struct`` argument is
 flattened into its fields, keyed ``"<index>.<field>"``). ``buffers_of(gen)`` collects
 every ``wp.array`` reachable from a producer (its result, scratch, seed, parameter and
-input buffers) into a ``BufferSet``, against which pointers are checked. It does not
-enter a registry spec (``GeneratorSpec``): what a spec's functions close over is shared
-by every generator built from it.
+input buffers) into a ``BufferSet``, against which pointers are checked. Module globals
+or class attributes shared across generator instances are not collected and show up as
+foreign pointers.
 
 .. snippet: group=guards
 
@@ -967,15 +965,12 @@ The kit checks the contract; what your generator is meant to draw, or what your 
 meant to compute, needs tests of its own. Write them as ordinary tests on CPU
 (``device="cpu"``: every rule of the contract holds there too), and wrap any test that
 adds, replaces or removes specs in ``registry.scoped()``, which snapshots every kind on
-entry and restores it on exit, so nothing leaks into the next test. With the two quick
-starts of :ref:`writing-a-generator` (``acme.wobbly``, a ``GeneratorSpec``, and
-``acme.wobble``, a Stage):
+entry and restores it on exit, so nothing leaks into the next test. With the quick
+start of :ref:`writing-a-generator` (``acme.wobble``, a ``Stage``):
 
-.. snippet: group=own-tests requires=contributing/writing-a-generator#spec,contributing/writing-a-generator#wobble
+.. snippet: group=own-tests requires=contributing/writing-a-generator#wobble
 
 .. code-block:: python
-
-   import dataclasses
 
    import numpy as np
 
@@ -989,16 +984,18 @@ starts of :ref:`writing-a-generator` (``acme.wobbly``, a ``GeneratorSpec``, and
                                            generator_params=params or None))
 
 
-   def test_wobbly_runs_on_cpu():
-       assert _gen("acme.wobbly").generate().valid.numpy().all()
+   def test_wobble_runs_on_cpu():
+       assert _gen("acme.wobble").generate().valid.numpy().all()
 
 
    def test_a_variant_without_leaking_it():
+       class WobbleVariant(Wobble):
+           name = "acme.wobble_variant"
+
        with registry.scoped():
-           base = registry.get("generator", "acme.wobbly")
-           registry.add(dataclasses.replace(base, name="acme.wobbly_variant"))
-           assert "acme.wobbly_variant" in registry.available("generator")
-       assert "acme.wobbly_variant" not in registry.available("generator")
+           registry.add(WobbleVariant)
+           assert "acme.wobble_variant" in registry.available("generator")
+       assert "acme.wobble_variant" not in registry.available("generator")
 
 
    def test_amp_takes_effect_at_the_next_generation():
@@ -1009,7 +1006,7 @@ starts of :ref:`writing-a-generator` (``acme.wobbly``, a ``GeneratorSpec``, and
 
 .. snippet: after
 
-   test_wobbly_runs_on_cpu()
+   test_wobble_runs_on_cpu()
    test_a_variant_without_leaking_it()
    test_amp_takes_effect_at_the_next_generation()
 

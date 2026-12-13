@@ -77,8 +77,7 @@ Extras: `dev` (tests, torch, matplotlib) · `ui` (Gradio parameter explorer)
 Generate a batch of tracks from a preset:
 
 ```python
-from track_gen import TrackGenerator
-from track_gen.pipeline import presets
+from track_gen import TrackGenerator, presets
 
 E, device = 64, "cuda:0"                     # or "cpu"
 spec = presets.track(num_envs=E, device=device, half_width=0.03, n_max=512)
@@ -89,11 +88,12 @@ valid = track.valid.numpy()                  # [E]: 0 for an env that failed a c
 ```
 
 Invalid envs have `count=0` and NaN geometry by default. Check `valid` before using
-points; set `on_invalid="keep"` explicitly on a preset or config to inspect failed
-geometry. Configs are frozen values: use `dataclasses.replace` for static changes
-and `gen.params` for dynamic curricula. `TrackGenConfig.spacing=None` stays
-automatic; read `cfg.resolved_spacing` for the numeric step. Replacing
-`half_width` updates automatic spacing, while explicit spacing stays fixed.
+points; pass `on_invalid="keep"` to `presets.track` (or `presets.gates`) to inspect
+failed geometry. A `PipelineSpec` is a frozen value: rebuild from a preset or use its
+stage-editing helpers (`replace`, `insert_after`, `with_randomize`) for static changes,
+and `gen.params` for dynamic per-env curricula. Leaving `spacing=None` in
+`presets.track` derives the resample step automatically as `0.6 * half_width`, while an
+explicit `spacing` stays fixed.
 
 …or let one object run the sim-time side — checkpoints, progress,
 out-of-bounds checks, per-env regeneration:

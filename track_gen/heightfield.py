@@ -107,9 +107,8 @@ class HeightFieldBaker:
     """Bake the bound track batch into a per-env heightfield.
 
     Lifecycle mirrors the SDF baker: construct once (allocates), ``bake()``
-    after every regeneration (kernel launches only; the facade does this in
-    its captured refresh when ``CourseConfig.heightfield_resolution`` is
-    set). An env with ``valid[e] == 0`` bakes NaN heights with the box
+    after every regeneration (kernel launches only; ``tools.HeightFieldBake``
+    runs this in a ``Course``'s captured refresh). An env with ``valid[e] == 0`` bakes NaN heights with the box
     ``(-1, -1)-(1, 1)``: the bake of a poisoned env.
     """
 

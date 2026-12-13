@@ -610,7 +610,7 @@ class LaunchContext:
             ValueError: inside the ``enqueue`` of a stage that does not declare
                 ``capture = CaptureClass.HOST`` (the error a wrong declared capture class
                 gives, as for ``bounded_loop(active=...)`` in a STATIC stage and
-                ``StageBuilder.host_buffer``), or of a legacy generator spec.
+                ``StageBuilder.host_buffer``).
             NotCapturableError: this context's stream is capturing, or a CPU graph
                 capture is open on the device (host work would be recorded, or read
                 stale data).
@@ -622,8 +622,8 @@ class LaunchContext:
         if not slot.is_host:
             if slot.capture is None:
                 raise ValueError(
-                    f"{slot.label} calls ctx.host(), which a legacy GeneratorSpec cannot "
-                    f"use: port it to a Stage declaring capture = CaptureClass.HOST")
+                    f"{slot.label} calls ctx.host() without a declared capture class: "
+                    f"declare capture = CaptureClass.HOST on the Stage")
             raise ValueError(
                 f"{slot.label} calls ctx.host() but declares capture=CaptureClass."
                 f"{slot.capture.name}: declare capture = CaptureClass.HOST (it then runs "

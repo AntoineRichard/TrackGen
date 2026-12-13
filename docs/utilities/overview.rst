@@ -182,8 +182,8 @@ A generator marks an env invalid (``valid[e] == 0``, an :term:`invalid env`) whe
 course failed a check (turning, thickness, truncation, ...; ``fail_mask`` says which;
 :ref:`invalid-envs` has the details and the rates). One rule holds for every utility:
 **an invalid env reads exactly like a poisoned one**, i.e. like an env with ``count = 0``
-and NaN geometry, whatever the generator's ``on_invalid`` (a course and a
-``TrackGenConfig`` run on ``"keep"``, which keeps the failed geometry in the result):
+and NaN geometry, whatever the generator's ``on_invalid`` (the default ``"poison"`` or
+explicit ``"keep"``, which retains the failed geometry in the result):
 
 .. list-table::
    :header-rows: 1

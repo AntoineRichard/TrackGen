@@ -13,11 +13,6 @@ Roadmap PR13d: ``gate_frames.default`` launches :func:`_finalize_frame_dyn_k` (i
 ``gate_width`` per env) and ``validity.gate_default`` :func:`_finalize_validity_bars_k`
 (the bar-crossing check per env, on the envs with a non-zero bar); the PR11 kernels
 stay for :func:`finalize_gate_sequence` (one static width) and the frozen references.
-
-Deprecated (until 1.0), for legacy ``GateGeneratorSpec`` plugins written to the 0.1 ABI:
-:func:`alloc_order_scratch`, :func:`order_points`, :func:`finish_ordered_gates` and the
-``_GateStaging`` name (now the legacy adapter's staging view,
-``track_gen.stages.gates._GateStaging``).
 """
 from __future__ import annotations
 

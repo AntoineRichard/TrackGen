@@ -350,8 +350,7 @@ HOST stages and segments
 ------------------------
 
 A stage that must read device data back or run host control flow declares ``capture =
-CaptureClass.HOST``; a ``GeneratorSpec``
-registered with ``capturable=False`` is a ``HOST`` generator too. A ``HOST`` stage runs
+CaptureClass.HOST``. A ``HOST`` stage runs
 eagerly, outside every capture, on every call. It no longer makes the whole pipeline
 eager: the planner groups the stages into **segments**, maximal runs of consecutive
 stages that are all ``HOST`` or all capturable (``STATIC`` and ``BOUNDED`` stages share a
@@ -376,9 +375,7 @@ How such a generator runs:
   Python runs every call), the others with ``wp.capture_launch``. The seed prologue
   belongs to the first segment, the commit and the ``generation`` write to the last.
   ``gen.graph`` stays ``None``; masked regeneration keys a set of segment graphs per
-  ``(advance, mask)`` like the plain self-graph (`Masked regeneration`_). A
-  ``GeneratorSpec(capturable=False)`` runs as a ``HOST`` segment followed by a captured
-  tail.
+  ``(advance, mask)`` like the plain self-graph (`Masked regeneration`_).
 - **On** ``cpu`` **and with** ``enqueue()``: every segment eagerly, in order.
 - **Under a caller's capture**: ``generate()``, ``enqueue()``, ``Program.run()`` and
   ``Program.enqueue()`` raise ``NotCapturableError`` before launching anything, so your
@@ -418,9 +415,9 @@ invalidate another thread's capture in torch's default global mode.
 Plugin launch contexts
 ~~~~~~~~~~~~~~~~~~~~~~
 
-Every plugin generator emits device work through the call's launch context. A
-``GeneratorSpec`` generate callable must accept ``ctx=``; a Stage returns
-``enqueue(ctx)``. This lets a caller record either form on its own stream.
+Every plugin generator emits device work through the call's launch context: its
+``Stage.build`` returns an ``enqueue(ctx)`` callable. This lets a caller record it on
+its own stream.
 
 Buffer reuse
 ------------

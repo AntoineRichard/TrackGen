@@ -45,22 +45,14 @@ Registry
    :type: track_gen.plugin.Registry
 
    The process-global :class:`~track_gen.plugin.Registry`. ``TrackGenerator``,
-   ``GateGenerator`` and ``Course`` resolve ``config.generator`` through it, and
-   ``TrackGenerator``, ``GateGenerator`` and :func:`~track_gen.pipeline.build` the
-   pipeline stages of the open kinds (``config.relax_solver``, ``config.z_profile`` and
-   ``GateGenConfig.gate_ordering`` included).
+   ``GateGenerator``, ``Course`` and :func:`~track_gen.pipeline.build` resolve
+   generator and open-kind pipeline stage names through it.
 
 .. autoclass:: track_gen.plugin.Registry
    :members:
 
 .. autoclass:: track_gen.plugin.SpecInfo
    :no-members:
-
-.. autoclass:: track_gen.plugin.GeneratorSpec
-   :no-members:
-
-   A supported simple track-generator form. Its generate callable always accepts
-   ``ctx=``; use a Stage for dynamic parameters and gate generators (:ref:`plugin-abis`).
 
 .. autoexception:: track_gen.plugin.DuplicateSpecError
 
@@ -76,7 +68,7 @@ A generator's parameters are selected with ``generator_params`` and reported by
 :class:`~track_gen.plugin.ParamTable` (:ref:`generator-runtime-params`).
 
 .. autoclass:: track_gen.plugin.Params
-   :members: validate, from_legacy
+   :members: validate
 
 .. autoclass:: track_gen.plugin.NoParams
    :no-members:

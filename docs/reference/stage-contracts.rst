@@ -31,45 +31,38 @@ The open kinds
 
 .. list-table::
    :header-rows: 1
-   :widths: 13 22 20 25 20
+   :widths: 15 27 26 32
 
    * - kind
      - slot (preset keyword)
      - writes
      - usual reads
-     - flat-config shortcut
    * - ``relax``
      - ``relax``, between ``width`` and ``uniform``
      - ``cl.xy`` (a rewrite)
      - ``cl.xy``, ``cl.count``, ``cl.half_width``
-     - ``relax_solver``
    * - ``width``
      - ``width``, between ``resample`` and ``relax``
      - ``cl.half_width``
      - ``cl.count``, ``cl.xy``, a generator's ``cl.<package>.<name>`` attribute
-     - none
    * - ``elevation``
      - ``elevation``, after ``offset`` (gates: after ``gate_relax``, and after
        ``gate_arclen`` for a non-flat profile)
      - ``cl.z`` (gates: ``gates.z``, rewired by the planner)
      - ``seed``, ``cl.count``, ``cl.arclen2``, ``cl.length2``
-     - ``z_profile`` (both configs)
    * - ``validity``
      - ``checks``, after ``elevation`` (gates: after ``gate_frames``)
      - ``valid.fail``
      - ``valid.fail`` and anything written before it
-     - none
    * - ``order``
      - ``order`` (gates), after the gate generator
      - ``gates.xy``, ``gates.count``
      - ``anchors.xy``, ``anchors.count``, ``seed``
-     - ``GateGenConfig.gate_ordering``
    * - ``stations``
      - ``stations`` (gates), after a centerline generator
      - ``anchors.xy``, ``anchors.count`` (and ``anchors.z``,
        ``anchors.<package>.<name>``)
      - ``raw.xy``, ``gen.valid`` (or ``cl.xy``, ``cl.count``, ``cl.truncated``)
-     - none
 
 A stage may also write plugin channels of its domain: ``cl.<package>.<name>`` for the
 four track kinds, ``gates.<package>.<name>`` for a stage on the gate slots, and
@@ -144,7 +137,7 @@ plugin is then quarantined under ``warn``) when:
   ``Stage X.declare() is read for centerline generators only in 0.x``, ``X`` being the
   Stage class name).
 
-A non-Stage spec (a ``GeneratorSpec``-like object) registered under one of these kinds
+A non-Stage object registered under one of these kinds
 raises ``TypeError``: pipeline stages are ``Stage`` subclasses only.
 
 The planner checks the rest when it builds a pipeline (each as a ``PlanError`` naming
@@ -504,10 +497,6 @@ sinusoidal hills per lap with a per-env amplitude:
        waves: int = plugin.static(3, lo=1, doc="hills per lap")
        base: float = plugin.static(0.0, doc="mean altitude")
 
-       @classmethod
-       def from_legacy(cls, cfg):
-           return cls(base=float(cfg.z_base))      # TrackGenConfig(z_profile=...) users
-
 
    class SinusoidHills(plugin.Stage):
        kind = "elevation"
@@ -535,14 +524,12 @@ sinusoidal hills per lap with a per-env amplitude:
 
    _spec = presets.track(num_envs=8, device="cpu", elevation="acme.sinusoid_hills")
    assert TrackGenerator(_spec).generate().valid.numpy().any()
-   _gen = TrackGenerator(TrackGenConfig(num_envs=8, device="cpu",
-                                        z_profile="acme.sinusoid_hills"))
-   assert _gen.params["elevation"].params.base == 0.0
+   _gen = TrackGenerator(presets.track(num_envs=8, device="cpu",
+                                       elevation=("acme.sinusoid_hills", {"base": 0.5})))
+   assert _gen.params["elevation"].params.base == 0.5
 
-Select it with ``presets.track(..., elevation="acme.sinusoid_hills")``, or with
-``TrackGenConfig(z_profile="acme.sinusoid_hills")``: ``z_profile`` names any registered
-elevation stage, and a plugin's Params come from its ``from_legacy(config)``, which may
-map the flat ``z_*`` fields (here ``z_base``). Either way the pipeline lifts with
+Select it with ``presets.track(..., elevation="acme.sinusoid_hills")`` (or
+``elevation=("acme.sinusoid_hills", {"base": 0.5})``). The pipeline lifts with
 ``lift.elevated``, since the elevation is not ``elevation.flat``, and
 ``validity.default``'s grade check (``z_valid_grade``, fail bit 6) reads the new ``cl.z``.
 
@@ -551,8 +538,7 @@ The random stream is keyed on the effective seed and the stage's salt
 depend on nothing else.
 
 **On gates.** The same class runs in a gate pipeline, with no change:
-``presets.gates(..., elevation="acme.sinusoid_hills")`` or
-``GateGenConfig(z_profile="acme.sinusoid_hills")``. The planner rewires its ports to the
+``presets.gates(..., elevation="acme.sinusoid_hills")``. The planner rewires its ports to the
 gate channels (``cum -> gates.cum``, ``perim -> gates.perim``, ``count -> gates.count``,
 ``z -> gates.z``, and a plugin channel ``cl.acme.slope -> gates.acme.slope``; see
 :ref:`pipeline-gate-elevation`), ``b.layout.stride`` is then
@@ -561,11 +547,7 @@ buffer: ``per`` is checked against the channel the stage declares (a plugin chan
 written ``per="cl"``, the form ``export=True`` needs on a track, becomes a per-gate
 ``gates.<pkg>.<name>``). The salt is keyed by
 the slot id, ``"elevation"`` in both pipelines. A stage that sizes buffers itself should
-use ``b.stride_of(port)`` rather than assume ``N_max``. Through
-``GateGenConfig(z_profile=...)``, ``from_legacy(config)`` receives the ``GateGenConfig``:
-only the ``z_*`` fields are shared with ``TrackGenConfig``, so read any other field with
-``getattr(config, name, default)`` (a ``from_legacy`` that reads a ``TrackGenConfig``-only
-field raises ``ValueError`` naming it). Test it on gates with
+use ``b.stride_of(port)`` rather than assume ``N_max``. Test it on gates with
 ``check_stage("elevation", "acme.sinusoid_hills", pipeline="gates")``
 (:ref:`kit-check-stage`).
 
@@ -1057,10 +1039,7 @@ selected by:
   ``(name, params)`` or a ``StageRef`` (see :ref:`pipeline-presets`);
 - ``presets.gates(..., generator=..., order=..., stations=..., elevation=...,
   checks=(...))``, with the same forms (see :ref:`pipeline-gate-presets`);
-- the edit operations of any ``PipelineSpec`` (``replace``, ``insert_after``, ...);
-- for relax and elevation, the flat ``TrackGenConfig`` fields ``relax_solver`` and
-  ``z_profile`` (see :ref:`flat-stage-shortcuts`); for gates, the ``GateGenConfig``
-  fields ``generator``, ``gate_ordering`` and ``z_profile``.
+- the edit operations of any ``PipelineSpec`` (``replace``, ``insert_after``, ...).
 
 Testing a stage
 ---------------

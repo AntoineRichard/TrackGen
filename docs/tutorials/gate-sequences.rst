@@ -105,7 +105,7 @@ These three quantities serve different purposes:
   polar uses ``polar_num_knots=12``, Voronoi ``voronoi_control_points=18`` and checkpoint
   ``checkpoint_count=12``. Raising ``max_gates`` does not create extra anchors.
 - **Stride** is ``max_gates``: slots reserved per env. Its preset default is 32 for
-  anchors or the resolved station count for stations. ``GateGenConfig`` defaults to 32.
+  anchors or the resolved station count for stations.
 
 The static validity floor ``min_gates=4`` (``>=2``) and stride must fit the generator's
 capacity: ``min_gates <= capacity <= max_gates``. Build-time checks reject impossible
@@ -131,7 +131,7 @@ Order, width and radius
    * - Setting / default
      - Kind / units
      - Effect and tradeoff
-   * - ``order=None`` (config: ``gate_ordering``)
+   * - ``order=None``
      - Static / registered name
      - Resolves to the generator's preference (``ccw`` for the five native built-ins,
        ``raw`` for stations). Changes the sequence's route.

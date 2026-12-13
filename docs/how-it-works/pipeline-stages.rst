@@ -110,12 +110,11 @@ checks the spec before it allocates or launches anything, then allocates once:
    pipeline starts with a ``gate_generator``, or with a ``generator`` followed by a
    ``stations`` stage; a ``gate_generator`` in a track pipeline is refused.
 2. **Resolve.** The generator and every stage of an open kind are resolved through
-   ``registry`` (default ``track_gen.plugin.registry``), the generator exactly as
-   ``TrackGenerator`` (or, for a ``gate_generator``, ``GateGenerator``) resolves
-   ``config.generator``. The other stages come from TrackGen's built-in catalogue.
-3. **Params.** Each stage's params are coerced to its :term:`Params` class and validated (the
-   built-ins with the messages ``TrackGenConfig`` / ``GateGenConfig`` use for the same
-   fields). Stages with a shared ``half_width`` or ``gate_radius`` must agree on its
+   ``registry`` (default ``track_gen.plugin.registry``). The other stages come from
+   TrackGen's built-in catalogue.
+3. **Params.** Each stage's params are coerced to its :term:`Params` class and validated
+   (each built-in stage checking its own field rules). Stages with a shared
+   ``half_width`` or ``gate_radius`` must agree on its
    value. Bar width is owned by the dynamic ``gate_frames.default.gate_width`` field;
    gate validity reads the resulting bars rather than a duplicate setting. For ``half_width``
    that binds ``width.constant`` and
@@ -140,8 +139,7 @@ checks the spec before it allocates or launches anything, then allocates once:
    (:ref:`Planner rules for gate pipelines <pipeline-gate-plan-rules>`). Each randomizer is checked against its target
    (:ref:`Per-env draws <pipeline-randomize>`).
 5. **Capture class and segments.** Each stage's capture class comes from its
-   ``capture_class(params)`` (a ``GeneratorSpec``:
-   ``STATIC``, or ``HOST`` with ``capturable=False``). The Program's is the highest
+   ``capture_class(params)``. The Program's is the highest
    (``STATIC`` < ``BOUNDED`` < ``HOST``), and the stages are grouped into segments of
    equal host-ness (see `Capture classes and segments`_). With
    ``PipelineSpec.require_caller_capturable=True`` a ``HOST`` stage raises
@@ -191,13 +189,9 @@ a view starting at env ``k`` of its root result, ``None`` and an ``int`` are off
 ``k`` (env ``e`` gets ``base + k + e``), so the generators of a mixed batch get the
 seeds one batch would (:ref:`results-mixed-batches`).
 
-``build`` derives the generator's config from the ``BatchSpec`` and the generator's
-``StageRef`` (its params, and ``capacity["raw"]`` as ``num_points``, 256 when absent).
-That covers the built-ins and Stage generators. A ``GeneratorSpec`` plugin that reads
-config fields outside its Params class needs ``TrackGenerator`` with a config. A gate
-generator is bound the same way from a ``GateGenConfig`` derived from the spec
-(``num_envs``, ``device``, ``max_gates``, ``scale``, its params, and ``min_gates``,
-``gate_ordering`` and the gate scalars from the stages that hold them).
+Each generator stage receives its resolved Params instance, ``BatchSpec.scale`` (as
+``StageBuilder.scale``), and its raw capacity (``capacity["raw"]``, defaulting to 256
+for a centerline generator; a Stage generator's own ``Stage.capacity()`` overrides it).
 
 ``build`` accepts both kinds of spec: the ``Program`` it returns has a ``Track`` or a
 ``GateSequence`` as its ``result``.
@@ -274,7 +268,7 @@ body. ``Program.segments`` is a tuple of ``Segment`` (``track_gen.pipeline.Segme
 - ``stage_ids``, its slot ids in pipeline order;
 - ``host``, ``True`` for a ``HOST`` segment.
 
-A ``GeneratorSpec(capturable=False)`` gives ``(HOST: generator) + (STATIC: the
+A ``HOST`` generator gives ``(HOST: generator) + (STATIC: the
 rest)``; a ``HOST`` relax stage between capturable stages gives three segments. Outside a
 capture on ``cuda`` the Program records every capturable segment into a graph of its own
 and runs the ``HOST`` ones eagerly between the graph launches (:ref:`cuda-graph-host`).
@@ -320,9 +314,6 @@ before anything is allocated:
    #   (generator.acme.blob) is HOST (they read device data back or run host control
    #   flow, so they run eagerly and refuse a caller's capture): use STATIC / BOUNDED
    #   stages or drop require_caller_capturable
-
-A ``GeneratorSpec(capturable=False)`` is named ``'generator' (generator 'acme.old',
-GeneratorSpec capturable=False)``.
 
 Channels
 --------
@@ -664,7 +655,7 @@ as is (``{"src": "cl.*", "count": "cl.count"}`` for ``width.from_channel``).
 The default track stages
 ------------------------
 
-``legacy.to_pipeline_spec(config)`` and ``presets.track(...)`` produce this list.
+``presets.track(...)`` produces this list.
 ``width.constant`` launches nothing (its value is filled at build), and the uniform
 resample fills the final ``cl.half_width`` with it (see `Width`_). The kernels that read a
 dynamic built-in knob read it from an ``[E]`` array, filled by the `Parameter latch`_
@@ -680,7 +671,7 @@ at the start of each generation (:ref:`Dynamic built-in knobs
      - reads
      - writes
    * - ``generator``
-     - ``generator.<config.generator>``
+     - ``generator.<generator>``
      - ``seed``
      - ``raw.xy``, ``gen.valid`` (plus any ``raw.*`` it carries)
    * - ``resample``
@@ -693,8 +684,7 @@ at the start of each generation (:ref:`Dynamic built-in knobs
      - nothing
      - ``cl.half_width``
    * - ``relax``
-     - ``relax.<config.relax_solver>`` (``relax.xpbd``), or ``relax.none`` when
-       ``relax_enable=False``
+     - ``relax.<relax>`` (``relax.xpbd``), or ``relax.none`` when ``relax=None``
      - ``cl.xy``, ``cl.count``, ``cl.half_width`` (``relax.none``: nothing)
      - ``cl.xy`` (``relax.none``: nothing)
    * - ``uniform``
@@ -711,7 +701,7 @@ at the start of each generation (:ref:`Dynamic built-in knobs
      - ``cl.xy``, ``cl.normal2``, ``cl.count``, ``cl.half_width``
      - ``band.outer2``, ``band.inner2``, ``track.half_width``
    * - ``elevation``
-     - ``elevation.<config.z_profile>``: ``flat``, ``uniform``, ``random_walk``,
+     - ``elevation.<elevation>``: ``flat``, ``uniform``, ``random_walk``,
        ``noise`` or a plugin's
      - ``seed``, ``cl.count``, ``cl.arclen2``, ``cl.length2`` (``flat``: ``cl.count``)
      - ``cl.z`` (``flat`` launches nothing: it stays zero)
@@ -721,14 +711,14 @@ at the start of each generation (:ref:`Dynamic built-in knobs
        ``band.inner2``, ``cl.z``, ``cl.truncated``
      - ``track.valid``, ``valid.fail``
    * - ``lift``
-     - ``lift.flat`` on ``z_profile="flat"``, else ``lift.elevated``
+     - ``lift.flat`` on ``elevation="flat"``, else ``lift.elevated``
      - ``band.outer2``, ``cl.xy``, ``band.inner2``, ``cl.normal2``; ``lift.flat`` also
        ``cl.tangent2``; ``lift.elevated`` also ``cl.z``, ``cl.count``
      - ``track.outer``, ``track.center``, ``track.inner``, ``track.tangent``,
        ``track.normal``; ``lift.elevated`` also ``track.arclen``, ``track.length``
 
-Each built-in stage's params keep the flat ``TrackGenConfig`` field names, copied from
-the config: ``resample.constant_spacing`` takes ``spacing``; ``width.constant`` takes
+Each built-in stage receives its preset arguments as stage Params:
+``resample.constant_spacing`` takes ``spacing``; ``width.constant`` takes
 ``half_width``; ``relax.xpbd`` takes the ``relax_*`` fields; the elevation stages take
 the ``z_*`` fields their profile uses; ``validity.default`` takes ``turning_tol``,
 ``w_floor``, ``relax_tol``, ``z_valid_grade`` and ``validity_border_check``;
@@ -738,9 +728,7 @@ stages' ``z_min`` and ``z_max`` (and ``z_max_step`` for
 ``random_walk``, ``z_noise_amplitude`` for ``noise``) are dynamic (:ref:`Dynamic built-in
 knobs <pipeline-dynamic-builtins>`). ``elevation.flat`` takes ``z_base`` too (the gate altitude; it must be 0 on a track,
 where ``lift.flat`` carries the track's flat altitude). The
-generator's params are its ``generator_params`` (see :ref:`generator-params`). A plugin
-stage named by ``relax_solver`` or ``z_profile`` gets its ``Params.from_legacy(config)``
-(its defaults unless it maps flat fields).
+generator's params are its ``generator_params`` (see :ref:`generator-params`).
 
 .. _pipeline-inplace:
 
@@ -924,7 +912,7 @@ them:
    :widths: 18 40 42
 
    * - ``provides``
-     - ``presets.track`` / ``legacy.to_pipeline_spec``
+     - ``presets.track``
      - then
    * - ``"z"``
      - no ``elevation`` stage; ``lift.elevated``
@@ -1111,7 +1099,7 @@ that env ``TrackLocalizer`` returns a NaN ``s`` and ``segment = -1``,
 under both policies, and a masked generation poisons only
 the masked envs (the others are restored). The utilities answer an
 invalid env the same way under both policies (:ref:`utilities-invalid-envs`); keep gating
-rewards and observations on ``valid``. Poison is the default for configs, presets,
+rewards and observations on ``valid``. Poison is the default for presets,
 ``BatchSpec`` and missing policies in saved ``/2`` batches.
 
 **Cost.** The commit launches only when it has work to do:
@@ -1143,22 +1131,20 @@ per env: about 107 MB at ``E = 4096``, ``N_max = 384``, allocated once at build 
 every Program, whether or not it ever runs a masked generation. The ``Track`` and every
 working buffer keep their addresses forever.
 
-``Program.on_invalid`` reports the policy. Both config classes expose
-``on_invalid="poison"``. Set it to ``"keep"`` explicitly for failed-geometry diagnostics,
-or replace a spec's frozen batch:
+``Program.on_invalid`` reports the policy. ``presets.track`` and ``presets.gates``
+default to ``on_invalid="poison"``. Set ``on_invalid="keep"`` explicitly for
+failed-geometry diagnostics, or replace a spec's frozen batch:
 
 .. code-block:: python
 
    import dataclasses
 
-   from track_gen import TrackGenConfig
-   from track_gen.pipeline import legacy
+   from track_gen.pipeline import presets
 
-   config = TrackGenConfig(num_envs=64, device="cpu", on_invalid="keep")
-   spec = legacy.to_pipeline_spec(config)
-   spec = dataclasses.replace(spec, batch=dataclasses.replace(spec.batch,
-                                                              on_invalid="poison"))
-   assert config.on_invalid == "keep" and spec.batch.on_invalid == "poison"
+   spec = presets.track(num_envs=64, device="cpu", on_invalid="keep")
+   poisoned = dataclasses.replace(spec, batch=dataclasses.replace(spec.batch,
+                                                                  on_invalid="poison"))
+   assert spec.batch.on_invalid == "keep" and poisoned.batch.on_invalid == "poison"
 
 .. _pipeline-attributes:
 

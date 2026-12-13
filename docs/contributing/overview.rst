@@ -20,11 +20,8 @@ choice may be enough.
    * - Gates along a track or supplied route
      - ``presets.gates(source="stations")`` or ``"relaxed_stations"``
      - :doc:`/tutorials/gate-sequences`
-   * - A new procedural centerline with fixed parameters
-     - ``GeneratorSpec``: allocate scratch once, generate through ``ctx``
-     - :ref:`generator-spec-recipe`
-   * - A generator with live settings, attributes or supplied 3D data
-     - A generator ``Stage`` and typed ``Params``
+   * - A new procedural track centerline (fixed or live settings, attributes, 3D data)
+     - A generator ``Stage`` and optional typed ``Params``
      - :ref:`writing-a-generator`
    * - A new native gate layout or ordering
      - A ``gate_generator`` / ``order`` Stage

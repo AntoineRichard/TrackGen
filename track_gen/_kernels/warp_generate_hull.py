@@ -226,8 +226,7 @@ def _enqueue_hull(seeds_wp, config, out_centerline, out_valid_wp, scratch, ctx,
 
     # Step 2: angle-sort the first m points about their centroid. This is ops.angle_sort's
     # kernel with the legacy count floor of 1 (a count < 1 sorts the first point), so the
-    # output does not depend on TrackGenConfig's min_num_points >= 2 check (a config
-    # mutated after construction is not re-validated).
+    # output does not depend on the params min_num_points >= 2 check.
     _angle_sort_launch(ctx, scratch.points, P, scratch.count, P, scratch.keys,
                        scratch.sorted, m_floor=1)
 

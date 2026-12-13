@@ -19,8 +19,7 @@ A **gate generator** writes plan-view gate *anchors*, a few points per :term:`en
 gate pipeline then orders them (an ``order`` :term:`stage`), sizes them when the
 generator asks for it, spreads them apart (``gate_solve_iters``), applies the altitude
 profile, lifts them to 3D, derives tangents and frames, and decides validity
-(:ref:`pipeline-gates`). ``presets.gates(generator=...)`` (or
-``GateGenConfig.generator``) selects one by name.
+(:ref:`pipeline-gates`). ``presets.gates(generator=...)`` selects one by name.
 
 A gate generator is not the only way to get gates: ``presets.gates`` also places gates
 on any track generator's centerline (arc-length stations, :ref:`pipeline-stations`), so
@@ -78,8 +77,8 @@ point names (:ref:`packaging-a-plugin`), next to any track generators:
    def register(reg):
        reg.add(Scatter)
 
-Select it by name. ``order=None`` (the default of ``presets.gates``, and
-``gate_ordering=None`` of ``GateGenConfig``) picks its preferred ``"ccw"``:
+Select it by name. ``order=None`` (the default of ``presets.gates``) picks its
+preferred ``"ccw"``:
 
 .. snippet: group=scatter
 
@@ -207,7 +206,7 @@ the stage list:
 
 .. code-block:: python
 
-   from track_gen import GateGenConfig, GateGenerator
+   from track_gen import GateGenerator
    from track_gen.pipeline import presets
 
    spec = presets.gates(num_envs=64, device="cuda:0", generator="acme.helix")
@@ -215,10 +214,6 @@ the stage list:
    # ('generator', 'order', 'carry_z', 'carry_tangent', 'gate_relax', 'lift',
    #  'gate_frames', 'validity')
    gates = GateGenerator(spec).generate()
-
-   # The flat config too: gate_ordering=None (its default) is the generator's
-   # default order, "raw" here.
-   GateGenerator(GateGenConfig(num_envs=64, device="cuda:0", generator="acme.helix"))
 
 .. snippet: after
 
@@ -244,7 +239,7 @@ The contract:
      - ``"gate_generator"`` and ``"anchors"``. A ``kind="generator"`` stage with
        ``output="anchors"`` is refused (declare ``kind="gate_generator"``).
    * - ``name``
-     - The ``presets.gates(generator=...)`` (or ``GateGenConfig.generator``) string.
+     - The ``presets.gates(generator=...)`` string.
        Dotted for third parties (:ref:`plugin-names`).
    * - ``reads``
      - Empty: a generator reads no channel; its seed is ``b.seed``.
@@ -354,21 +349,20 @@ channels, and a port in both maps must name one channel. ``A`` and ``G`` come fr
 ``b.stride_of``: the anchors are written at the generator's own stride, the gate slots at
 ``max_gates``.
 
-Select it by name, with the preset or the flat config:
+Select it by name through the preset:
 
 .. snippet: group=reverse
 
 .. code-block:: python
 
-   presets.gates(num_envs=64, device="cuda:0", generator="polar", order="acme.reverse")
-   GateGenerator(GateGenConfig(num_envs=64, device="cuda:0", generator="polar",
-                               gate_ordering="acme.reverse"))
+   spec = presets.gates(num_envs=64, device="cuda:0", generator="polar",
+                        order="acme.reverse")
+   gates = GateGenerator(spec).generate()
 
 Every built-in gate generator accepts a third-party order: they declare
 ``excluded_orderings``, not a whitelist. A generator with a whitelist (``orderings``, as
 one that provides attributes) accepts only the orders it lists, and the planner refuses
-the others with ``gate generator 'acme.helix' does not support gate_ordering
-'acme.reverse'; supported: ['raw'] (its preferred order is 'raw')``. An order that needs
+the others (``supported: ['raw']``, preferred ``'raw'``). An order that needs
 randomness reads the ``seed`` channel (``reads = {..., "seed": "seed"}``) and keys its
 stream on ``b.salt(<stream>)`` (:ref:`stage-salts`); the built-in ``order.random_pairs``
 uses the fixed namespace ``order.random_pairs/pairs`` and

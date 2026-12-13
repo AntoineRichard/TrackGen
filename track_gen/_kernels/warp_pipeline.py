@@ -505,7 +505,7 @@ def validity_inplace(
         z_wp:         [E*n_max] float32 per-point altitude (flat); read only when
                       config.z_valid_grade > 0 (the grade gate), else ignored.
         out_valid:    [E] int32 wp.array to write into (e.g. out.valid).
-        config:       TrackGenConfig (uses half_width, turning_tol, w_floor, relax_tol,
+        config:       Validity parameters object (uses half_width, turning_tol, w_floor, relax_tol,
                       z_valid_grade).
         truncated_wp: [E] int32 N_max truncation flags from _resample_constant_spacing;
                       a flagged env is invalid. None -> no env is treated as truncated

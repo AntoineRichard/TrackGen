@@ -2,17 +2,16 @@
 
 Runs the pure-Warp track pipeline (generation -> resample -> relax -> inflate, all
 NVIDIA Warp kernels) and returns a fully-populated :class:`~track_gen.results.Track`.
-The pipeline is a :class:`track_gen.pipeline.Program` built from
-``legacy.to_pipeline_spec(config)`` from the ordered built-in stages. The public
-dataclasses ``TrackGenConfig`` and ``Track`` live in the dependency-free leaf module
-``types.py``; this facade re-exports ``TrackGenerator`` as the package's top-level entry
-point.
+The pipeline is a :class:`track_gen.pipeline.Program` built from a
+:class:`track_gen.pipeline.PipelineSpec` (e.g. from :func:`track_gen.presets.track`).
+The :class:`~track_gen.results.Track` result type lives in ``track_gen.results``;
+this facade defines ``TrackGenerator`` as the package's top-level entry point.
 
 TrackGenerator pre-allocates a single :class:`~track_gen.results.Track` instance in
 ``__init__`` and returns the SAME instance from every ``generate()`` call (stable
 ``.ptr`` pointers). The generator operates on a fixed configured batch
-(``config.num_envs``) and the same persistent ``Track`` is reused across calls; callers
-that need a snapshot must use ``Track.clone()``.
+(``spec.batch.num_envs``) and the same persistent ``Track`` is reused across calls;
+callers that need a snapshot must use ``Track.clone()``.
 
 Execution (see :class:`track_gen.exec.GraphRunner`): construction runs ONE real eager
 generation (``prepare``: loads every kernel the hot path uses, and leaves the batch for
@@ -65,13 +64,13 @@ class TrackGenerator:
     :class:`~track_gen.results.Track`.
 
     Generation, resample, relaxation and inflation are all expressed as NVIDIA Warp
-    kernels (a :class:`track_gen.pipeline.Program` of the default stage list,
-    ``track_gen.pipeline.legacy.to_pipeline_spec(config)``), runnable on the Warp
-    ``cpu`` and ``cuda`` devices.
-    ``config.generator`` must be a registered generator (see
+    kernels (a :class:`track_gen.pipeline.Program` built from a
+    :class:`~track_gen.pipeline.PipelineSpec`, e.g. via
+    :func:`track_gen.presets.track`), runnable on the Warp ``cpu`` and ``cuda`` devices.
+    The pipeline's generator stage must be a registered generator (see
     ``track_gen.plugin.registry.available("generator")``).
 
-    The generator is fixed-batch: it always operates on exactly ``config.num_envs``
+    The generator is fixed-batch: it always operates on exactly ``spec.batch.num_envs``
     environments. The output :class:`~track_gen.results.Track` is pre-allocated once in
     ``__init__`` (by the pipeline planner) and reused across calls: ``generate()``
     always returns the same ``self._track`` instance, writing new results into the same

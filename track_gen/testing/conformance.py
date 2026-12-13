@@ -564,10 +564,10 @@ def _layout_problems(gen) -> "list[str]":
 
 
 def _writes_raw_valid(gen) -> bool:
-    """Whether a centerline generator writes its valid flag on every call: a legacy
-    ``GeneratorSpec`` always does (``out_valid``); a Stage generator only when its build
-    wrote ``gen.valid`` (an optional write: otherwise the binding fills it with 1 once,
-    at build, and the kit must not poison it)."""
+    """Whether a centerline generator writes its valid flag on every call: a Stage
+    generator does so only when its build wrote ``gen.valid`` (an optional write:
+    otherwise the binding fills it with 1 once, at build, and the kit must not poison
+    it)."""
     program = getattr(gen, "program", None)
     built = getattr(getattr(program, "_binding", None), "pipeline_spec", None)
     built = getattr(built, "_built", None)

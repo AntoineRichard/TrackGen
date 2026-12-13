@@ -15,19 +15,15 @@ Courses
 -------
 
 The composition root: a generator (any :class:`~track_gen.pipeline.Producer`) plus an
-ordered list of components, with the :term:`presets <preset>` ``Course.track`` /
-``Course.gates`` and the 0.x ``Course(CourseConfig)`` (``Course.from_config``;
-``config=`` is the 0.x keyword of the constructor). See :ref:`courses` for the lifecycle
-and :ref:`composing-a-course` for composing your own.
+ordered list of components, with the :term:`presets <preset>` ``Course.track`` and
+``Course.gates``. See :ref:`courses` for the lifecycle and :ref:`composing-a-course`
+for composing your own.
 
 .. automodule:: track_gen.course
    :no-members:
 
 .. autoclass:: track_gen.course.Course
    :members:
-
-.. autoclass:: track_gen.course.CourseConfig
-   :no-members:
 
 .. autoclass:: track_gen.course.StepResult
    :no-members:

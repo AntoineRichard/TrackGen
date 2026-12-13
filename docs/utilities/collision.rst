@@ -52,11 +52,11 @@ Query a road
 .. code-block:: python
 
    import warp as wp
-   from track_gen import TrackGenConfig, TrackGenerator
+   from track_gen import TrackGenerator, presets
    from track_gen.collision import CollisionChecker
 
    E, device = 4, "cuda:0"                  # "cpu" also works
-   gen = TrackGenerator(TrackGenConfig(num_envs=E, device=device), seeds=42)
+   gen = TrackGenerator(presets.track(num_envs=E, device=device), seeds=42)
    track = gen.generate()
    checker = CollisionChecker(track, max_boxes=1)
    position = wp.zeros(E, dtype=wp.vec3f, device=device)
