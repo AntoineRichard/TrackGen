@@ -73,10 +73,10 @@ def _crossers(g):
 
 
 def compute() -> dict:
-    from track_gen._src.gate_generator import GateGenerator
-    from track_gen._src.rng_utils import PerEnvSeededRNG
-    from track_gen._src.track_generator import TrackGenerator
-    from track_gen._src.types import GateGenConfig, TrackGenConfig
+    from track_gen._facades.gate_generator import GateGenerator
+    from track_gen._kernels.rng_utils import PerEnvSeededRNG
+    from track_gen._facades.track_generator import TrackGenerator
+    from track_gen._types import GateGenConfig, TrackGenConfig
 
     wp.config.quiet = True
     out = {}

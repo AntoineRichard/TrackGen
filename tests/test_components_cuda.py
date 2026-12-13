@@ -90,15 +90,15 @@ from tests import _component_toys as _toys  # noqa: E402
 from tests._pr14_base_kernels import BASE_KERNELS as _BASE  # noqa: E402
 from tests._results_helpers import MinimalCenterline  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig, tools  # noqa: E402
-from track_gen._src.collision_frames import FrameChecker  # noqa: E402
-from track_gen._src.collision_sdf import _box_query_sdf_k  # noqa: E402
-from track_gen._src.course_line import CourseLine, _line_frames_k  # noqa: E402
-from track_gen._src.gate_generator import GateGenerator  # noqa: E402
-from track_gen._src.heightfield import _height_bake_k  # noqa: E402
-from track_gen._src.localize import _localize_reset_k  # noqa: E402
-from track_gen._src.progress import _progress_reset_k  # noqa: E402
-from track_gen._src.props import _place_props_k  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen._kernels.collision_frames import FrameChecker  # noqa: E402
+from track_gen._kernels.collision_sdf import _box_query_sdf_k  # noqa: E402
+from track_gen._kernels.course_line import CourseLine, _line_frames_k  # noqa: E402
+from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
+from track_gen.heightfield import _height_bake_k  # noqa: E402
+from track_gen.localize import _localize_reset_k  # noqa: E402
+from track_gen.progress import _progress_reset_k  # noqa: E402
+from track_gen.props import _place_props_k  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet  # noqa: E402
 from track_gen.collision import CollisionChecker, DiscChecker  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402

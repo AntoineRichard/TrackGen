@@ -17,9 +17,10 @@ pytest.importorskip("warp")
 import warp as wp
 
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen._src.types import TrackGenConfig, Track
-from track_gen._src.track_generator import TrackGenerator
-from track_gen._src.rng_utils import PerEnvSeededRNG
+from track_gen._types import TrackGenConfig
+from track_gen.results import Track
+from track_gen._facades.track_generator import TrackGenerator
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
 
 from tests.conftest import DEVS  # noqa: E402
 

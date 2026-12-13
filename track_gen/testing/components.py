@@ -305,9 +305,9 @@ class _CapturingContext(LaunchContext):
 
 def _producer(source, E: int, device: str, seeds: np.ndarray):
     """A fresh producer of ``source`` (``on_invalid="keep"``) seeded with ``seeds``."""
-    from .._src.gate_generator import GateGenerator  # noqa: PLC0415
-    from .._src.track_generator import TrackGenerator  # noqa: PLC0415
-    from .._src.types import GateGenConfig, TrackGenConfig  # noqa: PLC0415
+    from .._facades.gate_generator import GateGenerator  # noqa: PLC0415
+    from .._facades.track_generator import TrackGenerator  # noqa: PLC0415
+    from .._types import GateGenConfig, TrackGenConfig  # noqa: PLC0415
     from ..pipeline import presets  # noqa: PLC0415
     from ..pipeline.spec import PipelineSpec  # noqa: PLC0415
 

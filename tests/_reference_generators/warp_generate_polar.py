@@ -1,7 +1,7 @@
 """Independent scalar numeric reference with current stream initialization."""
 from __future__ import annotations
-from track_gen._src import warp_generate_polar as _implementation
-from track_gen._src.runtime import _init
+from track_gen._kernels import warp_generate_polar as _implementation
+from track_gen._types.runtime import _init
 from track_gen.exec.context import resolve as _resolve_ctx
 
 globals().update({k: v for k, v in vars(_implementation).items() if not k.startswith("__")})

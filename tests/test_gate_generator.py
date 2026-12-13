@@ -132,7 +132,8 @@ def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatc
                                       id="generator"),)))
     monkeypatch.setattr(stages_gates, "_alloc_gate_sequence",
                         lambda layout: types.SimpleNamespace(generation=None))
-    monkeypatch.setattr(planner, "_check_gate_exports", lambda writers: None)
+    from track_gen.pipeline import _validate as _val
+    monkeypatch.setattr(_val, "_check_gate_exports", lambda writers: None)
     # The real SeedState allocates on the (fake) device: stand it in.
     patch_facade_seeds(monkeypatch)
     monkeypatch.setattr(wp, "empty", lambda *args, **kwargs: object())

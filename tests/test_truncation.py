@@ -16,9 +16,9 @@ import warp as wp
 
 from track_gen import ops
 from track_gen.exec import LaunchContext
-from track_gen._src.rng_utils import PerEnvSeededRNG
-from track_gen._src.track_generator import TrackGenerator
-from track_gen._src.types import TrackGenConfig
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
+from track_gen._facades.track_generator import TrackGenerator
+from track_gen._types import TrackGenConfig
 from track_gen.testing import hot_path_guard
 
 DEVS = [

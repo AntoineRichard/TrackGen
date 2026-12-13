@@ -4,9 +4,9 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._src.gate_generator import GateGenerator
-from track_gen._src.rng_utils import PerEnvSeededRNG
-from track_gen._src.types import GateGenConfig
+from track_gen._facades.gate_generator import GateGenerator
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
+from track_gen._types import GateGenConfig
 
 E = 8
 
@@ -81,7 +81,7 @@ def _run_validity(positions, tangents, cnt, grade, gate_width=0.0,
     return the resulting valid flag. Fields other than position/tangent are
     filled with valid (finite, non-crossing) placeholders so only the grade
     check can flip validity."""
-    from track_gen._src import warp_gate
+    from track_gen._kernels import warp_gate
 
     wp.init()
     G = positions.shape[0]
@@ -201,8 +201,8 @@ def test_flat_default_matches_2d_goldens():
 def test_frame_fallback_counter_increments_on_near_vertical():
     """A near-vertical full_tangent gate must engage the +x fallback and
     count it; a planar gate in the same launch must not."""
-    from track_gen._src import warp_gate
-    from track_gen._src.collision_geom import _safe_normalize3  # noqa: F401 (kernel dep)
+    from track_gen._kernels import warp_gate
+    from track_gen._kernels.collision_geom import _safe_normalize3  # noqa: F401 (kernel dep)
 
     wp.init()
     E1, G1 = 1, 2

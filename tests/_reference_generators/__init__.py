@@ -12,7 +12,7 @@ def spec(name):
 
 
 def apply_profile(config, seeds, count, stride, cum, perim, z, ctx=None):
-    from track_gen._src import warp_zprofile
+    from track_gen._kernels import warp_zprofile
     from track_gen.exec.context import resolve
     import warp as wp
     ctx = resolve(ctx, str(config.device))
@@ -23,7 +23,7 @@ def apply_profile(config, seeds, count, stride, cum, perim, z, ctx=None):
 
 
 def apply_knots(config, seeds, count, stride, arclen, perim, knot_cum, knot_count, knot_z, z, ctx=None):
-    from track_gen._src import warp_zprofile
+    from track_gen._kernels import warp_zprofile
     from track_gen.exec.context import resolve
     import warp as wp
     ctx = resolve(ctx, str(config.device))
@@ -40,7 +40,7 @@ def generate_raw(name, seeds, config, out_centerline, out_valid_wp, scratch, ctx
     import warp as wp
     from track_gen.exec.context import resolve
     out, valid = out_centerline, out_valid_wp
-    mod = importlib.import_module("track_gen._src.warp_generate" +
+    mod = importlib.import_module("track_gen._kernels.warp_generate" +
                                   ("" if name == "bezier" else "_" + name))
     ctx = resolve(ctx, str(config.device))
     if name == "repulsive":

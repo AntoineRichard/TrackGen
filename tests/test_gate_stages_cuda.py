@@ -47,7 +47,7 @@ from tests._gate_toys import acme_gates_entry_point  # noqa: E402
 from tests._plugin_toys import TOY_RING, install_entry_points  # noqa: E402
 from tests._stage_toys import acme_entry_point  # noqa: E402
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG  # noqa: E402
-from track_gen._src.warp_gate import _safe_normalize3  # noqa: E402
+from track_gen._kernels.warp_gate import _safe_normalize3  # noqa: E402
 from track_gen.pipeline import GATE_FAIL_BITS, presets  # noqa: E402
 from track_gen.plugin import POLICY_ENV, registry  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402

@@ -142,9 +142,9 @@ def test_builtins_are_registered_explicitly_and_described(fresh):
     assert calls == [ENTRY_POINT_GROUP]
     info = registry.describe("generator", "bezier")
     assert info.builtin and info.distribution is None and info.entry_point is None
-    assert info.origin == "track_gen._src.warp_generate"
+    assert info.origin == "track_gen._kernels.warp_generate"
     assert registry.describe("gate_generator", "polar").origin == \
-        "track_gen._src.warp_generate_polar_gates"
+        "track_gen._kernels.warp_generate_polar_gates"
 
 
 def test_entry_points_load_in_distribution_then_name_order(fresh):
@@ -186,7 +186,7 @@ def test_replace_true_warns_naming_both_origins(plugin_registry):
 
 
 def test_overriding_a_builtin_needs_replace(plugin_registry):
-    with pytest.raises(DuplicateSpecError, match="built-in module 'track_gen._src"):
+    with pytest.raises(DuplicateSpecError, match="built-in module 'track_gen._kernels"):
         plugin_registry.add(_spec("bezier"))
     with pytest.warns(PluginOverrideWarning, match="built-in"):
         plugin_registry.add(_spec("bezier"), replace=True)

@@ -21,7 +21,7 @@ import warp as wp
 from tests import _gate_toys as gt
 from tests._pr13d_delta import assert_latch_block
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
-from track_gen._src import warp_gate
+from track_gen._kernels import warp_gate
 from track_gen.checkpoints import CheckpointSet
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import GATE_FAIL_BITS, presets

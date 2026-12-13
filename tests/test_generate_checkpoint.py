@@ -25,9 +25,9 @@ pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 wp.init()
 
-from track_gen._src.types import TrackGenConfig  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
-from track_gen._src.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen._types import TrackGenConfig  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
 
 
 def _compactness(pts: np.ndarray) -> np.ndarray:

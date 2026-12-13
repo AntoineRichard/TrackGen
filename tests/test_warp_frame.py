@@ -4,7 +4,7 @@ import torch
 
 pytest.importorskip("warp")
 import warp as wp
-from track_gen._src import warp_pipeline as wpl
+from track_gen._kernels import warp_pipeline as wpl
 from tests._oracle import geometry
 
 from tests.conftest import DEVS  # noqa: E402

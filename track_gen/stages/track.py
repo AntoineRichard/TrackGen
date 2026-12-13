@@ -15,7 +15,7 @@ Roadmap PR13a: the width runs before relax and ``cl.half_width`` is the one per-
 half-width ``relax.xpbd``, ``offset.default`` and ``validity.default`` read. A constant
 version (``width.constant``, allocated filled at build, no launch) selects the original
 scalar-argument kernels with that value (byte-identical); any other width runs the
-per-point kernels of :mod:`track_gen._src.warp_width`. The two resamples are the
+per-point kernels of :mod:`track_gen._kernels.warp_width`. The two resamples are the
 carriers of the per-point channels (``raw.*`` attributes -> ``cl.*``, then every ``cl``
 family re-interpolated onto the uniform points; a constant family is re-filled, which is
 0.2.0.dev3's width fill at its old trace position).
@@ -28,10 +28,10 @@ from typing import Callable
 
 import warp as wp
 
-from .._src import warp_pipeline as _wpl
-from .._src import warp_relax as _relax
-from .._src import warp_width as _width
-from .._src import warp_zprofile as _zprof
+from .._kernels import warp_pipeline as _wpl
+from .._kernels import warp_relax as _relax
+from .._kernels import warp_width as _width
+from .._kernels import warp_zprofile as _zprof
 from ..ops import resample as _ops_resample
 from ..ops.fill import fill as _fill
 from ..plugin.params import NoParams

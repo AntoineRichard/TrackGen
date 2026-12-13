@@ -1,10 +1,11 @@
 import numpy as np
 import warp as wp
 
-from track_gen._src.course_line import CourseLine
-from track_gen._src.gate_generator import GateGenerator
-from track_gen._src.rng_utils import PerEnvSeededRNG
-from track_gen._src.types import GateGenConfig, GateSequence, Layout
+from track_gen._kernels.course_line import CourseLine
+from track_gen._facades.gate_generator import GateGenerator
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
+from track_gen._types import GateGenConfig, Layout
+from track_gen.results import GateSequence
 
 E = 4
 

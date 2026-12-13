@@ -9,11 +9,11 @@ import pytest
 import warp as wp
 
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator, ops
-from track_gen._src import warp_generate_repulsive as rep
+from track_gen._kernels import warp_generate_repulsive as rep
 from tests.conftest import DEVS
 from track_gen.exec import LaunchContext
-from track_gen._src.repulsive_parallel_energy import EnergyModel, evaluate_energy
-from track_gen._src import repulsive_parallel_proposals as proposals
+from track_gen._kernels.repulsive_parallel_energy import EnergyModel, evaluate_energy
+from track_gen._kernels import repulsive_parallel_proposals as proposals
 
 
 def _segment_distances(points, center):

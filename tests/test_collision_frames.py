@@ -2,8 +2,9 @@
 import numpy as np
 import warp as wp
 
-from track_gen._src.collision_frames import FrameChecker
-from track_gen._src.types import GateSequence, Layout
+from track_gen._kernels.collision_frames import FrameChecker
+from track_gen._types import Layout
+from track_gen.results import GateSequence
 
 E, G = 2, 4
 

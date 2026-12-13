@@ -1336,7 +1336,7 @@ def test_s3_host_cost_of_the_step_anchor_and_the_default_stream_guard():
     interleaved trials of 400 steps, the minimum per-call time of each side (the cost
     floor), the median of three ratios; plus isolated per-call costs. Printed (expected
     ~0); no assertion (design section 7.4 test 8)."""
-    import track_gen._src.course as course_mod
+    import track_gen.course as course_mod
 
     _load_test_kernels()
     s = _side_stream()

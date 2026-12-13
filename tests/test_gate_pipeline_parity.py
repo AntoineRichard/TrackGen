@@ -152,7 +152,7 @@ def test_relax_early_return_keeps_positions():
     it return early still copies its input row (the output version is never left at its
     zero initialisation). Params validation refuses such a stage in a spec, so this
     drives the kernel directly."""
-    from track_gen._src import warp_gate
+    from track_gen._kernels import warp_gate
 
     G = 4
     src_np = np.array([[0.0, 0.0], [0.01, 0.0], [np.nan, np.nan], [np.nan, np.nan]] * 2,

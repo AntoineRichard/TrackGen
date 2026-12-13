@@ -143,8 +143,8 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
     from track_gen.exec import LaunchContext
     from track_gen.ops.geometry import _self_intersections_by_i_k, _angle_sort_k
     from track_gen.ops.sampling import _sample_grid_points_launch
-    from track_gen._src.warp_generate import CORNER_SALT
-    from track_gen._src.warp_generate_hull import POINT_SALT, POINT_SALT_OFFSET
+    from track_gen._kernels.warp_generate import CORNER_SALT
+    from track_gen._kernels.warp_generate_hull import POINT_SALT, POINT_SALT_OFFSET
     from track_gen.testing.capture import result_arrays
 
     fields = {field.name for field in dataclasses.fields(TrackGenConfig)}

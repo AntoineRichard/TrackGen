@@ -221,12 +221,12 @@ def test_ops_modules_do_not_import_src_or_exec_at_module_level():
             elif isinstance(node, ast.Import):
                 mods = [a.name for a in node.names]
             for m in mods:
-                if m.startswith(("..", "track_gen._src", "track_gen.exec")):
+                if m.startswith(("..", "track_gen._kernels", "track_gen.exec")):
                     bad.append(f"{path.name}: {m}")
     assert not bad, bad
 
 
-_SRC_DIR = _OPS_DIR.parent / "_src"
+_KERNELS_DIR = _OPS_DIR.parent / "_kernels"
 # The only private track_gen.ops names a generator module may import: the unvalidated
 # launchers behind the legacy wrappers (corner_*_inplace, ccw_sort_inplace,
 # point_*_inplace) and the legacy count floor of the bezier/hull angle sort.
@@ -255,8 +255,8 @@ def _imports(path):
 
 
 def test_generator_modules_use_public_ops_not_private_internals():
-    gens = sorted(_SRC_DIR.glob("warp_generate*.py"))
-    gates = [p for p in gens if p.name.endswith("_gates.py")] + [_SRC_DIR / "warp_gate.py"]
+    gens = sorted(_KERNELS_DIR.glob("warp_generate*.py"))
+    gates = [p for p in gens if p.name.endswith("_gates.py")] + [_KERNELS_DIR / "warp_gate.py"]
     assert len(gens) >= 10
     bad = []
     for path in gens:
@@ -288,7 +288,7 @@ def test_import_ops_loads_no_generator_module_and_no_torch():
     code = "\n".join([
         "import sys",
         "import track_gen.ops",
-        "gens = sorted(m for m in sys.modules if m.startswith('track_gen._src.warp_generate'))",
+        "gens = sorted(m for m in sys.modules if m.startswith('track_gen._kernels.warp_generate'))",
         "assert not gens, gens",
         "leaked = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))",
         "assert not leaked, leaked",
@@ -298,8 +298,11 @@ def test_import_ops_loads_no_generator_module_and_no_torch():
 
 
 def test_runtime_check_arr_is_the_public_validator():
-    from track_gen._src import runtime
-    assert runtime._check_arr is ops.check_array
+    from track_gen import collision
+    from track_gen.ops import check
+
+    assert check.check_array is ops.check_array
+    assert collision._check_arr is ops.check_array
 
 
 # ---------------------------------------------------------------------------------------

@@ -122,7 +122,7 @@ def test_the_program_is_the_pr9_composition_on_cuda(name):
     # Frozen elevation kernels have a test-only namespace; their kernel suffix,
     # dimensions, scalars and the subsequent output byte comparison remain exact.
     want = [(r.op, r.kernel.replace("tests._reference_generators.warp_zprofile.",
-                                   "track_gen._src.warp_zprofile."),
+                                   "track_gen._kernels.warp_zprofile."),
              r.dim, r.scalars) for r in pr9]
     n_z = ELEVATION_LATCHES[str(cfg.z_profile)]
     if n_z:

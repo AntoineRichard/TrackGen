@@ -545,7 +545,7 @@ def _commit_envs(result, fail, *, poison: bool, ctx) -> None:
         poison: ``on_invalid="poison"`` semantics.
         ctx: The :class:`~track_gen.exec.LaunchContext` to launch on.
     """
-    from .._src.types import GateSequence  # noqa: PLC0415 - avoid an import cycle
+    from ..results import GateSequence  # noqa: PLC0415 - avoid an import cycle
 
     lay = result.validate()
     E, S = int(lay.num_envs), int(lay.stride)

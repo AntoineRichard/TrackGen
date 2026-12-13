@@ -18,7 +18,7 @@ import warp as wp
 
 from tests.test_pipeline_parity import CASES, _make
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import warp_pipeline
+from track_gen._kernels import warp_pipeline
 from track_gen.pipeline import BUILTIN_FAIL_BITS, PlanError, StageRef, build, presets
 from track_gen.plugin import Stage, registry
 

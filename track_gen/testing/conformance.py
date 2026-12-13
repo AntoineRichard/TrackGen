@@ -543,7 +543,7 @@ def _seeded(spec) -> bool:
 def _layout_problems(gen) -> "list[str]":
     """``output.shape``'s layout rules: the result's ``layout`` is the
     Program's (canonical device) and the result validates."""
-    from .._src.types import _fmt_layout, _layout_key  # noqa: PLC0415
+    from ..results import _fmt_layout, _layout_key  # noqa: PLC0415
 
     program = getattr(gen, "program", None)
     result = getattr(program, "result", None)
@@ -788,7 +788,7 @@ class _DeviceRun:
     def make(self, seeds: np.ndarray, out=None):
         """A generator of the unit for ``seeds`` (``out=``: writing into a caller-owned
         result, the ``output.view`` check)."""
-        from .._src.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
+        from .._kernels.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
 
         dev = self.device
         E = int(seeds.shape[0])
@@ -801,13 +801,13 @@ class _DeviceRun:
         if self.params is not None:
             kw["generator_params"] = self.params
         if self.kind == "generator":
-            from .._src.track_generator import TrackGenerator  # noqa: PLC0415
-            from .._src.types import TrackGenConfig  # noqa: PLC0415
+            from .._facades.track_generator import TrackGenerator  # noqa: PLC0415
+            from .._types import TrackGenConfig  # noqa: PLC0415
 
             return TrackGenerator(TrackGenConfig(generator=self.name, device=dev,
                                                  num_envs=E, **kw), rng, out=out)
-        from .._src.gate_generator import GateGenerator  # noqa: PLC0415
-        from .._src.types import GateGenConfig  # noqa: PLC0415
+        from .._facades.gate_generator import GateGenerator  # noqa: PLC0415
+        from .._types import GateGenConfig  # noqa: PLC0415
 
         if "gate_ordering" not in kw:
             kw["gate_ordering"] = _default_ordering(self.name)
@@ -1108,7 +1108,7 @@ class _DeviceRun:
         seeds: no env offset applies) writes exactly the standalone batch's bytes into
         the view, after construction and after a masked advance, and never a byte
         outside it (a kernel indexing past ``[0, E)`` of a result array fails here)."""
-        from .._src.types import Layout  # noqa: PLC0415
+        from .._types import Layout  # noqa: PLC0415
 
         program = gen.program
         cls = type(program.result)._RESULT_BASE
@@ -2177,10 +2177,10 @@ class _StageUnderTest:
         """The facade class that runs the pipeline (``TrackGenerator`` /
         ``GateGenerator``)."""
         if self.gate:
-            from .._src.gate_generator import GateGenerator  # noqa: PLC0415
+            from .._facades.gate_generator import GateGenerator  # noqa: PLC0415
 
             return GateGenerator
-        from .._src.track_generator import TrackGenerator  # noqa: PLC0415
+        from .._facades.track_generator import TrackGenerator  # noqa: PLC0415
 
         return TrackGenerator
 
@@ -2214,7 +2214,7 @@ class _StageUnderTest:
         return self._preset(E, device, self.ref)
 
     def _generator(self, spec, seeds: np.ndarray, device: str):
-        from .._src.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
+        from .._kernels.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
 
         E = int(seeds.shape[0])
         rng = PerEnvSeededRNG(seeds=wp.array(_int32(seeds), dtype=wp.int32,

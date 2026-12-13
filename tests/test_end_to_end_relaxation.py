@@ -8,7 +8,7 @@ from tests._warp_compare import to_t
 def warp_rng():
     pytest.importorskip("warp")
     import warp as wp; wp.init()
-    from track_gen._src.rng_utils import PerEnvSeededRNG
+    from track_gen._kernels.rng_utils import PerEnvSeededRNG
 
     def make(E, seed=20):
         seeds = torch.arange(E, dtype=torch.int32) + seed
@@ -21,7 +21,7 @@ def warp_rng():
 
 def test_xpbd_pipeline_makes_constant_width_tracks_valid(warp_rng):
     from tests._oracle.config import OracleConfig as TrackGenConfig
-    from track_gen._src.track_generator import TrackGenerator
+    from track_gen._facades.track_generator import TrackGenerator
     import warp as wp
     E = 32
     # constant_spacing is the only mode; pin spacing/N_max for determinism (spacing

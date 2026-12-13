@@ -42,14 +42,22 @@ from tests._results_helpers import MinimalCenterline
 from tests.conftest import DEVS
 from tests.tools import make_pr14_goldens as goldens
 from track_gen import GateGenConfig, TrackGenConfig, tools
-from track_gen._src import (checkpoints as ckpt_mod, collision as coll_mod,
-                            collision_discs as discs_mod, collision_sdf as sdf_mod,
-                            course_line as line_mod, localize as loc_mod,
-                            progress as prog_mod, props as props_mod)
-from track_gen._src.collision_frames import FrameChecker
-from track_gen._src.course_line import CourseLine
-from track_gen._src.gate_generator import GateGenerator
-from track_gen._src.track_generator import TrackGenerator
+from track_gen import (
+    checkpoints as ckpt_mod,
+    collision as coll_mod,
+    localize as loc_mod,
+    progress as prog_mod,
+    props as props_mod,
+)
+from track_gen._kernels import (
+    collision_discs as discs_mod,
+    collision_sdf as sdf_mod,
+    course_line as line_mod,
+)
+from track_gen._kernels.collision_frames import FrameChecker
+from track_gen._kernels.course_line import CourseLine
+from track_gen._facades.gate_generator import GateGenerator
+from track_gen._facades.track_generator import TrackGenerator
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen.collision import CollisionChecker, DiscChecker
 from track_gen.course import Course, CourseConfig, StepResult

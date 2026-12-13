@@ -183,7 +183,7 @@ def collect_cases():
         discs.append(dict(position=[x,0], radius=.125, half_extents=[.25,.12],
                           hit=int(contact.hit.numpy()[i]), depth=float(contact.depth.numpy()[i])))
     # FrameChecker is the implementation wrapped by public tools.FrameCollision.
-    from track_gen._src.collision_frames import FrameChecker
+    from track_gen._kernels.collision_frames import FrameChecker
     seq = SimpleNamespace(position=_array([[0,0,0]], wp.vec3f),
                           orientation=_array([[0,0,0,1]], wp.quatf),
                           half_size=_array([1.], wp.float32),

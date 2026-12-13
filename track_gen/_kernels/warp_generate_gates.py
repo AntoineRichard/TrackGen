@@ -80,7 +80,7 @@ class GateHull(_PointGates):
 
 def register(reg) -> None:
     """Register the built-in ``"bezier"`` and ``"hull"`` gate generators into ``reg``
-    (called by ``track_gen._src.builtin_plugins``; importing this module registers
+    (called by ``track_gen.stages.builtins``; importing this module registers
     nothing)."""
     reg.add(GateBezier)
     reg.add(GateHull)

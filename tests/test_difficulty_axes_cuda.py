@@ -498,7 +498,7 @@ class _Pair:
 _SAMPLING = "track_gen.ops.sampling"
 _GEOMETRY = "track_gen.ops.geometry"
 _GATES = "track_gen.stages.gates"
-_WARP_GATE = "track_gen._src.warp_gate"
+_WARP_GATE = "track_gen._kernels.warp_gate"
 _PAIRS = {
     "sample_counts": _Pair(f"{_SAMPLING}:_sample_counts_h_k", f"{_SAMPLING}:_sample_counts_dyn_h_k",
                            "replace", 3, None, "track:bezier"),
@@ -952,7 +952,7 @@ def _copy_sized() -> "tuple[np.ndarray, np.ndarray]":
     out)`` as ``[envs * N, 2]`` float32 host arrays. The argument roles are read from the
     kernel's signature (two vec2f arrays: source and output; one float32 array: the
     sizes; one int: the per-env point count)."""
-    k = _kernel("track_gen._src.warp_generate_repulsive:_copy_sized_k")
+    k = _kernel("track_gen._kernels.warp_generate_repulsive:_copy_sized_k")
     n, envs = len(_PAYLOADS), len(_COPY_SIZES)
     src_host = np.ascontiguousarray(np.tile(_PAYLOADS, (envs, 1))).view(np.float32)
     src = wp.array(src_host, dtype=wp.vec2f, device=DEV)

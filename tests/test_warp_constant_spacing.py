@@ -14,8 +14,8 @@ from tests._warp_compare import (  # noqa: E402
     to_t, thickness, self_intersections, turning_number, validity, xpbd_solve,
 )
 from tests._oracle.config import OracleConfig as TrackGenConfig
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
-from track_gen._src.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
 
 from tests.conftest import DEVS  # noqa: E402
 

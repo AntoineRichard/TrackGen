@@ -5,7 +5,7 @@ import pytest
 
 from track_gen import GateGenConfig, TrackGenConfig
 from track_gen.course import Course
-from track_gen._src.course_line import CourseLine
+from track_gen._kernels.course_line import CourseLine
 from track_gen.stages.params import GateValidityParams
 from track_gen.tools import Progress
 
@@ -38,7 +38,7 @@ def test_removed_inert_gate_validity_params(field):
 
 def test_capture_flags_and_course_line_alias_are_gone():
     import track_gen
-    from track_gen._src import runtime
+    from track_gen._types import runtime
 
     assert not hasattr(track_gen, "set_capturing")
     assert not hasattr(Course, "set_capturing")

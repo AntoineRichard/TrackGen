@@ -28,7 +28,7 @@ def test_gate_registry_requires_a_stage(plugin_registry):
 @pytest.mark.parametrize("module", ["generator_registry", "gate_generator_registry"])
 def test_legacy_registry_module_is_removed(module):
     with pytest.raises(ModuleNotFoundError):
-        importlib.import_module(f"track_gen._src.{module}")
+        importlib.import_module(f"track_gen._kernels.{module}")
 
 
 def test_pipeline_v1_spec_is_rejected():

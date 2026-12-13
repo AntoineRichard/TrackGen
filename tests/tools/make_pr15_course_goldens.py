@@ -142,6 +142,14 @@ def _roles(c, extra=()):
 
 _LEGACY_KERNEL_MODULES = {
     "track_gen.ops.latch.": "track_gen._src.generator_binding.",
+    "track_gen._kernels.": "track_gen._src.",
+    "track_gen.checkpoints.": "track_gen._src.checkpoints.",
+    "track_gen.collision.": "track_gen._src.collision.",
+    "track_gen.heightfield.": "track_gen._src.heightfield.",
+    "track_gen.localize.": "track_gen._src.localize.",
+    "track_gen.progress.": "track_gen._src.progress.",
+    "track_gen.props.": "track_gen._src.props.",
+    "track_gen.course.": "track_gen._src.course.",
 }
 
 

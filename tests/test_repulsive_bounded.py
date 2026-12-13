@@ -14,7 +14,7 @@ import pytest
 import warp as wp
 
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import warp_generate_repulsive as rep
+from track_gen._kernels import warp_generate_repulsive as rep
 from track_gen.exec import LaunchContext
 from track_gen.exec.context import _force_lowering, _probe_loops
 from track_gen.plugin import CaptureClass, registry
@@ -62,7 +62,7 @@ def test_repulsive_is_a_bounded_stage():
     assert registry.get("generator", "repulsive") is rep.Repulsive
     info = registry.describe("generator", "repulsive")
     assert info.capture is CaptureClass.BOUNDED and info.capturable
-    assert info.origin == "track_gen._src.warp_generate_repulsive" and info.builtin
+    assert info.origin == "track_gen._kernels.warp_generate_repulsive" and info.builtin
     assert info.params_schema["properties"]["repulsive_stall_window"]["default"] == 16
 
 

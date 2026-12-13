@@ -5,7 +5,7 @@ draw), in loop order (``anchors.xy``); the gate pipeline orders them (``order.cc
 default, ``order.raw`` keeps the loop order; ``order.random_pairs`` is excluded) and
 normalizes their extent (``preferred["normalize"] = "extent"``). The radius fraction and
 angle jitter are dynamic: per-env arrays drawn by
-:func:`~track_gen._src.warp_generate_checkpoint.sample_checkpoint_rings_per_env`,
+:func:`~track_gen._kernels.warp_generate_checkpoint.sample_checkpoint_rings_per_env`,
 clamped to the declared bounds at use.
 """
 from __future__ import annotations
@@ -52,5 +52,5 @@ class GateCheckpoint(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"checkpoint"`` gate generator into ``reg`` (called by
-    ``track_gen._src.builtin_plugins``; importing this module registers nothing)."""
+    ``track_gen.stages.builtins``; importing this module registers nothing)."""
     reg.add(GateCheckpoint)

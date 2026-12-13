@@ -33,9 +33,9 @@ from typing import Callable
 
 import warp as wp
 
-from .._src import warp_gate as _wg
-from .._src import warp_zprofile as _zprof
-from .._src.collision_geom import _frame_quat, _safe_normalize3
+from .._kernels import warp_gate as _wg
+from .._kernels import warp_zprofile as _zprof
+from .._kernels.collision_geom import _frame_quat, _safe_normalize3
 from ..ops.constants import SIZE_BOUNDS, TARGET_EXTENT
 from ..ops.fill import fill as _ops_fill
 from ..ops.geometry import _angle_sort_launch

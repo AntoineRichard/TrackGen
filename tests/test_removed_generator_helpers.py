@@ -34,7 +34,7 @@ _REMOVED = {
 
 @pytest.mark.parametrize("module,names", _REMOVED.items())
 def test_frozen_generator_helpers_are_absent(module, names):
-    mod = importlib.import_module("track_gen._src." + module)
+    mod = importlib.import_module("track_gen._kernels." + module)
     assert not [name for name in names if hasattr(mod, name)]
 
 
@@ -42,16 +42,16 @@ def test_frozen_generator_helpers_are_absent(module, names):
     ("warp_generate_hull", "Hull"), ("warp_generate_polar", "Polar"),
     ("warp_generate_voronoi", "Voronoi"), ("warp_generate_checkpoint", "Checkpoint")])
 def test_builtin_params_alias_is_absent(module, cls):
-    assert not hasattr(getattr(importlib.import_module("track_gen._src." + module), cls), "params")
+    assert not hasattr(getattr(importlib.import_module("track_gen._kernels." + module), cls), "params")
 
 
 def test_bezier_style_params_are_absent():
-    from track_gen._src.builtin_params import BezierParams
+    from track_gen._kernels.builtin_params import BezierParams
     assert not {"style_sampling", "rad_range", "scale_range", "handle_clamp_frac_range"}.intersection(
         BezierParams.__dataclass_fields__)
 
 
 @pytest.mark.parametrize("function", ["xpbd_solve_inplace", "band_l0_inplace"])
 def test_relaxation_has_no_ignored_capturing_argument(function):
-    from track_gen._src import warp_relax
+    from track_gen._kernels import warp_relax
     assert "capturing" not in inspect.signature(getattr(warp_relax, function)).parameters

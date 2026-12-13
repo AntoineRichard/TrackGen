@@ -24,7 +24,7 @@ from track_gen import (
     TrackGenConfig,
     TrackGenerator,
 )
-from track_gen._src import builtin_params as bp
+from track_gen._kernels import builtin_params as bp
 from track_gen.pipeline._binding import bind_generator
 from track_gen.plugin import GeneratorSpec, registry
 

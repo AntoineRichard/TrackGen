@@ -41,15 +41,15 @@ from tests._pr13d_delta import (GENERATOR_LATCHES, assert_latch_block, gate_latc
                                 latch_dtypes, pr13d_sequence)
 from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
                        TrackGenerator, ops)
-from track_gen._src import builtin_params as bp
-from track_gen._src import warp_gate
-from track_gen._src import warp_generate as wg_bezier
-from track_gen._src import warp_generate_checkpoint as wg_checkpoint
-from track_gen._src import warp_generate_hull as wg_hull
-from track_gen._src import warp_generate_polar as wg_polar
-from track_gen._src import warp_generate_repulsive as wg_repulsive
-from track_gen._src import warp_generate_voronoi as wg_voronoi
-from track_gen._src import warp_pipeline
+from track_gen._kernels import builtin_params as bp
+from track_gen._kernels import warp_gate
+from track_gen._kernels import warp_generate as wg_bezier
+from track_gen._kernels import warp_generate_checkpoint as wg_checkpoint
+from track_gen._kernels import warp_generate_hull as wg_hull
+from track_gen._kernels import warp_generate_polar as wg_polar
+from track_gen._kernels import warp_generate_repulsive as wg_repulsive
+from track_gen._kernels import warp_generate_voronoi as wg_voronoi
+from track_gen._kernels import warp_pipeline
 from track_gen.exec import LaunchContext
 from track_gen.ops import geometry as ops_geometry
 from track_gen.ops import sampling as ops_sampling
@@ -1135,7 +1135,7 @@ def _names(trace) -> list:
 
 
 def _rows(trace) -> list:
-    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._src."), r.dim, r.scalars) for r in trace]
+    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._kernels."), r.dim, r.scalars) for r in trace]
 
 
 def _traces(program) -> tuple:
@@ -1759,7 +1759,7 @@ def _plugin_size_toys():
 
     from tests._plugin_toys import ToyWobble, ToyWobbleParams, _wobble_k
     from track_gen import plugin
-    from track_gen._src.warp_generate_gates import GateBezier
+    from track_gen._kernels.warp_generate_gates import GateBezier
 
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class SizedWobbleParams(ToyWobbleParams):
@@ -1883,7 +1883,7 @@ def test_a_renormalized_gate_generator_with_a_static_size_of_its_own(plugin_regi
 
     from track_gen import plugin
     from track_gen.pipeline._binding import bind_generator
-    from track_gen._src.warp_generate_gates import GateBezier
+    from track_gen._kernels.warp_generate_gates import GateBezier
 
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class OwnSizeParams(plugin.Params):
@@ -1919,7 +1919,7 @@ def test_the_normalize_size_hint_qualifies_the_gate_route(plugin_registry):
     import dataclasses
 
     from track_gen import plugin
-    from track_gen._src.warp_generate_gates import GateBezier
+    from track_gen._kernels.warp_generate_gates import GateBezier
 
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class NoSizeParams(plugin.Params):

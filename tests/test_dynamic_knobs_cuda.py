@@ -404,7 +404,7 @@ def _launched(names: list, kernel: str) -> bool:
 
 @dataclasses.dataclass(frozen=True)
 class _Twin:
-    module: str                       # track_gen._src.<module>
+    module: str                       # track_gen._kernels.<module>
     scalar: str                       # the scalar kernel (frozen legacy path)
     twin: str                         # its array-reading twin (Stage path)
     config: dict                      # TrackGenConfig whose PR9 run launches `scalar`
@@ -488,11 +488,11 @@ class _TwinHarness:
     """The captured scalar launch of one pair, and launches of both kernels on it."""
 
     def __init__(self, pair: _Twin, monkeypatch) -> None:
-        mod = importlib.import_module(f"track_gen._src.{pair.module}")
+        mod = importlib.import_module(f"track_gen._kernels.{pair.module}")
         self.pair = pair
         self.scalar_k = getattr(importlib.import_module(f"tests._reference_generators.{pair.module}"), pair.scalar)
         self.twin_k = getattr(mod, pair.twin, None)
-        assert self.twin_k is not None, f"track_gen._src.{pair.module}.{pair.twin} missing"
+        assert self.twin_k is not None, f"track_gen._kernels.{pair.module}.{pair.twin} missing"
         self.dim, self.args = _capture_scalar_launch(monkeypatch, pair.config,
                                                      self.scalar_k)
         self.bounds = {i: _declared(*pair.owner, f) for i, f in pair.knobs.items()}

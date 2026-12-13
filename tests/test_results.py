@@ -22,7 +22,7 @@ from tests._results_helpers import (LazyProxy, MinimalBand, MinimalCenterline,
 from track_gen import GateGenerator, TrackGenerator, plugin
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen.collision import CollisionChecker
-from track_gen._src.course_line import CourseLine
+from track_gen._kernels.course_line import CourseLine
 from track_gen.exec import CaptureError, LaunchContext
 from track_gen.heightfield import HeightFieldBaker
 from track_gen.localize import TrackLocalizer, curvature, speed_profile
@@ -36,7 +36,7 @@ from track_gen.testing.capture import result_arrays
 from track_gen.testing.contract import hot_path_guard
 from track_gen.testing.trace import trace_launches
 
-from track_gen._src.collision_frames import FrameChecker  # noqa: E402
+from track_gen._kernels.collision_frames import FrameChecker  # noqa: E402
 
 DEV = "cpu"
 E = 4

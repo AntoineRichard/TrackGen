@@ -1,7 +1,7 @@
 """Private knobs for torch oracle experiments, outside the runtime API."""
 import math
 from dataclasses import dataclass
-from track_gen._src.types import TrackGenConfig
+from track_gen._types import TrackGenConfig
 
 
 @dataclass(frozen=True)

@@ -4,7 +4,7 @@ The ``polar_num_knots`` control knots of the polar track generator, in loop orde
 (``anchors.xy``); the gate pipeline orders them (``order.ccw`` by default, ``order.raw``
 keeps the loop order; ``order.random_pairs`` is excluded) and normalizes their extent
 (``preferred["normalize"] = "extent"``). The jitters are dynamic: per-env
-arrays drawn by :func:`~track_gen._src.warp_generate_polar.sample_polar_controls_per_env`
+arrays drawn by :func:`~track_gen._kernels.warp_generate_polar.sample_polar_controls_per_env`
 (the track generator's kernel), clamped to the declared bounds at use.
 """
 from __future__ import annotations
@@ -51,5 +51,5 @@ class GatePolar(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"polar"`` gate generator into ``reg`` (called by
-    ``track_gen._src.builtin_plugins``; importing this module registers nothing)."""
+    ``track_gen.stages.builtins``; importing this module registers nothing)."""
     reg.add(GatePolar)

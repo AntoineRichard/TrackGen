@@ -13,7 +13,7 @@ the kernels here, which read the channel per point:
   separates to ``r_i + r_j`` (a plain add of two loaded values: symmetric), a bead
   bends toward its own ``R_min = r_i``, the broadphase radius is ``(r_i + r_j) *
   f32(1 + skin)``. The schedule (Chebyshev, cache refresh, Taubin tail, polish sweeps)
-  is :func:`track_gen._src.warp_relax.xpbd_solve_inplace`'s, launch for launch, plus the
+  is :func:`track_gen._kernels.warp_relax.xpbd_solve_inplace`'s, launch for launch, plus the
   radius launch.
 - offset (:func:`offset_w`): ``c_t +- w_t n_t``; ``hw_out`` (``Track.half_width``)
   receives ``w_t`` on real points, NaN padding.
@@ -36,7 +36,7 @@ from ..exec.context import LaunchContext, resolve as _resolve_ctx
 from ..ops.check import check_array
 from ..ops.geometry import _self_intersections_func, _turning_func
 from . import warp_relax as _relax
-from .runtime import _init
+from .._types.runtime import _init
 from .warp_relax import _separation_band
 
 __all__ = ["band_l0_w_inplace", "offset_w", "validity_w_inplace", "xpbd_solve_w_inplace"]
@@ -252,7 +252,7 @@ def _f32(x: float) -> float:
 
 def band_l0_w_inplace(center_wp, n_max: int, w_wp, band_wp, l0_wp, count_wp, config,
                       ctx: "LaunchContext | None" = None) -> None:
-    """:func:`warp_relax.band_l0_inplace <track_gen._src.warp_relax.band_l0_inplace>`
+    """:func:`warp_relax.band_l0_inplace <track_gen._kernels.warp_relax.band_l0_inplace>`
     with the band from the per-point half-width ``w_wp`` (``[E*n_max]`` float32; the
     largest real point's). ``config.relax_band`` (when not None) overrides it."""
     _init()
@@ -268,7 +268,7 @@ def xpbd_solve_w_inplace(center_wp, relaxed_wp, db_wp, band_wp, l0_wp, count_wp,
                          sep_cache_idx_wp=None, sep_cache_count_wp=None,
                          sep_cache_overflow_wp=None, cheb_prev_wp=None,
                          ctx: "LaunchContext | None" = None) -> None:
-    """:func:`warp_relax.xpbd_solve_inplace <track_gen._src.warp_relax.xpbd_solve_inplace>`
+    """:func:`warp_relax.xpbd_solve_inplace <track_gen._kernels.warp_relax.xpbd_solve_inplace>`
     with per-bead radii: ``r_wp`` (``[E*n_max]`` float32 scratch) receives
     ``w_wp * f32(1 + relax_margin)`` first (one launch), then the same schedule runs the
     per-point kernels. Zero allocation (every buffer pre-allocated by the caller)."""
@@ -419,7 +419,7 @@ def _offset_assign_w_k(center: wp.array(dtype=wp.vec2f), Nrm: wp.array(dtype=wp.
 
 def offset_w(center, Nrm, w, out_outer, out_inner, area_a, area_b, count, hw_out=None,
              ctx: "LaunchContext | None" = None) -> None:
-    """:func:`warp_pipeline.offset <track_gen._src.warp_pipeline.offset>` with the
+    """:func:`warp_pipeline.offset <track_gen._kernels.warp_pipeline.offset>` with the
     per-point half-width ``w`` (``[E*n_max]`` float32). ``hw_out`` (``None``: nothing
     stored) receives ``w`` on real points, NaN padding (``ValueError`` unless it is a
     float32 array of ``out_outer``'s length on its device). Allocates nothing."""
@@ -579,7 +579,7 @@ def validity_w_inplace(center_wp, w_wp, count_wp, gen_valid_wp, outer_wp, inner_
                        has_border: int, n_max: int, z_wp, out_valid, config,
                        truncated_wp, fail_wp, ctx: "LaunchContext | None" = None) -> None:
     """:func:`warp_pipeline.validity_inplace
-    <track_gen._src.warp_pipeline.validity_inplace>` with the per-point half-width
+    <track_gen._kernels.warp_pipeline.validity_inplace>` with the per-point half-width
     ``w_wp`` (the thickness test per pair / per point, the band from ``2 * w_max``).
     Every buffer is the caller's (no allocation)."""
     _init()

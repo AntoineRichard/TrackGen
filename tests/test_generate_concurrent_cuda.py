@@ -39,12 +39,12 @@ pytestmark = [
 
 import warp as wp  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen._src.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.exec import _compat  # noqa: E402
-from track_gen._src.gate_generator import GateGenerator  # noqa: E402
-from track_gen._src.rng_utils import PerEnvSeededRNG  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
-from track_gen._src.types import GateGenConfig, TrackGenConfig  # noqa: E402
+from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
+from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen._types import GateGenConfig, TrackGenConfig  # noqa: E402
 
 _E = 256
 _DEV = "cuda:0"

@@ -9,7 +9,7 @@ each one exposes a ``register(reg)`` function, called from here.
 """
 from __future__ import annotations
 
-from .._src import (
+from .._kernels import (
     warp_generate,
     warp_generate_checkpoint,
     warp_generate_checkpoint_gates,

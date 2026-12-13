@@ -20,7 +20,7 @@ import warp as wp
 
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from track_gen import stages
-from track_gen._src import warp_pipeline
+from track_gen._kernels import warp_pipeline
 from track_gen.pipeline import _legacy_inflate
 from track_gen.exec import CaptureError, LaunchContext
 from track_gen.pipeline import (BatchSpec, PipelineSpec, PlanError, Program, StageRef,

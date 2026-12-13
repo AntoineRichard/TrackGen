@@ -4,7 +4,7 @@ import pytest
 import torch
 
 from tests._oracle.generators import Centerline
-from track_gen._src.types import Track
+from track_gen.results import Track
 from tests._oracle.config import OracleConfig as TrackGenConfig
 from tests._oracle import inflation
 from tests._oracle import geometry

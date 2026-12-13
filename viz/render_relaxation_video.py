@@ -39,7 +39,7 @@ GATE_REGIME = dict(generator="bezier", gate_radius=.13, gate_width=.16, max_gate
 
 def verify_prefix_schedule(sweeps):
     """Fail if the source's acceleration schedule stops being prefix-invariant."""
-    from track_gen._src.warp_relax import _cheby_schedule
+    from track_gen._kernels.warp_relax import _cheby_schedule
     full = _cheby_schedule(sweeps, .98, 8)
     for k in range(sweeps + 1):
         assert _cheby_schedule(k, .98, 8) == full[:k]

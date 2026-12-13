@@ -19,7 +19,7 @@ def _isolate_plugin_registry():
 
 
 def _clearance():
-    name = "track_gen._src.repulsive_clearance"
+    name = "track_gen._kernels.repulsive_clearance"
     assert importlib.util.find_spec(name) is not None, "Repulsive needs analytic clearance predicates"
     return importlib.import_module(name)
 

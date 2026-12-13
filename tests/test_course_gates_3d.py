@@ -3,8 +3,8 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._src.course import Course, CourseConfig
-from track_gen._src.types import GateGenConfig
+from track_gen.course import Course, CourseConfig
+from track_gen._types import GateGenConfig
 
 E = 4
 
@@ -50,7 +50,7 @@ def test_step_localizes_near_first_gate():
 
 
 def test_frame_collision_hits_on_post():
-    from track_gen._src.collision_frames import FrameContact
+    from track_gen._kernels.collision_frames import FrameContact
     c, pos = _course(frame_collision=True, agent_radius=0.05,
                      frame_thickness=0.05, frame_depth=0.05)
     assert isinstance(c.step().contacts, FrameContact)
@@ -84,7 +84,7 @@ def test_frame_collision_config_validation():
 
 
 def test_track_mode_rejects_gate_options():
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._types import TrackGenConfig
     tcfg = TrackGenConfig(device="cpu", num_envs=E)
     with pytest.raises(ValueError):
         CourseConfig(mode="track", gen=tcfg, checkpoint_spacing=0.1,
@@ -105,7 +105,7 @@ def test_cuda_gates_graph_replay_refreshes_line_and_frame():
     generate(seeds=...), and check they are recomputed; then step()
     localizes on the new line."""
     dev = "cuda:0"
-    from track_gen._src.course_line import CourseLine
+    from track_gen._kernels.course_line import CourseLine
     gcfg = GateGenConfig(device=dev, num_envs=E, gate_width=0.2, scale=3.0,
                          z_profile="uniform", z_min=0.5, z_max=1.5)
     c = Course(CourseConfig(mode="gates", gen=gcfg, seeds=11,

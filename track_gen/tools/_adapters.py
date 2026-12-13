@@ -15,16 +15,15 @@ import warnings
 
 import warp as wp
 
-from .._src.checkpoints import (CheckpointSampler, CheckpointSet,
-                                _readback_max_checkpoints)
-from .._src.collision import CollisionChecker
-from .._src.collision_discs import DiscChecker
-from .._src.collision_frames import FrameChecker
-from .._src.course_line import CourseLine
-from .._src.heightfield import HeightFieldBaker
-from .._src.localize import TrackLocalizer
-from .._src.progress import ProgressTracker
-from .._src.props import PropSampler
+from ..checkpoints import CheckpointSampler, CheckpointSet, _readback_max_checkpoints
+from ..collision import CollisionChecker
+from .._kernels.collision_discs import DiscChecker
+from .._kernels.collision_frames import FrameChecker
+from .._kernels.course_line import CourseLine
+from ..heightfield import HeightFieldBaker
+from ..localize import TrackLocalizer
+from ..progress import ProgressTracker
+from ..props import PropSampler
 from ..results import (HasBand, HasCenterline, HasCheckpoints, HasGateFrames, HasGates,
                        HasGeneration, HasValidity)
 from ..exec import _compat
@@ -166,8 +165,8 @@ class BandCollision(Component):
                                             sdf_resolution=self.sdf_resolution,
                                             sdf_padding=self.sdf_padding)
         self.result = self.utility.result
-        _load_modules(self.layout.device, "track_gen._src.collision",
-                      "track_gen._src.collision_sdf")
+        _load_modules(self.layout.device, "track_gen.collision",
+                      "track_gen._kernels.collision_sdf")
 
     def on_bind(self, box_position, orientation, half_extents) -> None:
         self.utility.bind_inputs(box_position, orientation, half_extents)
@@ -253,7 +252,7 @@ class DiscCollision(Component):
                                            count=self.count, valid=self.valid)
         self.result = self.utility.result
         self.on_generate(cc.ctx, None)
-        _load_modules(lay.device, "track_gen._src.collision_discs", __name__)
+        _load_modules(lay.device, "track_gen._kernels.collision_discs", __name__)
 
     def on_bind(self, box_position, orientation, half_extents) -> None:
         self.utility.bind_inputs(box_position, orientation, half_extents)
@@ -306,7 +305,7 @@ class FrameCollision(Component):
                                         frame_depth=self.frame_depth, window=self.window)
         self.utility.bind_window(cc.component(self.progress).result.next_checkpoint)
         self.result = self.utility.result
-        _load_modules(self.layout.device, "track_gen._src.collision_frames")
+        _load_modules(self.layout.device, "track_gen._kernels.collision_frames")
 
     def on_bind(self, position) -> None:
         self.utility.bind_inputs(position)
@@ -533,7 +532,7 @@ class Progress(Component):
         with cc.ctx.scope():   # the self-reset state copies the set's generation on cc.ctx
             self.utility = ProgressTracker(source)
         self.result = self.utility.result
-        _load_modules(self.layout.device, "track_gen._src.progress")
+        _load_modules(self.layout.device, "track_gen.progress")
 
     def on_bind(self, position) -> None:
         self.utility.bind(position)
@@ -573,7 +572,7 @@ class Localizer(Component):
         with cc.ctx.scope():
             self.utility = TrackLocalizer(source, warm_window=self.warm_window)
         self.result = self.utility.result
-        _load_modules(self.layout.device, "track_gen._src.localize")
+        _load_modules(self.layout.device, "track_gen.localize")
 
     def on_bind(self, position) -> None:
         self.utility.bind(position)

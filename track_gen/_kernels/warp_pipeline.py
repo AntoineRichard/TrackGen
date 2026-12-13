@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import math
 
-from . import warp_relax  # pure-Warp XPBD setup + solve (cpu+cuda); part of the pure-Warp impl
+from . import warp_relax
 # _separation_band is defined in warp_relax (relaxation owns the band definition); it is
 # imported into this module's namespace so the _validity_k kernel can resolve the @wp.func.
 from .warp_relax import _separation_band  # noqa: F401  (used inside _validity_k)
@@ -38,7 +38,7 @@ from ..ops import geometry as _geometry_ops
 # launches; it is a debug-only no-op unless TRACKGEN_DEBUG_SYNC=1 (see runtime._sync), so
 # every wrapper is host-sync-free and safe to record into a caller's CUDA graph. The names
 # stay importable from here because generator plugins call _pipe._initialize() / _pipe._sync().
-from .runtime import _init as _initialize
+from .._types.runtime import _init as _initialize
 
 
 @wp.kernel

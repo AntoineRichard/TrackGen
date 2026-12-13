@@ -20,7 +20,7 @@ pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 from tests._reference_generators import warp_pipeline as wpl
 from tests._reference_generators import generate_raw
-from track_gen._src.types import TrackGenConfig
+from track_gen._types import TrackGenConfig
 from tests._warp_compare import (
     corner_count_sample, corner_sample, ccw_sort, assemble,
     arc_length_resample_warp, self_intersections,

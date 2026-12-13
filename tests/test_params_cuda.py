@@ -53,7 +53,7 @@ from tests._plugin_toys import (  # noqa: E402
     register_stage_toys,
 )
 from track_gen import PerEnvSeededRNG, TrackGenConfig  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
 
 DEV = "cuda:0"

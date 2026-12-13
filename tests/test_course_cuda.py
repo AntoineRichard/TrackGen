@@ -58,7 +58,7 @@ def test_heightfield_bake_joins_the_regeneration_graph():
     """The heightfield bake is part of the regeneration graph: after the
     first cuda generate() the grid is captured, and a poisoned buffer is
     recomputed on the replayed regeneration (proving capture-safety)."""
-    from track_gen._src.heightfield import HeightFieldBaker
+    from track_gen.heightfield import HeightFieldBaker
     cfg = CourseConfig(mode="track",
                        gen=TrackGenConfig(num_envs=E, device=DEV),
                        seeds=5, collision=None, heightfield_resolution=32,

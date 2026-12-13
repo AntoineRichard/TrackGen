@@ -38,7 +38,7 @@ import torch
 import warp as wp
 
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
-from track_gen._src.course_line import CourseLine   # no public path yet
+from track_gen._kernels.course_line import CourseLine
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 

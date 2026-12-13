@@ -24,7 +24,7 @@ grammar/hull ports did:
    bezier/hull polygon fallback): after selection, clip the selected loop's FIRST self-crossing,
    keep the longer sub-loop arc, arc-resample back to N. A capture-time Python branch.
 
-Hard invariants (shared with the rest of ``track_gen/_src``): Warp-native + torch-free, ZERO
+Hard invariants (shared with the rest of ``track_gen/_kernels``): Warp-native + torch-free, ZERO
 per-call allocation (all buffers come from the StageBuilder), CUDA-graph-capturable
 (fixed bounds over C / N / K, no host sync, no per-env Python branching — K>1/K==1 and the clip
 are capture-time Python branches), deterministic in (seed, config) including best-of-K selection.
@@ -51,7 +51,7 @@ from ..ops.constants import TARGET_EXTENT
 from ..plugin.stage import CaptureClass, Stage
 from .builtin_params import CheckpointParams, _declared_bounds
 from .builtin_stage import check_dyn, default_alloc, run_view
-from .runtime import _init
+from .._types.runtime import _init
 
 
 # Fixed generator.checkpoint/rings namespace; candidate k is its indexed stream.
@@ -621,6 +621,6 @@ class Checkpoint(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"checkpoint"`` track generator (the :class:`Checkpoint`
-    Stage) into ``reg`` (called by ``track_gen._src.builtin_plugins``; importing this
+    Stage) into ``reg`` (called by ``track_gen.stages.builtins``; importing this
     module registers nothing)."""
     reg.add(Checkpoint)

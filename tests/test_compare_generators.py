@@ -1,7 +1,7 @@
 import pytest
 
 from benchmarks import compare_generators as cg
-from track_gen._src.types import TrackGenConfig
+from track_gen._types import TrackGenConfig
 
 pytestmark = pytest.mark.benchmark
 

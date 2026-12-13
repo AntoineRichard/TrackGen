@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._src import warp_generate_repulsive as rep
+from track_gen._kernels import warp_generate_repulsive as rep
 from track_gen.exec import LaunchContext
 from tests.conftest import DEVS
 

@@ -1,5 +1,5 @@
 import warp as wp
-from track_gen._src.rng_utils import PerEnvSeededRNG
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
 
 
 def _rng(num_envs=4, seed=0):

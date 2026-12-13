@@ -28,7 +28,7 @@ import warnings
 
 import numpy as np
 
-from .._src.builtin_params import _FlatParams
+from .._kernels.builtin_params import _FlatParams
 from ..ops.constants import SIZE_BOUNDS
 from ..plugin.params import Params, dynamic, static
 

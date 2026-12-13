@@ -33,8 +33,8 @@ import warp as wp
 
 from track_gen._types import runtime
 from track_gen.pipeline import _legacy_inflate
-from track_gen._src import (
-    localize,
+from track_gen import localize
+from track_gen._kernels import (
     rng_kernels,
     warp_gate,
     warp_generate,
@@ -52,20 +52,20 @@ from track_gen._src import (
     warp_width,
     warp_zprofile,
 )
-from track_gen._src.checkpoints import CheckpointSampler, CheckpointSet
-from track_gen._src.collision import CollisionChecker
-from track_gen._src.collision_discs import DiscChecker
-from track_gen._src.collision_frames import FrameChecker
-from track_gen._src.course import Course, CourseConfig
-from track_gen._src.course_line import CourseLine
-from track_gen._src.gate_generator import GateGenerator
-from track_gen._src.heightfield import HeightFieldBaker
-from track_gen._src.localize import TrackLocalizer
-from track_gen._src.progress import ProgressTracker
-from track_gen._src.props import PropSampler
-from track_gen._src.rng_utils import PerEnvSeededRNG
-from track_gen._src.track_generator import TrackGenerator
-from track_gen._src.types import GateGenConfig, TrackGenConfig
+from track_gen.checkpoints import CheckpointSampler, CheckpointSet
+from track_gen.collision import CollisionChecker
+from track_gen._kernels.collision_discs import DiscChecker
+from track_gen._kernels.collision_frames import FrameChecker
+from track_gen.course import Course, CourseConfig
+from track_gen._kernels.course_line import CourseLine
+from track_gen._facades.gate_generator import GateGenerator
+from track_gen.heightfield import HeightFieldBaker
+from track_gen.localize import TrackLocalizer
+from track_gen.progress import ProgressTracker
+from track_gen.props import PropSampler
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
+from track_gen._facades.track_generator import TrackGenerator
+from track_gen._types import GateGenConfig, TrackGenConfig
 from track_gen import ops
 from track_gen import pipeline as pipeline_mod
 from track_gen import seeds as seeds_mod
@@ -1003,52 +1003,52 @@ _CONSTRUCTION_ONLY = {
         'param_table',
         'raw_attributes',
     },
-    'track_gen._src.warp_gate': {
+    'track_gen._kernels.warp_gate': {
         '_gate_center_distance',
         'alloc_gate_sequence',
     },
-    'track_gen._src.warp_zprofile': {
+    'track_gen._kernels.warp_zprofile': {
         'alloc_knot_scratch',
         'alloc_z_scratch',
     },
-    'track_gen._src.warp_generate': {
+    'track_gen._kernels.warp_generate': {
         '_alloc_bezier_scratch',
         'register',
     },
-    'track_gen._src.warp_generate_checkpoint': {
+    'track_gen._kernels.warp_generate_checkpoint': {
         '_alloc_checkpoint_scratch',
         'register',
     },
-    'track_gen._src.warp_generate_hull': {
+    'track_gen._kernels.warp_generate_hull': {
         '_alloc_hull_scratch',
         'register',
     },
-    'track_gen._src.warp_generate_polar': {
+    'track_gen._kernels.warp_generate_polar': {
         '_alloc_polar_scratch',
         'polar_num_knots',
         'register',
     },
-    'track_gen._src.warp_generate_repulsive': {
+    'track_gen._kernels.warp_generate_repulsive': {
         '_alloc_repulsive_scratch',
         '_sobolev_circulant_row',
         '_stage_schedule',
         'register',
     },
-    'track_gen._src.warp_generate_voronoi': {
+    'track_gen._kernels.warp_generate_voronoi': {
         '_alloc_voronoi_scratch',
         'register',
         'voronoi_layout_mode',
     },
-    'track_gen._src.warp_generate_gates': {
+    'track_gen._kernels.warp_generate_gates': {
         'register',
     },
-    'track_gen._src.warp_generate_checkpoint_gates': {
+    'track_gen._kernels.warp_generate_checkpoint_gates': {
         'register',
     },
-    'track_gen._src.warp_generate_polar_gates': {
+    'track_gen._kernels.warp_generate_polar_gates': {
         'register',
     },
-    'track_gen._src.warp_generate_voronoi_gates': {
+    'track_gen._kernels.warp_generate_voronoi_gates': {
         'register',
     },
     'track_gen.seeds': {

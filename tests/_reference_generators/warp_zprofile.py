@@ -1,6 +1,6 @@
 """Independent scalar elevation reference with current stream initialization."""
 from __future__ import annotations
-from track_gen._src import warp_zprofile as _implementation
+from track_gen._kernels import warp_zprofile as _implementation
 
 globals().update({k: v for k, v in vars(_implementation).items() if not k.startswith("__")})
 

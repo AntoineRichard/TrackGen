@@ -30,7 +30,7 @@ from ..ops.constants import TARGET_EXTENT
 from ..plugin.stage import CaptureClass, Stage
 from .builtin_params import VoronoiParams, _declared_bounds
 from .builtin_stage import check_dyn, default_alloc, run_view
-from .runtime import _init
+from .._types.runtime import _init
 
 _TARGET_EXTENT = TARGET_EXTENT
 
@@ -410,6 +410,6 @@ class Voronoi(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"voronoi"`` track generator (the :class:`Voronoi` Stage)
-    into ``reg`` (called by ``track_gen._src.builtin_plugins``; importing this module
+    into ``reg`` (called by ``track_gen.stages.builtins``; importing this module
     registers nothing)."""
     reg.add(Voronoi)

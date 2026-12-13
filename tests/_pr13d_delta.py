@@ -54,7 +54,7 @@ TWINS = {
     "_finalize_frame_k": ("_finalize_frame_dyn_k", (9,), False),
     "_finalize_validity_k": ("_finalize_validity_bars_k", (11,), True),
 }
-REPULSIVE_COPY = "track_gen._src.warp_generate_repulsive._copy_sized_k"
+REPULSIVE_COPY = "track_gen._kernels.warp_generate_repulsive._copy_sized_k"
 
 #: The latched dynamic fields per built-in unit under PR13d (design section 6.2), by
 #: dtype, in Params field order (a field ``style_sampling`` or a randomizer draws drops

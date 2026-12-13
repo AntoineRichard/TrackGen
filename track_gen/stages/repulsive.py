@@ -5,10 +5,7 @@ from types import MappingProxyType
 
 import warp as wp
 
-from .._src.repulsive_clearance import (
-    RepulsiveBarriers,
-    finished_band_validity_out_of_place,
-)
+from .._kernels.repulsive_clearance import RepulsiveBarriers, finished_band_validity_out_of_place
 from ..plugin.params import NoParams
 from ..plugin.stage import _PostValidityContract
 from ._common import _Builtin

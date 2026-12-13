@@ -198,7 +198,7 @@ def test_every_stage_boundary_matches_the_pr9_composition(case, monkeypatch):
 
 
 def _topology(trace) -> list:
-    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._src."),
+    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._kernels."),
              r.dim, r.scalars) for r in trace]
 
 

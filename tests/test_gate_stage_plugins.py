@@ -28,7 +28,7 @@ from tests._plugin_toys import (TOY_RING, FakeDist, FakeEntryPoint, install_entr
 from tests._stage_toys import HILLS, HillsParams, SinusoidHills
 from tests._stage_toys import register as register_stage_toys
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
-from track_gen._src.collision_geom import _safe_normalize3
+from track_gen._kernels.collision_geom import _safe_normalize3
 from track_gen.pipeline import GATE_FAIL_BITS, presets
 from track_gen.plugin import POLICY_ENV, Params, Stage, registry
 from track_gen.testing import check_gate_generator, check_stage

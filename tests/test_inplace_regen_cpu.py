@@ -947,7 +947,7 @@ def test_facade_self_graph_per_advance_and_mask(monkeypatch, make):
 def test_facade_seed_state_defaults_to_the_constructor_stream(monkeypatch, make):
     """gen.seeds.advance() / reset_epoch() with no stream= run on the stream the
     facade was built with, the stream gen.generate() runs on, so the two are ordered."""
-    from track_gen._src import gate_generator, track_generator
+    from track_gen._facades import gate_generator, track_generator
 
     fake = FakeCuda(monkeypatch)
     monkeypatch.setattr(wp, "empty", lambda *a, **k: object())

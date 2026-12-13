@@ -6,7 +6,7 @@ import warp as wp
 
 wp.init()
 
-from track_gen._src import collision_geom as cg
+from track_gen._kernels import collision_geom as cg
 
 
 @wp.kernel

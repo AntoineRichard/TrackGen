@@ -141,7 +141,7 @@ def test_guide_stage_example_runs_and_matches_its_schema(stage_guide_module):
 
 
 def test_reference_lists_every_builtin_params_field():
-    from track_gen._src import builtin_params as bp
+    from track_gen._kernels import builtin_params as bp
     from track_gen.stages.external import ExternalParams
 
     # The built-in generators' Params: the flat ones, and (roadmap PR13b) the ingestion
@@ -182,7 +182,7 @@ def test_reference_tables_mark_each_builtin_field_static_or_dynamic():
     field it lists is ``static`` or ``dynamic`` as the class declares it, and every
     dynamic field has a row (a static field may be listed in the prose instead, e.g.
     hull's shared corner-sampler fields)."""
-    from track_gen._src import builtin_params as bp
+    from track_gen._kernels import builtin_params as bp
     from track_gen.plugin.params import _fields
 
     text = (_DOCS / "configuration" / "reference.rst").read_text()
@@ -217,8 +217,8 @@ _GENERATOR_MODULES = {
 
 @pytest.mark.parametrize("page", sorted(_GENERATOR_MODULES))
 def test_generator_pages_cite_existing_private_names(page):
-    mod = importlib.import_module(f"track_gen._src.{_GENERATOR_MODULES[page]}")
-    pipe = importlib.import_module("track_gen._src.warp_pipeline")
+    mod = importlib.import_module(f"track_gen._kernels.{_GENERATOR_MODULES[page]}")
+    pipe = importlib.import_module("track_gen._kernels.warp_pipeline")
     stale = []
     for i, line in enumerate((_DOCS / "generators" / f"{page}.rst").read_text().splitlines(), 1):
         for name in re.findall(r"``(_[A-Za-z0-9_]+)``", line):

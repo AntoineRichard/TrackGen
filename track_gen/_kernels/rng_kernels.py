@@ -3,7 +3,7 @@ import math
 import warp as wp
 
 from ..exec.context import resolve as _resolve_ctx
-from .runtime import _check_arr
+from ..ops.check import check_array as _check_arr
 
 
 def _output(out, shape: tuple, dtype, device) -> wp.array:

@@ -38,9 +38,9 @@ import warp as wp  # noqa: E402
 import track_gen.exec as tg_exec  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
 from track_gen.plugin import CaptureClass, GeneratorSpec, registry  # noqa: E402
-from track_gen._src import warp_pipeline  # noqa: E402
-from track_gen._src.gate_generator import GateGenerator  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen._kernels import warp_pipeline  # noqa: E402
+from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 

@@ -20,8 +20,8 @@ import warp as wp  # noqa: E402
 wp.init()
 
 from track_gen import PerEnvSeededRNG  # noqa: E402
-from track_gen._src.track_generator import Track, TrackGenConfig, TrackGenerator  # noqa: E402
-from track_gen._src import warp_generate_hull  # noqa: E402
+from track_gen._facades.track_generator import Track, TrackGenConfig, TrackGenerator  # noqa: E402
+from track_gen._kernels import warp_generate_hull  # noqa: E402
 from tests._warp_compare import self_intersections, to_t  # noqa: E402
 
 from tests.conftest import DEVS  # noqa: E402

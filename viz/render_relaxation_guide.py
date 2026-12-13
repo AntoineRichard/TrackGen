@@ -197,11 +197,11 @@ def render_guide(out_dir, *, comparisons=None):
     source = dict(version=__version__, warp_version=wp.__version__,
                   numpy_version=np.__version__, device="cpu",
                   **_git_provenance(ROOT),
-                  solver_sha256=hashlib.sha256((ROOT/"track_gen/_src/warp_relax.py").read_bytes()).hexdigest(),
+                  solver_sha256=hashlib.sha256((ROOT/"track_gen/_kernels/warp_relax.py").read_bytes()).hexdigest(),
                   runtime_source_sha256={name: hashlib.sha256((ROOT/name).read_bytes()).hexdigest()
                                          for name in ("track_gen/seeds.py", "track_gen/ops/sampling.py",
-                                                      "track_gen/_src/warp_generate.py",
-                                                      "track_gen/_src/warp_pipeline.py")})
+                                                      "track_gen/_kernels/warp_generate.py",
+                                                      "track_gen/_kernels/warp_pipeline.py")})
     manifest = dict(source=source, command="python -m viz.render_relaxation_guide --out-dir DIR",
                     selection=dict(seeds=[14, 0], claims_yield=False,
                                    method="selected for visible same-seed changes after inspecting seeds 0 through 23",

@@ -16,7 +16,7 @@ import warp as wp  # noqa: E402
 wp.init()
 from tests._reference_generators import warp_pipeline as wpl
 from tests._reference_generators import generate_raw  # noqa: E402
-from track_gen._src.types import TrackGenConfig  # noqa: E402
+from track_gen._types import TrackGenConfig  # noqa: E402
 from tests._warp_compare import corner_count_sample, self_intersections  # noqa: E402
 
 from tests.conftest import DEVS  # noqa: E402

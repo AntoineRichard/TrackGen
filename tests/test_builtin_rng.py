@@ -46,7 +46,7 @@ def _bytes(result):
 @pytest.mark.parametrize("module,field,namespace,want", STREAMS)
 def test_builtin_stream_salts_are_fixed(module, field, namespace, want):
     assert hash32_host(_fnv1a_32(namespace.encode())) == want
-    assert getattr(importlib.import_module("track_gen._src." + module), field, None) == want
+    assert getattr(importlib.import_module("track_gen._kernels." + module), field, None) == want
 
 
 def test_seed_zero_stream_states_are_distinct():

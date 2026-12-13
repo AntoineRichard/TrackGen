@@ -238,7 +238,7 @@ def gates(corners, dense, count, config):
 def xpbd_solve(center0, band, L0, config, count=None):
     """Torch-in/out: full XPBD solve [E, N, 2] float32. Delegates to xpbd_solve_inplace."""
     import torch
-    from track_gen._src import warp_relax
+    from track_gen._kernels import warp_relax
     from tests._reference_generators import warp_pipeline as wpl
     E, N, _ = center0.shape
     n_max = N

@@ -4,9 +4,10 @@ pin the aligned semantics with hand-computed geometry."""
 import numpy as np
 import warp as wp
 
-from track_gen._src.checkpoints import CheckpointSet
-from track_gen._src.progress import ProgressTracker
-from track_gen._src.types import GateSequence, Layout
+from track_gen.checkpoints import CheckpointSet
+from track_gen.progress import ProgressTracker
+from track_gen._types import Layout
+from track_gen.results import GateSequence
 
 E, G = 1, 1
 SQ2 = np.float32(1.0 / np.sqrt(2.0))

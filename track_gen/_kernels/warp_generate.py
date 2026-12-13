@@ -32,7 +32,7 @@ from ..ops.sampling import _sample_counts_launch, _sample_grid_points_launch
 from ..plugin.stage import CaptureClass, Stage
 from .builtin_params import BezierParams, _declared_bounds
 from .builtin_stage import check_dyn, default_alloc, run_view
-from .runtime import _init
+from .._types.runtime import _init
 
 # Fixed namespaces generator.bezier/corner_count and generator.bezier/corners.
 # Built-ins use hashed indexed streams; public sampling keeps its linear default.
@@ -499,6 +499,6 @@ class Bezier(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"bezier"`` track generator (the :class:`Bezier` Stage)
-    into ``reg`` (called by ``track_gen._src.builtin_plugins``; importing this module
+    into ``reg`` (called by ``track_gen.stages.builtins``; importing this module
     registers nothing)."""
     reg.add(Bezier)

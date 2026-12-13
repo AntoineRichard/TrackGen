@@ -52,7 +52,7 @@ def to_pipeline_spec(config, *, registry=None) -> PipelineSpec:
             stage of a quarantined plugin.
     """
     from ._binding import bind_generator  # noqa: PLC0415
-    from .._src.types import GateGenConfig  # noqa: PLC0415
+    from .._types import GateGenConfig  # noqa: PLC0415
     from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     if isinstance(config, GateGenConfig):
@@ -75,7 +75,7 @@ def _check_flat_size(label: str, cfg, what: str, name: str, params,
     when its resolved Params declare ``size`` with that value (the built-ins'
     ``from_legacy`` maps the flat field); a generator without the field (``external``,
     a plugin, a legacy spec) cannot."""
-    from .._src.builtin_params import _as_float  # noqa: PLC0415
+    from .._kernels.builtin_params import _as_float  # noqa: PLC0415
     from ..plugin.params import _declares_size, _f32, _field_hints, _is_real  # noqa: PLC0415
     from .presets import _size_remedy  # noqa: PLC0415
 
@@ -193,7 +193,7 @@ def generator_config(spec: PipelineSpec):
     capacity.get("raw", 256)`` and ``generator_params`` from the generator's
     ``StageRef``. Enough for the built-ins and Stage generators; a ``GeneratorSpec``
     that reads other config fields needs ``TrackGenerator``."""
-    from .._src.types import TrackGenConfig  # noqa: PLC0415
+    from .._types import TrackGenConfig  # noqa: PLC0415
 
     ref, batch = spec.stages[spec._generator_index()], spec.batch
     params = ref.params
@@ -368,7 +368,7 @@ def gate_generator_config(spec: PipelineSpec, *, registry=None):
     ``gate_solve_iters`` / ``gate_align`` / ``z_valid_grade`` / ``z_profile`` from their
     stages; other fields default. A gate generator in a PipelineSpec sees
     only these fields."""
-    from .._src.types import GateGenConfig  # noqa: PLC0415
+    from .._types import GateGenConfig  # noqa: PLC0415
 
     batch = spec.batch
     G = int(batch.max_gates)

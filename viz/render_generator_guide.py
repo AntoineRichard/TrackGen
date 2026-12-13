@@ -688,7 +688,7 @@ def _writer():
 
 def repulsive_force_samples(gen, *, env):
     """Read analytic barriers and weighted force samples from the actual generation."""
-    from track_gen._src.warp_generate_repulsive import _N_WALL, _N_DISC
+    from track_gen._kernels.warp_generate_repulsive import _N_WALL, _N_DISC
 
     sc = _generator_scratch(gen)
     envs = sc["reached"].shape[0]
@@ -743,7 +743,7 @@ def draw_repulsive_forces(ax, samples, *, reservation=True):
 def capture_repulsive(sample):
     """Observe the unmodified CPU growth loop; no interpolation, shortened budget or reimplementation."""
     from track_gen.exec.context import LaunchContext
-    from track_gen._src.warp_generate_repulsive import _stage_schedule
+    from track_gen._kernels.warp_generate_repulsive import _stage_schedule
 
     overrides = {k:v for k,v in sample["config"].items()
                  if k not in ("generator","num_envs","device","on_invalid")}
@@ -753,7 +753,7 @@ def capture_repulsive(sample):
     stages = cfg["repulsive_stages"]
     n_ratchet = int(np.ceil(np.log(cfg["repulsive_grow_mult_max"]) / np.log1p(cfg["repulsive_ratchet_rate"])))
     # Read the exact schedule from the source's constants, not an assumed subdivision ratio.
-    from track_gen._src.warp_generate_repulsive import _SUBDIV_RATIO
+    from track_gen._kernels.warp_generate_repulsive import _SUBDIV_RATIO
     starts = _stage_schedule(stages, cfg["repulsive_ratchet_rate"], _SUBDIV_RATIO, n_ratchet)
     frames = []
     effective_size = float(gen.program.tap("gen.repulsive.barriers").numpy()[0]["size"])
@@ -1030,7 +1030,7 @@ def _source_record():
 
 
 def _family_source(source, name):
-    root = Path(__file__).resolve().parents[1] / "track_gen/_src"
+    root = Path(__file__).resolve().parents[1] / "track_gen/_kernels"
     path = root / ("warp_generate" + ("" if name == "bezier" else "_"+name) + ".py")
     record = dict(source, generator_source_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     if name == "repulsive":
@@ -1042,7 +1042,7 @@ def _family_source(source, name):
 
 def render(out_dir: Path, *, movies=True):
     out_dir.mkdir(parents=True, exist_ok=True)
-    source_dir = Path(__file__).resolve().parents[1] / "track_gen/_src"
+    source_dir = Path(__file__).resolve().parents[1] / "track_gen/_kernels"
     source_hashes = {name: hashlib.sha256((source_dir / ("warp_generate" +
                       ("" if name == "bezier" else "_"+name) + ".py")).read_bytes()).hexdigest()
                      for name in FAMILIES}

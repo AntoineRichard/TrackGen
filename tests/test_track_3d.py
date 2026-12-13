@@ -2,9 +2,9 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._src.rng_utils import PerEnvSeededRNG
-from track_gen._src.track_generator import TrackGenerator
-from track_gen._src.types import TrackGenConfig
+from track_gen._kernels.rng_utils import PerEnvSeededRNG
+from track_gen._facades.track_generator import TrackGenerator
+from track_gen._types import TrackGenConfig
 
 E = 8
 

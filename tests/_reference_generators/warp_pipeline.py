@@ -1,8 +1,8 @@
 """Private numeric reference wrappers for pre-ops test inputs."""
 from __future__ import annotations
-from track_gen._src import warp_pipeline as _implementation
+from track_gen._kernels import warp_pipeline as _implementation
 from track_gen.pipeline import _legacy_inflate as _legacy_impl
-from track_gen._src.runtime import _init, _sync
+from track_gen._types.runtime import _init, _sync
 from track_gen.ops import resample as _ops_resample
 from track_gen.ops.resample import *
 from track_gen.ops.resample import ArcScratch as _ArcScratch
@@ -427,7 +427,8 @@ def _inflate_warp(center, config, out=None,
         ValueError: if config.z_profile != "flat" and seeds is None (the standalone
             inflate path is flat-only unless seeds are provided).
     """
-    from track_gen._src.types import Layout, Track  # private test reference
+    from track_gen._types import Layout
+    from track_gen.results import Track
 
     _init()
 
@@ -650,7 +651,7 @@ def _inflate_warp(center, config, out=None,
 from tests._reference_generators import spec as _scalar_spec
 from tests._reference_generators import warp_zprofile
 from track_gen.ops.geometry import _thickness_k
-from track_gen._src.warp_generate import _corner_angles_gate_k, _gates_combine_k
+from track_gen._kernels.warp_generate import _corner_angles_gate_k, _gates_combine_k
 
 
 def _inflate_warp_alloc(config, generator_spec=None, *, seed=None):

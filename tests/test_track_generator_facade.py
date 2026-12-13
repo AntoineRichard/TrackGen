@@ -4,7 +4,7 @@ import torch
 pytest.importorskip("warp")
 
 from track_gen import PerEnvSeededRNG
-from track_gen._src.track_generator import Track, TrackGenConfig, TrackGenerator
+from track_gen._facades.track_generator import Track, TrackGenConfig, TrackGenerator
 from tests._warp_compare import to_t
 
 

@@ -38,7 +38,7 @@ def test_same_seed_is_reproducible_and_control_changes_raw_curve():
 
 
 def test_every_generator_setting_has_visual_or_precise_explanation():
-    from track_gen._src import builtin_params
+    from track_gen._kernels import builtin_params
 
     for name in guide.FAMILIES:
         cls = getattr(builtin_params, name.title() + "Params")

@@ -8,7 +8,7 @@ import pytest
 import torch
 
 from viz import param_explorer as px
-from track_gen._src.types import TrackGenConfig
+from track_gen._types import TrackGenConfig
 
 
 def _params(**over):
@@ -324,7 +324,7 @@ def test_gate_controls_drop_inert_point_family_knobs():
 
 
 def test_build_gate_config_uses_defaults_for_dropped_knobs():
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
     d = GateGenConfig()
     cfg = px.build_gate_config(_gate_params(gate_generator="bezier"))
 

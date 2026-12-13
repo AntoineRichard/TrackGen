@@ -41,7 +41,7 @@ from ..ops import funcs
 from ..ops.constants import SIZE_BOUNDS
 from ..plugin.stage import CaptureClass, Stage
 from .builtin_params import RepulsiveParams, _DOMAIN_SCALE_REF
-from .runtime import _init
+from .._types.runtime import _init
 from .repulsive_tangent_energy import directed_edge_pair_gradient
 from .repulsive_parallel_energy import (EnergyModel, evaluate_energy,
                                         proposal_point as _proposal_point)
@@ -1126,6 +1126,6 @@ class Repulsive(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"repulsive"`` track generator (the :class:`Repulsive`
-    Stage) into ``reg`` (called by ``track_gen._src.builtin_plugins``; importing this
+    Stage) into ``reg`` (called by ``track_gen.stages.builtins``; importing this
     module registers nothing)."""
     reg.add(Repulsive)

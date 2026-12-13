@@ -609,6 +609,13 @@ class Registry:
             **stage_info,
         )
 
+    def _is_builtin(self, kind: str, name: str) -> bool:
+        """Whether ``(kind, name)`` is a built-in spec (does not invoke Stage hooks)."""
+        with self._lock:
+            self._ensure_loaded()
+            origin = self._meta.get(kind, {}).get(name)
+            return bool(origin and origin.builtin)
+
     @property
     def quarantined(self) -> Mapping[str, str]:
         """A read-only mapping of each quarantined plugin to the error text that

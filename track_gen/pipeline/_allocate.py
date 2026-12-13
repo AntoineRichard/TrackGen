@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import gc
+import numbers
 import types
 import weakref
 

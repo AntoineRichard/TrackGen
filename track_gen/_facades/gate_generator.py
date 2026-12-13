@@ -27,8 +27,9 @@ from ..exec.runner import _check_default_stream, ensure_not_capturing
 from ..seeds import SeedState, _is_rng
 # isinstance checks use this alias: tests monkeypatch the module's SeedState name.
 from ..seeds import SeedState as _SeedStateType
-from .runtime import _snapshot_config
-from .types import GateGenConfig, GateSequence
+from .._types.runtime import _snapshot_config
+from .._types import GateGenConfig
+from ..results import GateSequence
 
 if TYPE_CHECKING:  # pragma: no cover - track_gen.plugin stays lazy at import time
     from ..pipeline.spec import PipelineSpec

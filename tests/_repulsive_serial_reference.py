@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import warp as wp
 
-from track_gen._src.warp_generate_repulsive import _proposal_clear
-from track_gen._src.repulsive_parallel_energy import proposal_point as _proposal_point
-from track_gen._src.repulsive_tangent_energy import directed_edge_pair_energy
-from track_gen._src.repulsive_barrier_energy import (barrier_potential_gradient,
-                                                    segment_barrier_potential_gradient)
+from track_gen._kernels.warp_generate_repulsive import _proposal_clear
+from track_gen._kernels.repulsive_parallel_energy import proposal_point as _proposal_point
+from track_gen._kernels.repulsive_tangent_energy import directed_edge_pair_energy
+from track_gen._kernels.repulsive_barrier_energy import (
+    barrier_potential_gradient,
+    segment_barrier_potential_gradient,
+)
 
 @wp.func
 def _proposal_energy_parts(center: wp.array(dtype=wp.vec2f), proposal: wp.array(dtype=wp.vec2f),

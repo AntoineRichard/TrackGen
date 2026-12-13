@@ -46,7 +46,7 @@ from tests import _component_toys as toys
 from tests.tools import make_pr15_course_goldens as goldens
 from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
                        TrackGenerator, tools)
-from track_gen._src import course as course_mod
+from track_gen import course as course_mod
 from track_gen.course import Course, CourseConfig, StepResult
 from track_gen.exec import (CaptureError, LaunchContext, NotCapturableError,
                             RebindAfterCaptureWarning)

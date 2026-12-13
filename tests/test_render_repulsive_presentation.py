@@ -37,7 +37,7 @@ def test_capture_records_always_active_forces_and_barriers_without_changing_raw_
 def test_overlay_reads_exact_analytic_discs_and_source_weighted_ring_layout(observed):
     _, gen, _, _ = observed
     overlay = guide.repulsive_force_samples(gen, env=0)
-    from track_gen._src.warp_generate_repulsive import _N_WALL, _N_DISC
+    from track_gen._kernels.warp_generate_repulsive import _N_WALL, _N_DISC
     arrays = guide._generator_scratch(gen)
     xy, weights = arrays["obs_pts"].numpy(), arrays["obs_mw"].numpy()
     mask = np.isfinite(xy).all(axis=1) & (weights != 0)

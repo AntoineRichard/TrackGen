@@ -161,7 +161,7 @@ def _check_topology(spec: PipelineSpec, registry=None) -> None:
 def _is_seed_form(seeds) -> bool:
     """Whether ``seeds`` is a form ``SeedState`` builds from (``None``, an int, a
     ``wp.array``, a ``PerEnvSeededRNG`` or anything with ``seeds_warp``)."""
-    from .._src.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
+    from .._kernels.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
 
     return seeds is None or isinstance(seeds, (numbers.Integral, wp.array, PerEnvSeededRNG)) \
         or hasattr(seeds, "seeds_warp")
@@ -344,10 +344,7 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
             slot = _Slot(i, sid, ref, cls, inst, binding.params, {}, {}, layout=slot_layout,
                          generator=kind)
             if kind == "centerline":
-                try:
-                    slot.builtin = bool(reg.describe(_GENERATOR, ref.name).builtin)
-                except ValueError:
-                    slot.builtin = False
+                slot.builtin = bool(reg._is_builtin(_GENERATOR, ref.name))
             if kind == "anchors":
                 slot.builtin = bool(reg.describe(_GATE_GENERATOR, ref.name).builtin)
                 slot.capacity = _check_capacity(cls, cls().capacity(
@@ -1046,7 +1043,7 @@ def _check_flat_lift(slots) -> None:
 def _check_result_out(out, cls, layout) -> None:
     """``out=``: every concrete field is required and validates against the Program's
     layout, including its stored layout (canonical device)."""
-    from .._src.types import _validate_against  # noqa: PLC0415
+    from ..results import _validate_against  # noqa: PLC0415
 
     if not isinstance(out, cls):
         raise TypeError(f"out= must be a {cls.__name__} (this pipeline's result), got "
@@ -1057,14 +1054,14 @@ def _check_result_out(out, cls, layout) -> None:
 
 def _check_out(out, layout) -> None:
     """``out=`` of a track Program, with complete required storage."""
-    from .._src.types import Track  # noqa: PLC0415
+    from ..results import Track  # noqa: PLC0415
 
     _check_result_out(out, Track, layout)
 
 
 def _check_gate_out(out, layout) -> None:
     """``out=`` of a gate Program, with complete required storage."""
-    from .._src.types import GateSequence  # noqa: PLC0415
+    from ..results import GateSequence  # noqa: PLC0415
 
     _check_result_out(out, GateSequence, layout)
 

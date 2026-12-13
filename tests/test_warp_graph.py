@@ -29,11 +29,11 @@ pytestmark = [
 
 import warp as wp  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen._src.types import TrackGenConfig  # noqa: E402
+from track_gen._types import TrackGenConfig  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
-from track_gen._src.rng_utils import PerEnvSeededRNG  # noqa: E402
-from track_gen._src.types import Track  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen.results import Track  # noqa: E402
 
 # Only capturable generators are exercised by the auto-capture-replay suite; a
 # non-capturable generator runs eagerly and would attempt an illegal capture here.

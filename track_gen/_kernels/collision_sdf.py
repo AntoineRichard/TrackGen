@@ -30,7 +30,7 @@ from .collision_geom import (
     _rot2,
     _safe_normalize2,
 )
-from .runtime import _BIG
+from .._types.runtime import _BIG
 
 
 @wp.kernel

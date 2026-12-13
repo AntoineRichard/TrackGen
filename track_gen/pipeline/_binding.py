@@ -72,7 +72,7 @@ def _stride(kind: str, config) -> int:
 
 
 def _is_flat(params) -> bool:
-    from .._src.builtin_params import _FlatParams  # noqa: PLC0415
+    from .._kernels.builtin_params import _FlatParams  # noqa: PLC0415
 
     return isinstance(params, _FlatParams)
 

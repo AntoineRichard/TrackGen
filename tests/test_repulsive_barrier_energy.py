@@ -8,8 +8,8 @@ import pytest
 import warp as wp
 
 
-from track_gen._src.repulsive_barrier_energy import barrier_potential_gradient
-from track_gen._src import repulsive_barrier_energy as _barrier_module
+from track_gen._kernels.repulsive_barrier_energy import barrier_potential_gradient
+from track_gen._kernels import repulsive_barrier_energy as _barrier_module
 from tests.conftest import DEVS
 
 

@@ -4,7 +4,8 @@ from __future__ import annotations
 import numpy as np
 import warp as wp
 
-from track_gen._src.types import Layout, Track
+from track_gen._types import Layout
+from track_gen.results import Track
 
 
 def make_annulus_track(E=1, n=512, N_max=None, r_center=1.0, half_width=0.3,

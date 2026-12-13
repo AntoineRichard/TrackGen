@@ -29,8 +29,8 @@ import warp as wp
 
 from track_gen import ops
 from tests._reference_generators import warp_zprofile
-from track_gen._src.collision_geom import _frame_quat, _safe_normalize3
-from track_gen._src.warp_gate import (
+from track_gen._kernels.collision_geom import _frame_quat, _safe_normalize3
+from track_gen._kernels.warp_gate import (
     _lift_positions_k,
     _order_random_pairs_k,
     _order_raw_k,
@@ -273,7 +273,7 @@ class _Taps(dict):
 def _anchors(ctx, cfg, seeds):
     """The five ``generate_*_gates`` bodies up to ``finish_ordered_gates``: returns
     ``(src, src_stride, count, normalize_extent)``."""
-    from track_gen._src import warp_generate, warp_generate_hull as hull
+    from track_gen._kernels import warp_generate, warp_generate_hull as hull
     from tests._reference_generators.warp_generate_checkpoint import sample_checkpoint_rings
     from tests._reference_generators.warp_generate_polar import (polar_jitters, polar_num_knots,
                                                     sample_polar_controls)

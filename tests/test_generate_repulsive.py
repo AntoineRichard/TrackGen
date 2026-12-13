@@ -20,10 +20,10 @@ pytest.importorskip("warp")
 
 import warp as wp  # noqa: E402
 
-from track_gen._src.types import TrackGenConfig  # noqa: E402
-from track_gen._src import warp_generate_repulsive as rep  # noqa: E402
-from track_gen._src import runtime  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen._types import TrackGenConfig  # noqa: E402
+from track_gen._kernels import warp_generate_repulsive as rep  # noqa: E402
+from track_gen._types import runtime  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen import PerEnvSeededRNG  # noqa: E402
 from track_gen.testing.contract import no_host_sync  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402

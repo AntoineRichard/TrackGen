@@ -33,7 +33,7 @@ from __future__ import annotations
 import warp as wp
 
 from ..exec.context import LaunchContext, resolve as _resolve_ctx
-from .runtime import _init, _is_capturing
+from .._types.runtime import _init, _is_capturing
 
 # Post-solve Taubin smoothing tail: one pass = two half-steps, x += LAMBDA*L(x) then
 # x += MU*L(x), with L the circular Laplacian. mu < -lambda is what makes the pass

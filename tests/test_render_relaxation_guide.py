@@ -81,9 +81,9 @@ def test_renderer_retains_measured_provenance_without_a_source_repository(
                         "test fixture: unrelated parent"], cwd=tmp_path, check=True)
 
     archive = tmp_path / "source-archive"
-    paths = ("track_gen/_src/warp_relax.py", "track_gen/seeds.py",
-             "track_gen/ops/sampling.py", "track_gen/_src/warp_generate.py",
-             "track_gen/_src/warp_pipeline.py")
+    paths = ("track_gen/_kernels/warp_relax.py", "track_gen/seeds.py",
+             "track_gen/ops/sampling.py", "track_gen/_kernels/warp_generate.py",
+             "track_gen/_kernels/warp_pipeline.py")
     expected_hashes = {}
     for name in paths:
         target = archive / name
@@ -104,7 +104,7 @@ def test_renderer_retains_measured_provenance_without_a_source_repository(
     assert source["git_commit"] is None
     assert source["runtime_reference"] is None
     assert source["runtime_worktree_changed"] is None
-    assert source["solver_sha256"] == expected_hashes.pop("track_gen/_src/warp_relax.py")
+    assert source["solver_sha256"] == expected_hashes.pop("track_gen/_kernels/warp_relax.py")
     assert source["runtime_source_sha256"] == expected_hashes
     assert json.loads((output / "relaxation-manifest.json").read_text()) == manifest
     assert len(manifest["comparisons"]) == 3

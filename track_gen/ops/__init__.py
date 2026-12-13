@@ -2,7 +2,7 @@
 
 These are the building blocks the built-in generators are made of, so a plugin
 generator can be assembled from the same documented pieces instead of private
-``track_gen._src`` helpers. Conventions shared by every op:
+``track_gen._kernels`` helpers. Conventions shared by every op:
 
 * ``op(ctx, ...)``: ``ctx`` is a :class:`track_gen.exec.LaunchContext` (anything with
   ``.launch`` and ``.device`` works; the device is canonicalised, so ``"cuda"`` matches

@@ -195,8 +195,8 @@ def _track_utilities(track) -> dict:
 
 def _gate_utilities(seq) -> dict:
     from track_gen.checkpoints import CheckpointSet
-    from track_gen._src.collision_frames import FrameChecker
-    from track_gen._src.course_line import CourseLine
+    from track_gen._kernels.collision_frames import FrameChecker
+    from track_gen._kernels.course_line import CourseLine
     from track_gen.collision import DiscChecker
     from track_gen.localize import TrackLocalizer
     from track_gen.progress import ProgressTracker

@@ -142,7 +142,7 @@ class FakeSeedState:
 def patch_facade_seeds(monkeypatch) -> "tuple[list, list]":
     """Make both facades build a :class:`FakeSeedState`; returns ``(prologues,
     advances)``, the lists every fake records into."""
-    from track_gen._src import gate_generator, track_generator
+    from track_gen._facades import gate_generator, track_generator
 
     prologues: list = []
     advances: list = []

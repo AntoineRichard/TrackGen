@@ -14,7 +14,7 @@ from tests.conftest import DEVS
 
 @lru_cache(maxsize=1)
 def _model():
-    name = 'track_gen._src.repulsive_tangent_energy'
+    name = 'track_gen._kernels.repulsive_tangent_energy'
     assert importlib.util.find_spec(name) is not None, 'Faithful TP quadrature needs edge tangents'
     return importlib.import_module(name)
 

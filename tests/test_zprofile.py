@@ -4,8 +4,8 @@ from dataclasses import replace
 import pytest
 import warp as wp
 
-from track_gen._src.types import GateGenConfig
-from track_gen._src import warp_zprofile
+from track_gen._types import GateGenConfig
+from track_gen._kernels import warp_zprofile
 from tests._reference_generators import apply_profile, apply_knots
 
 E, G = 8, 16

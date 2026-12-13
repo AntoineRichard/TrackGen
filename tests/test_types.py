@@ -5,7 +5,8 @@ import pytest
 import torch
 
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenerator
-from track_gen._src.types import Track, TrackGenConfig
+from track_gen._types import TrackGenConfig
+from track_gen.results import Track
 
 
 def test_config_defaults_instantiate():
@@ -186,7 +187,7 @@ def test_track_rules_ignore_a_knob_of_a_generator_that_is_not_selected(owner, ba
                          ids=[f"{r[0]}-{r[2]}-{i}" for i, r in enumerate(GATE_RULES)])
 def test_gate_generator_rules_fire_at_construction_for_the_owner(owner, bad, match, other):
     from track_gen import GateGenerator
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
 
     cfg = GateGenConfig(generator=owner, num_envs=1, device="cpu", **bad)
     with pytest.raises(ValueError, match=match):
@@ -237,7 +238,7 @@ def test_track_construct_from_tensors_field_shapes():
 
 
 def test_relaxation_defaults():
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._types import TrackGenConfig
     cfg = TrackGenConfig()
     assert cfg.relax_enable is True
     assert cfg.relax_solver == "xpbd"
@@ -246,7 +247,7 @@ def test_relaxation_defaults():
 
 
 def test_deprecated_width_clamp_fields_removed():
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._types import TrackGenConfig
     cfg = TrackGenConfig()
     for dead in ("alpha", "clamp_self_distance", "self_distance_margin",
                  "self_distance_band", "self_distance_decimation"):
@@ -257,7 +258,7 @@ def test_types_module_has_no_intra_package_imports():
     # types.py must not import the heavier _src siblings (which would create import
     # cycles), so the public dataclasses stay cheap. Warp is a core dep (Track fields
     # are wp.array), so "import warp" is explicitly allowed.
-    import track_gen._src.types as t
+    import track_gen._types as t
 
     src = open(t.__file__).read()
     for forbidden in ("from .track_generator", "from .warp_pipeline",
@@ -266,7 +267,7 @@ def test_types_module_has_no_intra_package_imports():
 
 
 def test_gate_config_defaults_instantiate():
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
 
     cfg = GateGenConfig()
     assert cfg.generator == "bezier"
@@ -286,7 +287,7 @@ def test_gate_config_defaults_instantiate():
 
 
 def test_gate_config_validates_basic_bounds():
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
 
     with pytest.raises(ValueError, match="min_gates"):
         GateGenConfig(min_gates=1)
@@ -317,7 +318,7 @@ def test_gate_config_validates_basic_bounds():
 
 
 def test_gate_config_validates_num_envs_and_point_family_inputs():
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
 
     with pytest.raises(ValueError, match="num_envs"):
         GateGenConfig(num_envs=0)
@@ -368,7 +369,7 @@ def test_track_config_z_validates():
 
 
 def test_track_config_validates_sampler_and_buffer_invariants():
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._types import TrackGenConfig
     import pytest
     with pytest.raises(ValueError, match="num_envs"):
         TrackGenConfig(num_envs=0)
@@ -384,7 +385,7 @@ def test_track_config_validates_sampler_and_buffer_invariants():
 
 
 def test_track_config_defaults_still_valid():
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._types import TrackGenConfig
     cfg = TrackGenConfig()
     assert cfg.num_points <= cfg.N_max
     assert cfg.resolved_spacing == 0.6 * cfg.half_width
@@ -393,7 +394,7 @@ def test_track_config_defaults_still_valid():
 def test_gate_sequence_construct_from_warp_arrays_and_clone():
     import warp as wp
     from track_gen.results import Layout
-    from track_gen._src.types import GateSequence
+    from track_gen.results import GateSequence
 
     wp.init()
     E, G = 2, 8
@@ -430,7 +431,7 @@ def test_gate_sequence_construct_from_warp_arrays_and_clone():
 # ---------------------------------------------------------------------------------------
 
 def test_generator_params_type_is_checked_at_config_construction():
-    from track_gen._src.types import GateGenConfig
+    from track_gen._types import GateGenConfig
 
     for cls in (TrackGenConfig, GateGenConfig):
         for bad in (3, "polar_num_knots=9", [("polar_num_knots", 9)], TrackGenConfig):

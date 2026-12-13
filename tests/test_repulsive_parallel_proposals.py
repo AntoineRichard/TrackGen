@@ -11,12 +11,12 @@ import warp as wp
 
 from tests.conftest import DEVS
 from tests import _repulsive_serial_reference as serial
-from track_gen._src.repulsive_parallel_energy import EnergyModel
+from track_gen._kernels.repulsive_parallel_energy import EnergyModel
 from track_gen.exec import LaunchContext
 
 
 def _parallel():
-    name = 'track_gen._src.repulsive_parallel_proposals'
+    name = 'track_gen._kernels.repulsive_parallel_proposals'
     assert importlib.util.find_spec(name) is not None, 'The parallel proposal helper is missing'
     return importlib.import_module(name)
 

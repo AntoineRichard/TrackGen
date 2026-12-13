@@ -42,7 +42,7 @@ def test_polygonal_fallback_not_flagged(dev):
     import dataclasses
     import warp as wp
     wp.init()
-    from track_gen._src import warp_pipeline as wpl
+    from track_gen._kernels import warp_pipeline as wpl
     from tests._oracle.config import OracleConfig as TrackGenConfig
     from tests._warp_compare import (
         corner_count_sample, corner_sample, ccw_sort, assemble,

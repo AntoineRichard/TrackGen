@@ -23,7 +23,7 @@ def test_unknown_gate_generator_raises_with_available_list():
 
 def test_reloading_gate_generator_module_keeps_specs_registered():
     # Importing (or re-importing) a generator module has no registration side effect.
-    from track_gen._src import warp_generate_gates
+    from track_gen._kernels import warp_generate_gates
 
     assert "bezier" in reg.available("gate_generator")
     before = {name: reg.get("gate_generator", name) for name in ("bezier", "hull")}
@@ -36,9 +36,9 @@ def test_reloading_gate_generator_module_keeps_specs_registered():
 
 
 def test_reloading_structured_gate_generator_modules_keeps_specs_registered():
-    from track_gen._src import warp_generate_checkpoint_gates
-    from track_gen._src import warp_generate_polar_gates
-    from track_gen._src import warp_generate_voronoi_gates
+    from track_gen._kernels import warp_generate_checkpoint_gates
+    from track_gen._kernels import warp_generate_polar_gates
+    from track_gen._kernels import warp_generate_voronoi_gates
 
     names = reg.available("gate_generator")
     assert "checkpoint" in names
@@ -58,10 +58,10 @@ def test_reloading_structured_gate_generator_modules_keeps_specs_registered():
 def test_fresh_registry_repopulates_already_imported_gate_modules():
     # Built-ins are registered explicitly on (re)load, whether or not their modules
     # were imported before: nothing depends on import order or import side effects.
-    from track_gen._src import warp_generate_gates  # noqa: F401
-    from track_gen._src import warp_generate_checkpoint_gates  # noqa: F401
-    from track_gen._src import warp_generate_polar_gates  # noqa: F401
-    from track_gen._src import warp_generate_voronoi_gates  # noqa: F401
+    from track_gen._kernels import warp_generate_gates  # noqa: F401
+    from track_gen._kernels import warp_generate_checkpoint_gates  # noqa: F401
+    from track_gen._kernels import warp_generate_polar_gates  # noqa: F401
+    from track_gen._kernels import warp_generate_voronoi_gates  # noqa: F401
     from track_gen.plugin import registry
 
     assert "bezier" in reg.available("gate_generator")

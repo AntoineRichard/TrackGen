@@ -4,7 +4,7 @@ Since 0.2.0.dev4 the width runs BEFORE relax and ``cl.half_width`` is the one pe
 half-width ``relax.xpbd``, ``offset.default`` and ``validity.default`` read. A constant
 version (``width.constant``: allocated filled at build, no launch) selects the original
 scalar-argument kernels (byte-identical: ``test_pipeline_parity``); any other width runs
-the per-point kernels of ``track_gen._src.warp_width``. This file covers the order, the
+the per-point kernels of ``track_gen._kernels.warp_width``. This file covers the order, the
 two paths and their equivalence at constant width, ``Track.half_width``, the real
 ``w_floor`` / thickness checks, ``width.from_channel``, a generator that provides its
 width, the placement and stale-read rules, the preset rules and the
@@ -22,7 +22,7 @@ import warp as wp
 
 from tests import _channel_toys as toys
 from track_gen import PerEnvSeededRNG, TrackGenerator
-from track_gen._src import warp_pipeline, warp_relax, warp_width
+from track_gen._kernels import warp_pipeline, warp_relax, warp_width
 from track_gen.pipeline import _legacy_inflate
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import (BUILTIN_FAIL_BITS, PipelineSpec, PlanError, StageRef,

@@ -3,8 +3,8 @@ import torch
 
 pytest.importorskip("warp")
 
-from track_gen._src.types import GateGenConfig
-from track_gen._src import warp_gate
+from track_gen._types import GateGenConfig
+from track_gen._kernels import warp_gate
 from tests._warp_compare import to_t
 
 

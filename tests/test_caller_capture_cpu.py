@@ -30,8 +30,9 @@ import warp as wp
 from tests._fake_cuda import FakeCuda, FakeGraph, FakeStream, patch_facade_seeds
 from tests.conftest import override_spec
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import course as course_mod
-from track_gen._src import runtime, warp_pipeline
+from track_gen import course as course_mod
+from track_gen._types import runtime
+from track_gen._kernels import warp_pipeline
 from track_gen.plugin import CaptureClass, Stage, GeneratorSpec, registry
 from track_gen.course import Course, CourseConfig
 from track_gen.exec import (
@@ -561,7 +562,8 @@ def _fake_track_facade(monkeypatch, capturable=True):
     monkeypatch.setattr(legacy, "_to_pipeline_spec", lambda cfg, binding: PipelineSpec(
         BatchSpec(1, "cuda", cfg.N_max), (StageRef("generator", "tests.fake"),)))
     monkeypatch.setattr(stages_track, "_alloc_track", lambda layout: track)
-    monkeypatch.setattr(planner, "_check_exports", lambda writers: None)
+    from track_gen.pipeline import _validate as _val
+    monkeypatch.setattr(_val, "_check_exports", lambda writers: None)
     cfg = TrackGenConfig(generator="tests.fake", device="cuda", num_envs=1)
     return cfg, runs, track, TrackGenerator
 
@@ -603,7 +605,8 @@ def _fake_gate_facade(monkeypatch, capturable=True):
                             BatchSpec(1, "cuda", 384, max_gates=int(cfg.max_gates)),
                             (StageRef("gate_generator", "tests.fake", id="generator"),)))
     monkeypatch.setattr(stages_gates, "_alloc_gate_sequence", lambda layout: seq)
-    monkeypatch.setattr(planner, "_check_gate_exports", lambda writers: None)
+    from track_gen.pipeline import _validate as _val
+    monkeypatch.setattr(_val, "_check_gate_exports", lambda writers: None)
     cfg = GateGenConfig(generator="tests.fake", device="cuda", num_envs=1)
     return cfg, runs, seq, GateGenerator
 

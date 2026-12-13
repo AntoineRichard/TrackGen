@@ -35,7 +35,7 @@ first call (``get``, ``available``, ``describe``, ``add``, ``unregister``,
 ``quarantined`` and ``scoped()``),
 once per process and under a lock:
 
-1. the built-ins, registered explicitly by ``track_gen._src.builtin_plugins.register``
+1. the built-ins, registered explicitly by ``track_gen.stages.builtins.register``
    (no entry point needed, so a source checkout without metadata works);
 2. third-party plugins: every entry point of the group, sorted by (distribution name,
    entry-point name), each loaded and called with the registry.

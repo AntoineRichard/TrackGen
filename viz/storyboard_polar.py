@@ -52,7 +52,7 @@ def capture(sample):
 
     import warp as wp
     from track_gen import TrackGenConfig, TrackGenerator, ops
-    from track_gen._src.warp_generate_polar import sample_polar_controls_per_env
+    from track_gen._kernels.warp_generate_polar import sample_polar_controls_per_env
     from track_gen.exec import LaunchContext
     from track_gen.testing.capture import result_arrays
 

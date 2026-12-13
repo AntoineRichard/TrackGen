@@ -11,7 +11,7 @@ import torch
 
 pytest.importorskip("warp")
 
-from track_gen._src.types import TrackGenConfig  # noqa: E402
+from track_gen._types import TrackGenConfig  # noqa: E402
 from tests._warp_compare import (  # noqa: E402
     corner_count_sample, corner_sample, ccw_sort, assemble,
     arc_length_resample_warp, turning_number, gates,

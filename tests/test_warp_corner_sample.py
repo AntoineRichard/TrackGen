@@ -12,7 +12,7 @@ import torch
 pytest.importorskip("warp")
 
 from tests._warp_compare import corner_sample, _corner_sample_raw
-from track_gen._src.types import TrackGenConfig
+from track_gen._types import TrackGenConfig
 
 from tests.conftest import DEVS  # noqa: E402
 

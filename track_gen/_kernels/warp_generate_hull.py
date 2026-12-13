@@ -21,7 +21,7 @@ Method (registered as ``"hull"``):
 Coordinates use the SAME grid placement * ``config.scale`` as the bezier generator, so the
 downstream constant-spacing / relax / inflate stages behave identically.
 
-Hard invariants (shared with the rest of ``track_gen/_src``): Warp-native + torch-free,
+Hard invariants (shared with the rest of ``track_gen/_kernels``): Warp-native + torch-free,
 ZERO per-call allocation (all buffers come from ``alloc_scratch``), CUDA-graph-capturable
 (fixed bounds, no host sync, no per-env Python branching), deterministic via Warp RNG.
 
@@ -50,7 +50,7 @@ from ..ops.sampling import _sample_counts_launch, _sample_grid_points_launch
 from ..plugin.stage import CaptureClass, Stage
 from .builtin_params import HullParams, _declared_bounds
 from .builtin_stage import check_dyn, default_alloc, run_view
-from .runtime import _init
+from .._types.runtime import _init
 
 # Fixed namespaces generator.hull/{point_count,points,displacement}.
 # The indexed count/point streams use index zero; displacement uses rng.init.
@@ -292,6 +292,6 @@ class Hull(Stage):
 
 def register(reg) -> None:
     """Register the built-in ``"hull"`` track generator (the :class:`Hull` Stage) into
-    ``reg`` (called by ``track_gen._src.builtin_plugins``; importing this module
+    ``reg`` (called by ``track_gen.stages.builtins``; importing this module
     registers nothing)."""
     reg.add(Hull)

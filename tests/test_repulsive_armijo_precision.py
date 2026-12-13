@@ -6,7 +6,11 @@ import pytest
 import warp as wp
 
 from tests.conftest import DEVS
-from track_gen._src.repulsive_parallel_energy import EnergyModel, alloc_energy_workspace, evaluate_energy
+from track_gen._kernels.repulsive_parallel_energy import (
+    EnergyModel,
+    alloc_energy_workspace,
+    evaluate_energy,
+)
 from track_gen.exec import LaunchContext
 
 

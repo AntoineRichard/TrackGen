@@ -19,8 +19,9 @@ import warp as wp
 
 from ..exec.context import LaunchContext, _call_context  # noqa: F401  (LaunchContext: re-export)
 from ..results import HasGates, HasGeneration, _check_and_bind
-from .runtime import _init, _sync  # noqa: F401  (_sync: legacy re-export)
-from .types import Centerline, Layout
+from .._types.runtime import _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from .._types import Layout
+from ..results import Centerline
 
 
 @wp.func

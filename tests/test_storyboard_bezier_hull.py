@@ -200,7 +200,7 @@ def test_ten_point_sampler_replay_matches_actual_generator_prefix():
     from track_gen import ops
     from track_gen.exec import LaunchContext
     from track_gen.seeds import SeedState
-    from track_gen._src.warp_generate import CORNER_SALT
+    from track_gen._kernels.warp_generate import CORNER_SALT
 
     seeds = wp.array(np.arange(64, dtype=np.int32), dtype=wp.int32, device='cpu')
     context = LaunchContext.current('cpu')
@@ -296,7 +296,7 @@ def test_hull_illustration_uses_its_own_canonical_sampler_draws_and_salt():
     np.testing.assert_array_equal(data['grid_ids'], scratch['used'].numpy())
     np.testing.assert_array_equal(data['source_sampler_points'],
         data['grid_origins'].astype(np.float32)+data['source_sampler_noise'])
-    from track_gen._src.warp_generate_hull import _midpoint_displace_dyn_k
+    from track_gen._kernels.warp_generate_hull import _midpoint_displace_dyn_k
     from track_gen.exec import LaunchContext
     ordered = wp.array(data['ordered'], dtype=wp.vec2f, device='cpu')
     count = wp.array([10], dtype=wp.int32, device='cpu')

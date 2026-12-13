@@ -360,7 +360,7 @@ def test_posed_frames_need_no_check_crossing_always():
     assert _bytes(seq) == _bytes(a.generate())
     assert np.any(seq.half_size.numpy() != 0.0)                     # real bars
     # ... checked as the PR11 kernel with the crossing check on decides.
-    from track_gen._src import warp_gate
+    from track_gen._kernels import warp_gate
 
     vp = dict(_ref(width, "validity").params or {})
     G = seq.position.shape[0] // E

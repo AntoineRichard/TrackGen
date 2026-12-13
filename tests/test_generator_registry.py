@@ -7,7 +7,7 @@ from track_gen.plugin import GeneratorSpec, registry as reg
 def test_bezier_is_registered():
     # Roadmap PR13c: the built-in track generators are generator Stages (like repulsive
     # since PR12); the frozen legacy entry points stay importable.
-    from track_gen._src import builtin_params, warp_generate
+    from track_gen._kernels import builtin_params, warp_generate
     from track_gen.plugin.stage import _is_stage
 
     assert "bezier" in reg.available("generator")
@@ -72,10 +72,10 @@ def test_generator_scratch_names_do_not_shadow_inflate_buffers(plugin_registry):
     import numpy as np
     import warp as wp
 
-    from track_gen._src import warp_generate
-    from track_gen._src.rng_utils import PerEnvSeededRNG
-    from track_gen._src.track_generator import TrackGenerator
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._kernels import warp_generate
+    from track_gen._kernels.rng_utils import PerEnvSeededRNG
+    from track_gen._facades.track_generator import TrackGenerator
+    from track_gen._types import TrackGenConfig
 
     E = 4
     cfg = TrackGenConfig(num_envs=E, device="cpu")
@@ -112,11 +112,11 @@ def test_generator_scratch_names_do_not_shadow_inflate_buffers(plugin_registry):
 
 
 def test_track_generator_uses_constructor_resolved_generator(plugin_registry):
-    from track_gen._src.rng_utils import PerEnvSeededRNG
-    from track_gen._src.track_generator import TrackGenerator
-    from track_gen._src.types import TrackGenConfig
+    from track_gen._kernels.rng_utils import PerEnvSeededRNG
+    from track_gen._facades.track_generator import TrackGenerator
+    from track_gen._types import TrackGenConfig
 
-    from track_gen._src import warp_generate
+    from track_gen._kernels import warp_generate
 
     cfg = TrackGenConfig(num_envs=1, device="cpu")
     rng = PerEnvSeededRNG(seeds=0, num_envs=1, device="cpu")

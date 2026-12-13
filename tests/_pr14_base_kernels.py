@@ -16,14 +16,23 @@ from __future__ import annotations
 
 import warp as wp
 
-from track_gen._src.checkpoints import _seg_at_arc
-from track_gen._src.collision_geom import (_box_corner, _closest_on_seg, _crossing,
-                                           _is_nan3, _pick4, _plane_pass,
-                                           _point_to_local_box_dist, _quat_yaw, _rot2,
-                                           _safe_normalize2, _safe_normalize3,
-                                           _seg_hits_aabb)
-from track_gen._src.course_line import _cr_point
-from track_gen._src.runtime import _BIG
+from track_gen.checkpoints import _seg_at_arc
+from track_gen._kernels.collision_geom import (
+    _box_corner,
+    _closest_on_seg,
+    _crossing,
+    _is_nan3,
+    _pick4,
+    _plane_pass,
+    _point_to_local_box_dist,
+    _quat_yaw,
+    _rot2,
+    _safe_normalize2,
+    _safe_normalize3,
+    _seg_hits_aabb,
+)
+from track_gen._kernels.course_line import _cr_point
+from track_gen._types.runtime import _BIG
 
 #: kernel name (in the library) -> its frozen base copy.
 BASE_KERNELS: dict = {}

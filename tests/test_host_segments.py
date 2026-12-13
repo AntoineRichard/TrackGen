@@ -33,8 +33,8 @@ from tests import _bounded_toys as T
 from tests._fake_cuda import FakeCuda, FakeStream
 from tests._plugin_toys import TOY_CIRCLE, toy_circle_alloc_scratch, toy_circle_generate
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import runtime
-from track_gen._src.gate_generator import GateGenerator
+from track_gen._types import runtime
+from track_gen._facades.gate_generator import GateGenerator
 from track_gen.exec import CaptureError, GraphRunner, LaunchContext, NotCapturableError
 from track_gen.exec import runner as runner_mod
 from track_gen.exec.runner import _BodyPart, _SegmentedBody

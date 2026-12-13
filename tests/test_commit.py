@@ -19,10 +19,10 @@ from tests._pr13d_delta import assert_latch_block
 from tests._stage_toys import KMAX, register
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from track_gen.pipeline import _legacy_inflate as warp_pipeline
-from track_gen._src.checkpoints import CheckpointSampler
-from track_gen._src.collision import CollisionChecker
-from track_gen._src.localize import TrackLocalizer
-from track_gen._src.props import PropSampler
+from track_gen.checkpoints import CheckpointSampler
+from track_gen.collision import CollisionChecker
+from track_gen.localize import TrackLocalizer
+from track_gen.props import PropSampler
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import BatchSpec, PipelineSpec, PlanError, build, presets
 from track_gen.plugin import registry

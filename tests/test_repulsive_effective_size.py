@@ -7,7 +7,7 @@ import warp as wp
 
 from tests.conftest import DEVS
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src.repulsive_clearance import RepulsiveBarriers, publish_barriers_k
+from track_gen._kernels.repulsive_clearance import RepulsiveBarriers, publish_barriers_k
 from track_gen.exec import LaunchContext
 from track_gen.testing.capture import result_arrays
 from track_gen.testing.contract import no_allocation, no_host_sync

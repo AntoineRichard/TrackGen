@@ -62,10 +62,10 @@ import warp as wp  # noqa: E402
 import track_gen.exec as tg_exec  # noqa: E402
 from tests import _bounded_toys  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
-from track_gen._src import runtime as tg_runtime  # noqa: E402
-from track_gen._src import warp_pipeline  # noqa: E402
-from track_gen._src.gate_generator import GateGenerator  # noqa: E402
-from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen._types import runtime as tg_runtime  # noqa: E402
+from track_gen._kernels import warp_pipeline  # noqa: E402
+from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
+from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.exec import _compat as tg_compat  # noqa: E402
 from track_gen.exec import context as tg_context  # noqa: E402

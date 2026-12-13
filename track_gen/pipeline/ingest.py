@@ -185,7 +185,7 @@ def load_centerlines(target, xy, *, count=None, z=None, half_width=None,
             attribute; the sizing check.
         track_gen.exec.CaptureError: called inside a capture (before any work).
     """
-    from .._src.types import _refuse_capture  # noqa: PLC0415
+    from ..results import _refuse_capture  # noqa: PLC0415
     from ..exec import _compat  # noqa: PLC0415
     from ..exec.context import LaunchContext  # noqa: PLC0415
 

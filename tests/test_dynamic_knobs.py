@@ -64,14 +64,14 @@ from tests._pr13d_delta import (ELEVATION_LATCHES, GENERATOR_LATCHES,
 from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
                        TrackGenerator)
 from track_gen import plugin
-from track_gen._src import builtin_params as bp
-from track_gen._src import warp_generate as wg_bezier
-from track_gen._src import warp_generate_checkpoint as wg_checkpoint
-from track_gen._src import warp_generate_hull as wg_hull
-from track_gen._src import warp_generate_polar as wg_polar
-from track_gen._src import warp_generate_voronoi as wg_voronoi
-from track_gen._src import warp_pipeline, warp_zprofile
-from track_gen._src.builtin_stage import run_view
+from track_gen._kernels import builtin_params as bp
+from track_gen._kernels import warp_generate as wg_bezier
+from track_gen._kernels import warp_generate_checkpoint as wg_checkpoint
+from track_gen._kernels import warp_generate_hull as wg_hull
+from track_gen._kernels import warp_generate_polar as wg_polar
+from track_gen._kernels import warp_generate_voronoi as wg_voronoi
+from track_gen._kernels import warp_pipeline, warp_zprofile
+from track_gen._kernels.builtin_stage import run_view
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import PlanError, StageRef, build, legacy, presets
 from track_gen.plugin import GeneratorSpec, registry
@@ -886,7 +886,7 @@ LAUNCH_TABLE = {
 
 
 def _rows(trace) -> list:
-    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._src."), r.dim, r.scalars) for r in trace]
+    return [(r.op, r.kernel.replace("tests._reference_generators.", "track_gen._kernels."), r.dim, r.scalars) for r in trace]
 
 
 
