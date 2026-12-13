@@ -70,11 +70,11 @@ def test_speed_profile_validation():
 
 def test_speed_profile_oracle_and_feasibility_on_generated_tracks():
     """Warp profile vs numpy oracle + accel/brake feasibility (cpu)."""
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     E = 4
     a_lat, a_acc, a_brk, cap = 3.0, 1.5, 2.5, 1.2
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
     track = gen.generate()
     valid = track.valid.numpy()
     counts = track.count.numpy()
@@ -134,11 +134,11 @@ def test_degenerate_envs_yield_nan_rows():
 
 def test_speed_profile_zero_accel_and_zero_brake_edges():
     """a_accel=0 / a_brake=0 vs the oracle, plus the collapse-to-min law."""
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     E = 4
     a_lat, cap = 3.0, 1.2
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
     track = gen.generate()
     valid = track.valid.numpy()
     counts = track.count.numpy()

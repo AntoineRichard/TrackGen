@@ -36,10 +36,10 @@ def test_truncation_flag():
 
 
 def test_matches_oracle_on_generated_tracks():
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device="cpu"))
     track = gen.generate()
     valid = track.valid.numpy()
     counts = track.count.numpy()

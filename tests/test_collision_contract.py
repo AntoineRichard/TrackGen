@@ -92,10 +92,10 @@ def test_segments_sees_track_buffer_updates_without_rebind():
 def test_generated_tracks_property_oracle():
     """Random boxes vs the numpy oracle on REAL generated tracks (cpu)."""
     from tests import _collision_oracle as oracle
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=123, num_envs=E, device="cpu"))
     track = gen.generate()
     valid = track.valid.numpy()
     counts = track.count.numpy()

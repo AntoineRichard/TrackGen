@@ -29,7 +29,8 @@ pytestmark = [
 
 import warp as wp  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen._types import TrackGenConfig  # noqa: E402
+from track_gen import presets  # noqa: E402
+from track_gen.pipeline import PipelineSpec  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
@@ -39,7 +40,7 @@ from track_gen.results import Track  # noqa: E402
 # non-capturable generator runs eagerly and would attempt an illegal capture here.
 # test_noncapturable_generators_excluded guards that they stay excluded. Every shipped
 # generator is capturable (repulsive since its freeze became absorbing). describe() reads
-# the flag of a GeneratorSpec and of a Stage generator alike.
+# the flag of every registered Stage generator.
 _ALL_GENERATORS = [
     n for n in registry.available("generator") if n != "external" and registry.describe("generator", n).capturable
 ]
@@ -54,13 +55,16 @@ _GEN_OVERRIDES = {
 }
 
 
-def _cfg(E: int, relax_iters: int = 20, generator: str = "bezier") -> TrackGenConfig:
+def _spec(E: int, relax_iters: int = 20, generator: str = "bezier",
+          relax_extra: dict | None = None) -> PipelineSpec:
     # Modest iters keep the test fast; the capture mechanism is independent of count.
-    # constant_spacing is the only supported mode; N_max large enough for every env.
-    return TrackGenConfig(
-        num_envs=E, device="cuda:0", spacing=0.6, N_max=256,
-        relax_solver="xpbd",
-        relax_iters=relax_iters,
+    # constant_spacing is the only supported mode; n_max large enough for every env.
+    relax_params = {"relax_iters": relax_iters}
+    if relax_extra:
+        relax_params.update(relax_extra)
+    return presets.track(
+        num_envs=E, device="cuda:0", spacing=0.6, n_max=256,
+        relax=("xpbd", relax_params),
         generator=generator, **_GEN_OVERRIDES.get(generator, {}),
     )
 
@@ -129,14 +133,14 @@ def test_autocapture_replay_matches_eager(gen_name: str):
     """First generate() captures; second generate() replays; result == eager _run()."""
     # (construction already ran one real eager pass; it never self-captures)
     E = 64
-    cfg = _cfg(E, generator=gen_name)
+    spec = _spec(E, generator=gen_name)
 
     # Build an eager reference using gen._run() directly (same seeds as the captured run).
     rng = _make_rng(E, seed=42)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
 
     # Seed the buffer and run eager once for the reference.
-    wp.copy(gen._seed_buf, rng.seeds_warp)
+    wp.copy(gen.program.seed, rng.seeds_warp)
     gen._run()
     wp.synchronize()
     ref = _clone_track(gen._track)
@@ -172,11 +176,11 @@ def test_autocapture_replay_matches_eager(gen_name: str):
 def test_autocapture_replay_matches_eager_with_odd_relax_iters():
     """Odd XPBD iteration counts keep the graph-captured ping-pong final copy correct."""
     E = 16
-    cfg = _cfg(E, relax_iters=21)
+    spec = _spec(E, relax_iters=21)
     rng = _make_rng(E, seed=84)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
 
-    wp.copy(gen._seed_buf, rng.seeds_warp)
+    wp.copy(gen.program.seed, rng.seeds_warp)
     gen._run()
     wp.synchronize()
     ref = _clone_track(gen._track)
@@ -189,13 +193,13 @@ def test_autocapture_replay_matches_eager_with_odd_relax_iters():
 def test_autocapture_replay_matches_eager_with_cached_separation():
     """Cached XPBD separation keeps graph replay equivalent to eager execution."""
     E = 16
-    cfg = _cfg(E, relax_iters=9)
-    cfg = replace(cfg, relax_sep_every=3, relax_sep_cache_slots=8,
-                  relax_sep_cache_skin=0.0)
+    spec = _spec(E, relax_iters=9,
+                 relax_extra={"relax_sep_every": 3, "relax_sep_cache_slots": 8,
+                              "relax_sep_cache_skin": 0.0})
     rng = _make_rng(E, seed=126)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
 
-    wp.copy(gen._seed_buf, rng.seeds_warp)
+    wp.copy(gen.program.seed, rng.seeds_warp)
     gen._run()
     wp.synchronize()
     ref = _clone_track(gen._track)
@@ -208,14 +212,14 @@ def test_autocapture_replay_matches_eager_with_cached_separation():
 def test_eager_path_unaffected():
     """generate() on cuda returns full-size buffers."""
     E = 16
-    cfg = _cfg(E)
+    spec = _spec(E)
     rng = _make_rng(E, seed=7)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     t = gen.generate(E)
     torch.cuda.synchronize()
     center_t = wp.to_torch(t.center)
-    assert center_t.shape[0] == E * cfg.N_max, \
-        f"center flat size mismatch: {center_t.shape[0]} != {E * cfg.N_max}"
+    assert center_t.shape[0] == E * spec.batch.n_max, \
+        f"center flat size mismatch: {center_t.shape[0]} != {E * spec.batch.n_max}"
 
 
 def test_captured_graph_reads_live_seed_buffer():
@@ -229,19 +233,19 @@ def test_captured_graph_reads_live_seed_buffer():
     graph) would produce the seed-A result instead and fail this test.
     """
     E = 32
-    cfg = _cfg(E)
+    spec = _spec(E)
 
     # Build eager reference for seed-set B.
     rngB = _make_rng(E, seed=999)
-    genB = TrackGenerator(cfg, rngB)
-    wp.copy(genB._seed_buf, rngB.seeds_warp)
+    genB = TrackGenerator(spec, rngB)
+    wp.copy(genB.program.seed, rngB.seeds_warp)
     genB._run()
     wp.synchronize()
     ref_b = _clone_track(genB._track)
 
     # Capture genA with seed-set A (different seeds).
     rngA = _make_rng(E, seed=111)
-    genA = TrackGenerator(cfg, rngA)
+    genA = TrackGenerator(spec, rngA)
     genA.generate(E)  # first call: captures genA.graph with seed-set A
     torch.cuda.synchronize()
     assert genA.graph is not None

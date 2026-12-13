@@ -296,13 +296,10 @@ def test_an_anchors_generator_attribute_reaches_the_gates_by_index():
         np.testing.assert_array_equal(tag[e, :count[e]], np.arange(count[e]) % 3)
         assert np.all(tag[e, count[e]:] == -1)
     assert gen.program.attributes["acme.tag"].interp is None
-    # through the flat config as well (GateGenConfig)
-    from track_gen import GateGenConfig
-
-    cfg = GateGenerator(GateGenConfig(device=DEV, num_envs=E, generator="acme.tagged",
-                                      max_gates=toys.TAG_A), _rng())
-    assert "carry_attributes" in cfg.program.spec.ids
-    got = cfg._gate_sequence.attributes["acme.tag"].numpy().reshape(E, -1)
+    # with an explicit max_gates as well
+    explicit = GateGenerator(_gates(generator="acme.tagged", max_gates=toys.TAG_A), _rng())
+    assert "carry_attributes" in explicit.program.spec.ids
+    got = explicit._gate_sequence.attributes["acme.tag"].numpy().reshape(E, -1)
     for e in range(E):
         np.testing.assert_array_equal(got[e, :count[e]], tag[e, :count[e]])
 

@@ -38,7 +38,7 @@ import torch
 
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
@@ -119,13 +119,32 @@ def render(envs=6, seed=0, out=None, dpi=150, cell_in=2.6, device="cpu"):
 
     first_env = None
     for row, (profile, knobs) in enumerate(PROFILES):
-        config = TrackGenConfig(device=device, num_envs=envs, z_profile=profile,
-                                z_base=Z_BASE, z_min=Z_MIN, z_max=Z_MAX,
-                                z_max_step=Z_MAX_STEP,
-                                z_noise_amplitude=Z_NOISE_AMPLITUDE,
-                                z_control_points=Z_CONTROL_POINTS)
+        if profile == "flat":
+            spec = presets.track(device=device, num_envs=envs, elevation="flat",
+                                 z_base=Z_BASE)
+        elif profile == "uniform":
+            spec = presets.track(device=device, num_envs=envs,
+                                 elevation=("uniform", {
+                                     "z_min": Z_MIN, "z_max": Z_MAX,
+                                     "z_control_points": Z_CONTROL_POINTS,
+                                 }))
+        elif profile == "random_walk":
+            spec = presets.track(device=device, num_envs=envs,
+                                 elevation=("random_walk", {
+                                     "z_base": Z_BASE, "z_min": Z_MIN, "z_max": Z_MAX,
+                                     "z_max_step": Z_MAX_STEP,
+                                     "z_control_points": Z_CONTROL_POINTS,
+                                 }))
+        elif profile == "noise":
+            spec = presets.track(device=device, num_envs=envs,
+                                 elevation=("noise", {
+                                     "z_base": Z_BASE, "z_min": Z_MIN, "z_max": Z_MAX,
+                                     "z_noise_amplitude": Z_NOISE_AMPLITUDE,
+                                 }))
+        else:
+            spec = presets.track(device=device, num_envs=envs, elevation=profile)
         rng = make_rng(envs, seed=seed, device=device)
-        track = TrackGenerator(config, rng).generate()
+        track = TrackGenerator(spec, rng).generate()
 
         valid_np = wp.to_torch(track.valid).bool().cpu().numpy()
         valid_e = np.flatnonzero(valid_np)

@@ -17,7 +17,7 @@ pytest.importorskip("warp")
 import warp as wp
 
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen._types import TrackGenConfig
+from track_gen import presets
 from track_gen.results import Track
 from track_gen._facades.track_generator import TrackGenerator
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
@@ -38,10 +38,10 @@ def test_generate_tracks_e2e(dev):
     # N_max=512 sits above the max -> no truncation and the NaN-padding tail is exercised.
     N_max = 512
     hw = 0.03
-    config = TrackGenConfig(num_envs=E, half_width=hw, N_max=N_max, device=dev)
+    spec = presets.track(num_envs=E, half_width=hw, n_max=N_max, device=dev)
 
     rng = PerEnvSeededRNG(seeds=42, num_envs=E, device=dev)
-    gen = TrackGenerator(config, rng)
+    gen = TrackGenerator(spec, rng)
     track = gen.generate(E)
 
     # --- type + shapes (all arrays padded to N_max; count varies per env) ---

@@ -25,9 +25,7 @@ pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 wp.init()
 
-from track_gen._types import TrackGenConfig  # noqa: E402
-from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets  # noqa: E402
 
 
 def _compactness(pts: np.ndarray) -> np.ndarray:
@@ -41,17 +39,17 @@ def _compactness(pts: np.ndarray) -> np.ndarray:
 
 
 def _run(seed: int = 0, E: int = 64, **overrides):
-    cfg = TrackGenConfig(generator="checkpoint", device="cpu", num_envs=E, **overrides)
+    spec = presets.track(generator="checkpoint", device="cpu", num_envs=E, **overrides)
     rng = PerEnvSeededRNG(seeds=seed, num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     track = gen.generate(E)
-    return cfg, gen, track
+    return spec, gen, track
 
 
 def test_checkpoint_e2e_reasonable_yield():
     """After the full pipeline (generate + inflate), a reasonable fraction is valid (the
     count range is the conformance kit's output.count check)."""
-    cfg, gen, track = _run()
+    spec, gen, track = _run()
     valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     # Reasonable yield: the checkpoint generator is always gen-valid; the pipeline's
     # inflate / relaxation gate sets the final valid fraction.
@@ -66,8 +64,8 @@ def test_checkpoint_shape_variety_non_degenerate():
     characteristic ~0.58 organic shape compactness. Compactness 1.0 == circle (degenerate).
     """
     E = 512
-    cfg, gen, track = _run(seed=0, E=E, relax_iters=40)
-    N_max = int(cfg.N_max)
+    spec, gen, track = _run(seed=0, E=E, relax=("xpbd", {"relax_iters": 40}))
+    N_max = int(spec.batch.n_max)
     center = wp.to_torch(track.center).cpu().numpy().reshape(E, N_max, 3)[..., :2]
     count = wp.to_torch(track.count).cpu().numpy().astype(int)
     valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
@@ -95,15 +93,17 @@ def test_checkpoint_clip_fallback_yields_at_least_no_clip():
     E = 256
 
     def _valid_frac(clip: bool) -> float:
-        cfg = TrackGenConfig(
+        spec = presets.track(
             generator="checkpoint",
             device="cpu",
             num_envs=E,
-            checkpoint_best_of_k=1,
-            checkpoint_clip_fallback=clip,
+            generator_params={
+                "checkpoint_best_of_k": 1,
+                "checkpoint_clip_fallback": clip,
+            },
         )
         rng = PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")
-        gen = TrackGenerator(cfg, rng)
+        gen = TrackGenerator(spec, rng)
         track = gen.generate(E)
         valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
         return float(valid.mean())

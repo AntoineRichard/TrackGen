@@ -39,7 +39,7 @@ import torch
 
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.heightfield import HeightFieldBaker
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
@@ -113,11 +113,27 @@ def render(envs=12, seed=0, out=None, dpi=150, cell_in=2.4, resolution=96,
     if out is None:
         out = os.path.join(OUT_DIR, "tracks_3d.png")
 
-    config = TrackGenConfig(device=device, num_envs=envs, z_profile=z_profile,
-                            z_base=z_base, z_min=z_min, z_max=z_max,
-                            z_max_step=z_max_step)
+    if z_profile == "flat":
+        elev, flat_z_base = "flat", z_base
+    elif z_profile == "uniform":
+        elev, flat_z_base = ("uniform", {"z_min": z_min, "z_max": z_max}), 0.0
+    elif z_profile == "random_walk":
+        elev, flat_z_base = (
+            "random_walk",
+            {"z_base": z_base, "z_min": z_min, "z_max": z_max, "z_max_step": z_max_step},
+        ), 0.0
+    elif z_profile == "noise":
+        elev, flat_z_base = (
+            "noise",
+            {"z_base": z_base, "z_min": z_min, "z_max": z_max},
+        ), 0.0
+    else:
+        elev, flat_z_base = z_profile, 0.0
+
+    spec = presets.track(device=device, num_envs=envs, elevation=elev,
+                         z_base=flat_z_base)
     rng = make_rng(envs, seed=seed, device=device)
-    track = TrackGenerator(config, rng).generate()
+    track = TrackGenerator(spec, rng).generate()
 
     hf = HeightFieldBaker(track, resolution).bake()
 

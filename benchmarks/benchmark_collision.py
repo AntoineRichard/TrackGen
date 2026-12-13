@@ -11,7 +11,7 @@ the centerline, and reports:
   (distance error, OOB-flag agreement, nearest/normal deviation).
 
 ``--racing`` switches to the racing near-edge mode: bezier tracks at
-``scale=17``, ``half_width=0.5``, ``N_max=512`` (seeds 1000000 + env), a
+``scale=17``, ``half_width=0.5``, ``n_max=512`` (seeds 1000000 + env), a
 0.46 x 0.34 m car box placed near the edges (lateral offset U(-0.8, 0.8) m,
 heading error U(-0.6, 0.6) rad) and R=256 grids. It reports the query time
 per CUDA-graph replay (GPU events) and the sdf OOB-flag agreement with the
@@ -32,7 +32,7 @@ import numpy as np
 import torch
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.collision import CollisionChecker
 
 
@@ -101,8 +101,8 @@ def run_collision_benchmark(E=8192, B=8, device="cuda", sdf_resolution=128,
         device = "cpu"
     is_cuda = device == "cuda"
 
-    cfg = TrackGenConfig(device=device, num_envs=E)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seed, num_envs=E, device=device))
+    spec = presets.track(device=device, num_envs=E)
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seed, num_envs=E, device=device))
     t0 = time.perf_counter()
     track = gen.generate()
     gen_s = time.perf_counter() - t0
@@ -156,7 +156,7 @@ def run_collision_benchmark(E=8192, B=8, device="cuda", sdf_resolution=128,
     return m
 
 
-RACING = dict(generator="bezier", scale=17.0, half_width=0.5, N_max=512)
+RACING = dict(generator="bezier", scale=17.0, half_width=0.5, n_max=512)
 RACING_HALF_EXTENTS = (0.23, 0.17)  # a 0.46 x 0.34 m car box
 RACING_SEED0 = 1_000_000
 
@@ -165,8 +165,8 @@ def racing_tracks(E, device, seed0=RACING_SEED0):
     """Racing-config track batch, env ``e`` seeded with ``seed0 + e``."""
     seeds = wp.array(np.arange(seed0, seed0 + E, dtype=np.int32),
                      dtype=wp.int32, device=device)
-    cfg = TrackGenConfig(num_envs=E, device=device, **RACING)
-    return TrackGenerator(cfg, PerEnvSeededRNG(seeds, E, device)).generate()
+    spec = presets.track(num_envs=E, device=device, **RACING)
+    return TrackGenerator(spec, PerEnvSeededRNG(seeds, E, device)).generate()
 
 
 def near_edge_boxes(track, E, B, rng, half_extents=RACING_HALF_EXTENTS,

@@ -139,27 +139,28 @@ def _crossing_locations(points, expected):
 
 
 def _capture_one(name, seed, config, *, illustrative_inputs=False):
-    from track_gen import TrackGenConfig, TrackGenerator
+    from track_gen import TrackGenerator
     from track_gen.exec import LaunchContext
     from track_gen.ops.geometry import _self_intersections_by_i_k, _angle_sort_k
     from track_gen.ops.sampling import _sample_grid_points_launch
     from track_gen._kernels.warp_generate import CORNER_SALT
     from track_gen._kernels.warp_generate_hull import POINT_SALT, POINT_SALT_OFFSET
     from track_gen.testing.capture import result_arrays
+    from viz.render_generator_guide import _build_track_spec, _flat_config
 
-    fields = {field.name for field in dataclasses.fields(TrackGenConfig)}
-    options = {key: value for key, value in config.items() if key in fields}
-    options.update(generator=name, num_envs=1, device='cpu', on_invalid='keep')
-    cfg = TrackGenConfig(**options)
+    spec = _build_track_spec(name, num_envs=1, overrides=config, on_invalid='keep')
     seeds = wp.array([seed], dtype=wp.int32, device='cpu')
-    gen = TrackGenerator(cfg, seeds=seeds)
+    gen = TrackGenerator(spec, seeds=seeds)
     track = gen.generate()
-    stage = next(ref for ref in gen.program.spec.stages if ref.slot_id == 'generator')
-    parameters = dataclasses.asdict(stage.params)
+    parameters = dataclasses.asdict(gen.params['generator'].params)
     for field in ('size', 'min_num_points', 'rad', 'handle_clamp_frac', 'hull_displacement'):
         if field in parameters:
             value = gen.params['generator'].in_effect(field).numpy()[0]
             parameters[field] = int(value) if field == 'min_num_points' else float(value)
+    scale = float(spec.batch.scale)
+    max_num_points = int(parameters['max_num_points'])
+    num_points = int(gen.program.tap('raw.xy').shape[0])
+    n_max = gen.n_max
     scratch = gen.program._gen_scratch.scratch
     scratch = {key.rsplit('/', 1)[-1]: value for key, value in scratch.items()}
     n = int(scratch['gen_count' if name == 'bezier' else 'count'].numpy()[0])
@@ -176,8 +177,8 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
         sampler_salt = CORNER_SALT if name == 'bezier' else POINT_SALT
         sampler_offset = 0 if name == 'bezier' else POINT_SALT_OFFSET
         candidate = scratch['gen_rs'] if name == 'bezier' else gen.program.tap('raw.xy')
-        noise = wp.empty(cfg.max_num_points, dtype=wp.vec2f, device='cpu')
-        noise_ids = wp.empty(cfg.max_num_points, dtype=wp.int32, device='cpu')
+        noise = wp.empty(max_num_points, dtype=wp.vec2f, device='cpu')
+        noise_ids = wp.empty(max_num_points, dtype=wp.int32, device='cpu')
 
     class Observer:
         def __getattr__(self, key):
@@ -191,7 +192,7 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
                 # Reuse the sampler itself with its grid term zeroed, so the exact
                 # original RNG noise is retained rather than recovered by subtraction.
                 _sample_grid_points_launch(base, gen.program.seed, sampler_salt, sampler_offset,
-                    cfg.max_num_points, 8, 0., cfg.scale, noise_ids, noise,
+                    max_num_points, 8, 0., scale, noise_ids, noise,
                     size=gen.params['generator'].in_effect('size'))
                 np.testing.assert_array_equal(ids, noise_ids.numpy())
                 draws = noise.numpy().copy()
@@ -206,7 +207,7 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
                     and (not illustrative_inputs or inputs[0].ptr == candidate.ptr)):
                 if observed:
                     raise AssertionError('expected one generator crossing check')
-                observed['smooth_raw'] = inputs[0].numpy().reshape(1, cfg.num_points, 2)[0].copy()
+                observed['smooth_raw'] = inputs[0].numpy().reshape(1, num_points, 2)[0].copy()
                 key = 'gen_dense' if name == 'bezier' else 'dense'
                 observed['smooth_dense'] = _finite(scratch[key].numpy().reshape(1, -1, 2)[0]).copy()
             return base.launch(kernel, dim, inputs, outputs, **kwargs)
@@ -230,7 +231,7 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
         assert before == {key: value.numpy().tobytes() for key, value in result_arrays(track).items()}
     if not observed:
         raise AssertionError('the generator crossing check was not observed')
-    raw = gen.program.tap('raw.xy').numpy().reshape(1, cfg.num_points, 2)[0].copy()
+    raw = gen.program.tap('raw.xy').numpy().reshape(1, num_points, 2)[0].copy()
 
     def points(key, count):
         return scratch[key].numpy().reshape(1, -1, 2)[0, :count].copy()
@@ -242,22 +243,22 @@ def _capture_one(name, seed, config, *, illustrative_inputs=False):
     cells, pitch = int(1./(2.*distance)), 2.*distance
     size = np.float32(parameters['size'])
     origins = np.stack([ids % cells, ids // cells], axis=1).astype(np.float32)
-    origins = ((origins*np.float32(pitch))*np.float32(cfg.scale))*size
+    origins = ((origins*np.float32(pitch))*np.float32(scale))*size
     crossings = int(scratch['gen_crossers' if name == 'bezier' else 'crossers'].numpy()[0])
     locations, crossing_pairs = _crossing_locations(observed['smooth_raw'], crossings)
     count = int(track.count.numpy()[0])
-    data = dict(name=name, seed=int(seed), config=dataclasses.asdict(cfg), parameters=parameters, sampled=sampled,
+    data = dict(name=name, seed=int(seed), config=_flat_config(gen), parameters=parameters, sampled=sampled,
                 ordered=ordered, grid_ids=ids, grid_origins=origins.astype(np.float64),
-                grid_cells_per_side=cells, grid_pitch=pitch*float(cfg.scale)*float(size),
-                grid_scale=float(cfg.scale)*float(size),
+                grid_cells_per_side=cells, grid_pitch=pitch*scale*float(size),
+                grid_scale=scale*float(size),
                 offset_vectors=sampled.astype(np.float64)-origins,
-                offset_bound=.5*float(cfg.scale)*float(size),
+                offset_bound=.5*scale*float(size),
                 raw=raw, smooth_crossings=crossings, crossing_points=locations,
                 crossing_pairs=crossing_pairs, final_count=count,
                 final_valid=bool(track.valid.numpy()[0]), final_fail=int(track.fail_mask.numpy()[0]),
-                final_center=track.center.numpy().reshape(1, cfg.N_max, 3)[0, :count, :2].copy(),
-                final_inner=track.inner.numpy().reshape(1, cfg.N_max, 3)[0, :count, :2].copy(),
-                final_outer=track.outer.numpy().reshape(1, cfg.N_max, 3)[0, :count, :2].copy(),
+                final_center=track.center.numpy().reshape(1, n_max, 3)[0, :count, :2].copy(),
+                final_inner=track.inner.numpy().reshape(1, n_max, 3)[0, :count, :2].copy(),
+                final_outer=track.outer.numpy().reshape(1, n_max, 3)[0, :count, :2].copy(),
                 observation_preserves_outputs=not illustrative_inputs,
                 illustrative_inputs=illustrative_inputs, production_sampler_unchanged=True, **observed)
     if name == 'hull':

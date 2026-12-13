@@ -1,22 +1,22 @@
 import numpy as np
 
+from track_gen import presets
 from track_gen.props import PropSampler
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
 from track_gen._facades.track_generator import TrackGenerator
-from track_gen._types import TrackGenConfig
 
 E = 4
 
 
 def _track(**kw):
-    cfg = TrackGenConfig(device="cpu", num_envs=E, **kw)
+    spec = presets.track(device="cpu", num_envs=E, **kw)
     rng = PerEnvSeededRNG(seeds=7, num_envs=E, device="cpu")
-    return TrackGenerator(cfg, rng).generate()
+    return TrackGenerator(spec, rng).generate()
 
 
 def test_prop_positions_sit_on_lifted_boundary():
-    track = _track(z_profile="noise", z_base=1.0, z_noise_amplitude=0.4,
-                   z_min=0.2, z_max=2.0)
+    track = _track(elevation=("noise", {"z_base": 1.0, "z_noise_amplitude": 0.4,
+                                        "z_min": 0.2, "z_max": 2.0}))
     props = PropSampler(track, spacing=0.15, boundary="outer",
                         mode="points").sample()
     E_ = E

@@ -15,10 +15,11 @@ import numpy as np
 import pytest
 import warp as wp
 
+from tests._oracle.config import OracleConfig
 from tests._pr13d_delta import assert_latch_block
+from tests._reference_generators import _legacy_inflate as warp_pipeline
 from tests._stage_toys import KMAX, register
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen.pipeline import _legacy_inflate as warp_pipeline
+from track_gen import PerEnvSeededRNG, TrackGenerator
 from track_gen.checkpoints import CheckpointSampler
 from track_gen.collision import CollisionChecker
 from track_gen.localize import TrackLocalizer
@@ -287,13 +288,13 @@ def test_the_utilities_take_their_degenerate_paths_on_a_poisoned_env():
 def test_build_into_a_complete_out_track_binds_fail_mask():
     spec = _spec()
     ref = build(spec, seeds=5).result
-    out = warp_pipeline._inflate_warp_alloc(TrackGenConfig(device=DEV, num_envs=E))[0]
+    out = warp_pipeline._inflate_warp_alloc(OracleConfig(device=DEV, num_envs=E))[0]
     p = build(spec, seeds=5, out=out)
     assert p.result is out and p.tap("valid.fail") is out.fail_mask
     assert dict(out.fail_bits) == dict(p.fail_bits)
     for f in FIELDS:
         assert getattr(out, f).numpy().tobytes() == getattr(ref, f).numpy().tobytes(), f
-    corrupted = warp_pipeline._inflate_warp_alloc(TrackGenConfig(device=DEV, num_envs=E))[0]
+    corrupted = warp_pipeline._inflate_warp_alloc(OracleConfig(device=DEV, num_envs=E))[0]
     corrupted.fail_mask = None
     with pytest.raises(ValueError, match=r"out\.fail_mask is None"):
         build(spec, out=corrupted)

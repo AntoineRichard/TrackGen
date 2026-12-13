@@ -19,8 +19,8 @@ pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 wp.init()
 
-from track_gen import PerEnvSeededRNG  # noqa: E402
-from track_gen._facades.track_generator import Track, TrackGenConfig, TrackGenerator  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, Track, TrackGenerator, presets  # noqa: E402
 from track_gen._kernels import warp_generate_hull  # noqa: E402
 from tests._warp_compare import self_intersections, to_t  # noqa: E402
 
@@ -36,12 +36,12 @@ def test_hull_end_to_end(dev):
     """generate(generator='hull') -> a high valid yield under the default hull
     displacement setting."""
     E, N_max = 64, 256
-    cfg = TrackGenConfig(
-        generator="hull", num_envs=E, num_points=128, N_max=N_max,
+    spec = presets.track(
+        generator="hull", num_envs=E, num_points=128, n_max=N_max,
         half_width=0.1, device=dev,
     )
     rng = _make_rng(E, device=dev)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
 
     track = gen.generate(E)
     assert isinstance(track, Track)
@@ -54,7 +54,7 @@ def test_hull_generation_polygon_fallback_removes_self_crossers(dev):
     """The hull first-stage generator should mirror bezier's fallback contract: every env is
     gen-valid, finite, and nearly always simple before relaxation/inflation."""
     E = 256
-    cfg = TrackGenConfig(generator="hull", num_envs=E, num_points=128, device=dev)
+    cfg = OracleConfig(generator="hull", num_envs=E, num_points=128, device=dev)
     # The frozen legacy entry points (the registered "hull" is a Stage since PR13c).
     scratch = warp_generate_hull._alloc_hull_scratch(cfg)
 
@@ -80,9 +80,9 @@ def test_hull_differs_from_bezier_cpu():
     """The midpoint-displacement layer makes hull geometrically distinct from bezier (it did
     not collapse toward the plain angle-sort / bezier shape)."""
     E = 32
-    base = dict(num_envs=E, num_points=128, N_max=256, device="cpu")
-    gb = TrackGenerator(TrackGenConfig(generator="bezier", **base), _make_rng(E, device="cpu"))
-    gh = TrackGenerator(TrackGenConfig(generator="hull", **base), _make_rng(E, device="cpu"))
+    base = dict(num_envs=E, num_points=128, n_max=256, device="cpu")
+    gb = TrackGenerator(presets.track(generator="bezier", **base), _make_rng(E, device="cpu"))
+    gh = TrackGenerator(presets.track(generator="hull", **base), _make_rng(E, device="cpu"))
     cb = to_t(gb.generate(E).center).view(E, 256, 3)[..., :2]
     ch = to_t(gh.generate(E).center).view(E, 256, 3)[..., :2]
     # Same seeds, same coordinate scale, but the shapes must differ substantially.

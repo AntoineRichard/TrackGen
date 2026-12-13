@@ -11,7 +11,7 @@ def test_package_imports_without_circular_import():
     importlib.reload(track_gen)
     assert hasattr(track_gen, "TrackGenerator")
     assert hasattr(track_gen, "Track")
-    assert hasattr(track_gen, "TrackGenConfig")
+    assert hasattr(track_gen, "presets")
 
 
 def test_inflate_runs_on_a_synthetic_centerline_without_warp():
@@ -21,7 +21,7 @@ def test_inflate_runs_on_a_synthetic_centerline_without_warp():
     import math
 
     from tests._oracle.generators import Centerline
-    from tests._oracle.config import OracleConfig as TrackGenConfig
+    from tests._oracle.config import OracleConfig
     from tests._oracle import inflation
 
     theta = torch.linspace(0, 2 * math.pi, 201)[:-1]
@@ -33,7 +33,7 @@ def test_inflate_runs_on_a_synthetic_centerline_without_warp():
     # does NOT count-mask its turning/thickness checks, so any NaN padding would poison
     # them and (per that oracle's documented limitation) flag the track invalid. With
     # no padding, "a clean circle inflates to a valid track" still holds end-to-end.
-    cfg = TrackGenConfig(num_envs=1, half_width=0.1, spacing=0.1, N_max=126)
+    cfg = OracleConfig(num_envs=1, half_width=0.1, spacing=0.1, N_max=126)
 
     track = inflation.inflate(cl, cfg)
 

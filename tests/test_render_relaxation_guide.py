@@ -21,7 +21,7 @@ def test_solver_comparisons_isolate_controls_on_real_finite_geometry():
                        if value != first["config"][key]}
             assert changed <= {row["field"]}
             np.testing.assert_array_equal(sample["raw"], first["raw"])
-            assert 3 <= sample["count"] <= sample["config"]["N_max"]
+            assert 3 <= sample["count"] <= sample["config"]["n_max"]
             assert sample["valid"] == (sample["fail_mask"] == 0)
             for field in ("center", "inner", "outer"):
                 assert sample[field].shape == (sample["count"], 2)

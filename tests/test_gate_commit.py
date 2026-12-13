@@ -20,7 +20,7 @@ import warp as wp
 
 from tests import _gate_toys as gt
 from tests._pr13d_delta import assert_latch_block
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+from track_gen import GateGenerator, Layout, PerEnvSeededRNG
 from track_gen._kernels import warp_gate
 from track_gen.checkpoints import CheckpointSet
 from track_gen.exec import LaunchContext
@@ -92,9 +92,7 @@ def test_gate_fail_bits():
 
 def _sequence(points, *, tangents=None, count=None, G=4):
     """A hand-built 1-env GateSequence (the frames / validity launches run on it)."""
-    cfg = GateGenConfig(num_envs=1, max_gates=G, min_gates=2, gate_radius=0.025,
-                        gate_width=0.0)
-    seq = warp_gate.alloc_gate_sequence(cfg)
+    seq = warp_gate.alloc_gate_sequence(Layout(1, G, DEV))
     pts = np.full((G, 3), np.nan, np.float32)
     pts[:len(points)] = points
     seq.position.assign(pts)
@@ -106,7 +104,7 @@ def _sequence(points, *, tangents=None, count=None, G=4):
     tan[:len(tangents)] = tangents
     seq.tangent.assign(tan)
     seq.count.assign(np.array([len(points) if count is None else count], np.int32))
-    return seq, cfg
+    return seq, dict(min_gates=2, gate_radius=0.025, gate_width=0.0)
 
 
 _SQUARE = [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 1.0, 0.0], [0.0, 1.0, 0.0]]
@@ -137,10 +135,10 @@ def test_each_check_sets_exactly_its_bit(case, bit):
     elif case == "grade":
         points[2][2] = 3.0
         cfg_kw["z_valid_grade"] = 0.5
-    seq, cfg = _sequence(points, tangents=tangents, **kw)
-    cfg = dataclasses.replace(cfg, **cfg_kw)
+    seq, finalize_kw = _sequence(points, tangents=tangents, **kw)
+    finalize_kw.update(cfg_kw)
     fail = wp.full(1, -1, dtype=wp.int32, device=DEV)
-    warp_gate.finalize_gate_sequence(seq, cfg, fail=fail)
+    warp_gate.finalize_gate_sequence(seq, **finalize_kw, fail=fail)
     want = 0 if bit is None else 1 << GATE_FAIL_BITS[bit]
     assert int(fail.numpy()[0]) == want, case
     assert int(seq.valid.numpy()[0]) == (1 if bit is None else 0)
@@ -151,9 +149,7 @@ def test_a_count_above_max_gates_stays_in_its_row():
     fails the count bit only: the grade check's closing chord wraps at the slot
     capacity, never reading the next env's row (env 1 sits 10 above env 0)."""
     G = 4
-    cfg = GateGenConfig(num_envs=2, max_gates=G, min_gates=2, gate_radius=0.025,
-                        gate_width=0.0, z_valid_grade=0.5)
-    seq = warp_gate.alloc_gate_sequence(cfg)
+    seq = warp_gate.alloc_gate_sequence(Layout(2, G, DEV))
     sq = np.asarray(_SQUARE, np.float32)
     lifted = sq + np.float32([0.0, 0.0, 10.0])
     seq.position.assign(np.concatenate([sq, lifted]))
@@ -161,7 +157,9 @@ def test_a_count_above_max_gates_stays_in_its_row():
     seq.tangent.assign(np.concatenate([tan, tan]))
     seq.count.assign(np.array([G + 2, G], np.int32))
     fail = wp.full(2, -1, dtype=wp.int32, device=DEV)
-    warp_gate.finalize_gate_sequence(seq, cfg, fail=fail)
+    warp_gate.finalize_gate_sequence(
+        seq, min_gates=2, gate_radius=0.025, gate_width=0.0, z_valid_grade=0.5, fail=fail
+    )
     assert fail.numpy().tolist() == [1 << GATE_FAIL_BITS["count"], 0]
     assert seq.valid.numpy().tolist() == [0, 1]
 

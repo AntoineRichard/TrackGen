@@ -15,9 +15,7 @@ import pytest
 pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 
-from track_gen._types import TrackGenConfig  # noqa: E402
-from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets  # noqa: E402
 
 
 def _compactness(pts: np.ndarray) -> np.ndarray:
@@ -30,19 +28,20 @@ def _compactness(pts: np.ndarray) -> np.ndarray:
 
 
 def _run(seed=0, E=64, **overrides):
-    cfg = TrackGenConfig(generator="polar", device="cpu", num_envs=E, **overrides)
+    spec = presets.track(generator="polar", device="cpu", num_envs=E, **overrides)
     rng = PerEnvSeededRNG(seeds=int(seed), num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     track = gen.generate(E)
-    return cfg, gen, track
+    return spec, gen, track
 
 
 def test_polar_e2e_centered_and_sized():
     # The loops are centred near the origin and rescaled to the bezier extent so
     # downstream half_width / spacing / relax see the same coordinate range.
-    cfg, gen, track = _run()
-    N = int(cfg.num_points)
-    gc = wp.to_torch(gen._scratch.gen_centerline).cpu().numpy().reshape(cfg.num_envs, N, 2)
+    spec, gen, track = _run()
+    raw = gen.program.tap("raw.xy")
+    N = raw.shape[0] // gen.num_envs
+    gc = wp.to_torch(raw).cpu().numpy().reshape(gen.num_envs, N, 2)
     bbox = gc.max(axis=1) - gc.min(axis=1)
     longest = bbox.max(axis=1)
     # Each env's longest bbox dim normalised to scale * ~1.44.
@@ -56,16 +55,17 @@ def test_polar_default_shapes_are_not_mostly_round_blobs():
     # The SOTA/pre-relax docs call out the failure mode for polar functions: high-yield
     # nearly-circular blobs. The default polar generator should exercise the intended
     # random-radial-knot design space instead of clustering near compactness == 1.
-    cfg, gen, track = _run(seed=0, E=64)
-    N = int(cfg.num_points)
-    gc = wp.to_torch(gen._scratch.gen_centerline).cpu().numpy().reshape(cfg.num_envs, N, 2)
+    spec, gen, track = _run(seed=0, E=64)
+    raw = gen.program.tap("raw.xy")
+    N = raw.shape[0] // gen.num_envs
+    gc = wp.to_torch(raw).cpu().numpy().reshape(gen.num_envs, N, 2)
     c = _compactness(gc)
     assert float(c.mean()) < 0.90
     assert float((c > 0.90).mean()) < 0.25
 
 
 def test_polar_e2e_reasonable_yield():
-    cfg, gen, track = _run()
+    spec, gen, track = _run()
     valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     yield_frac = float(valid.mean())
     # The polar loop is simple by construction, so yield should be high; we do NOT

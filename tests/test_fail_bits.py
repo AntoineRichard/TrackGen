@@ -17,7 +17,7 @@ import pytest
 import warp as wp
 
 from tests.test_pipeline_parity import CASES, _make
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator
 from track_gen._kernels import warp_pipeline
 from track_gen.pipeline import BUILTIN_FAIL_BITS, PlanError, StageRef, build, presets
 from track_gen.plugin import Stage, registry
@@ -39,7 +39,7 @@ def test_the_builtin_fail_bit_table():
 
 
 def test_the_default_pipeline_names_the_builtin_bits():
-    gen = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E),
+    gen = TrackGenerator(presets.track(device=DEV, num_envs=E),
                          PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
     assert dict(gen.program.fail_bits) == dict(BUILTIN_FAIL_BITS)
     assert dict(gen._track.fail_bits) == dict(BUILTIN_FAIL_BITS)
@@ -51,15 +51,16 @@ def test_the_default_pipeline_names_the_builtin_bits():
 
 @pytest.mark.parametrize("case", sorted(CASES))
 def test_valid_is_fail_mask_zero_for_every_parity_case(case):
-    gen = _make(case)
+    gen, _ = _make(case)
     for _ in range(2):
         t = gen._track
         fm, valid = t.fail_mask.numpy(), t.valid.numpy()
         np.testing.assert_array_equal(valid, (fm == 0).astype(np.int32), err_msg=case)
         assert not (fm & ~0xFF).any(), f"{case}: a bit outside 0-7: {fm.tolist()}"
-        if gen._config.validity_border_check is False:
+        vp = gen.program.params["validity"].params
+        if vp.validity_border_check is False:
             assert not (fm & 32).any(), case                       # border off
-        if float(gen._config.z_valid_grade) == 0.0:
+        if float(vp.z_valid_grade) == 0.0:
             assert not (fm & 64).any(), case                       # grade off
         np.testing.assert_array_equal((fm >> 7) & 1, t.truncated.numpy(), err_msg=case)
         gen.generate(advance=True)

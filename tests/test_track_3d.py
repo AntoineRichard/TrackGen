@@ -2,20 +2,22 @@ import numpy as np
 import pytest
 import warp as wp
 
+from track_gen import presets
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
 from track_gen._facades.track_generator import TrackGenerator
-from track_gen._types import TrackGenConfig
+from track_gen.stages.params import ElevationNoiseParams
+from tests._oracle.config import OracleConfig
 
 E = 8
 
 
 def _gen(**kw):
-    cfg = TrackGenConfig(device="cpu", num_envs=E, **kw)
+    spec = presets.track(device="cpu", num_envs=E, **kw)
     rng = PerEnvSeededRNG(seeds=1234, num_envs=E, device="cpu")
-    return TrackGenerator(cfg, rng).generate(), cfg
+    return TrackGenerator(spec, rng).generate(), spec
 
 
-def _env(track, cfg, e):
+def _env(track, spec, e):
     n_max = track.center.shape[0] // E
     m = int(track.count.numpy()[e])
     sl = slice(e * n_max, e * n_max + m)
@@ -25,8 +27,8 @@ def _env(track, cfg, e):
 
 
 def test_walk_profile_lifts_level_cross_sections():
-    track, cfg = _gen(z_profile="random_walk", z_base=1.0, z_min=0.2,
-                      z_max=2.0, z_max_step=0.3)
+    track, cfg = _gen(elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2,
+                                                 "z_max": 2.0, "z_max_step": 0.3}))
     valid = track.valid.numpy()
     assert valid.any()
     for e in np.flatnonzero(valid):
@@ -38,8 +40,8 @@ def test_walk_profile_lifts_level_cross_sections():
 
 
 def test_3d_arclen_consistency():
-    track, cfg = _gen(z_profile="noise", z_base=1.0, z_noise_amplitude=0.5,
-                      z_min=0.0, z_max=2.0)
+    track, cfg = _gen(elevation=("noise", {"z_base": 1.0, "z_noise_amplitude": 0.5,
+                                           "z_min": 0.0, "z_max": 2.0}))
     for e in np.flatnonzero(track.valid.numpy()):
         ctr, _, _, arc, length = _env(track, cfg, e)
         chords = np.linalg.norm(np.diff(ctr, axis=0), axis=1)
@@ -52,8 +54,8 @@ def test_3d_arclen_consistency():
 
 
 def test_walk_closes_loop():
-    track, cfg = _gen(z_profile="random_walk", z_base=1.0, z_min=0.2,
-                      z_max=2.0, z_max_step=0.3)
+    track, cfg = _gen(elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2,
+                                                 "z_max": 2.0, "z_max_step": 0.3}))
     for e in np.flatnonzero(track.valid.numpy()):
         ctr, _, _, _, _ = _env(track, cfg, e)
         assert abs(ctr[0, 2] - ctr[-1, 2]) < 0.5
@@ -61,9 +63,9 @@ def test_walk_closes_loop():
 
 def test_grade_validity_and_disable():
     _, _ = _gen()  # warm
-    t_off, _ = _gen(z_profile="uniform", z_min=0.0, z_max=50.0)
-    t_on, _ = _gen(z_profile="uniform", z_min=0.0, z_max=50.0,
-                   z_valid_grade=0.5)
+    t_off, _ = _gen(elevation=("uniform", {"z_min": 0.0, "z_max": 50.0}))
+    t_on, _ = _gen(elevation=("uniform", {"z_min": 0.0, "z_max": 50.0}),
+                   checks=(("default", {"z_valid_grade": 0.5}),))
     assert t_on.valid.numpy().sum() < max(1, t_off.valid.numpy().sum())
 
 
@@ -75,9 +77,9 @@ def test_flat_matches_goldens_locally():
 
 
 def test_standalone_inflate_rejects_nonflat_without_seeds():
-    from track_gen.pipeline import _legacy_inflate as warp_pipeline
-    cfg = TrackGenConfig(device="cpu", num_envs=1, z_profile="uniform",
-                         z_min=0.5, z_max=1.0)
+    from tests._reference_generators import _legacy_inflate as warp_pipeline
+    cfg = OracleConfig(device="cpu", num_envs=1, z_profile="uniform",
+                       z_min=0.5, z_max=1.0)
     center = wp.zeros(cfg.num_points, dtype=wp.vec2f, device="cpu")
     with pytest.raises(ValueError, match="seeds"):
         warp_pipeline._inflate_warp(center, cfg)
@@ -90,12 +92,12 @@ def test_track_frames3_padding_is_nan_and_degenerate_row_zeroed():
     Track NaN-padding contract), and that the m < 3 branch returned without
     NaN-filling the row or zeroing length[e].
     """
-    from track_gen.pipeline import _legacy_inflate as warp_pipeline
+    from tests._reference_generators import _legacy_inflate as warp_pipeline
 
     # Part 1: a normal non-flat batch. Every env's padding slots (i >=
     # count[e]) must be all-NaN in both tangent and arclen.
-    track, _ = _gen(z_profile="noise", z_base=1.0, z_noise_amplitude=0.5,
-                    z_min=0.0, z_max=2.0)
+    track, _ = _gen(elevation=("noise", {"z_base": 1.0, "z_noise_amplitude": 0.5,
+                                         "z_min": 0.0, "z_max": 2.0}))
     n_max = track.center.shape[0] // E
     tangent = track.tangent.numpy().reshape(E, n_max, 3)
     arclen = track.arclen.numpy().reshape(E, n_max)
@@ -115,8 +117,8 @@ def test_track_frames3_padding_is_nan_and_degenerate_row_zeroed():
     # ordinary hexagons, so the shared kernels don't choke on a wholly
     # degenerate batch).
     E2, N = 3, 6
-    cfg2 = TrackGenConfig(device="cpu", num_envs=E2, z_profile="uniform",
-                         z_min=0.0, z_max=1.0)
+    cfg2 = OracleConfig(device="cpu", num_envs=E2, z_profile="uniform",
+                        z_min=0.0, z_max=1.0)
     pts = np.zeros((E2, N, 2), dtype=np.float32)
     ang = 2.0 * np.pi * np.arange(N) / N
     for k in (0, 2):
@@ -153,12 +155,15 @@ def test_smoothness_is_independent_of_resample_density():
     # Disable geometry relaxation and use a thin track so that both densities
     # sample the same seed's curve, independently of validity/XPBD differences.
     for spacing in (0.06, 0.035):
-        cfg = TrackGenConfig(device="cpu", num_envs=E, spacing=spacing,
-                             relax_enable=False, half_width=0.01,
-                             z_profile="random_walk", z_base=1.0, z_min=0.2,
-                             z_max=2.0, z_max_step=0.3, z_control_points=8)
+        spec = presets.track(
+            device="cpu", num_envs=E, spacing=spacing,
+            relax=None, half_width=0.01,
+            elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2,
+                                       "z_max": 2.0, "z_max_step": 0.3,
+                                       "z_control_points": 8}),
+        )
         rng = PerEnvSeededRNG(seeds=1234, num_envs=E, device="cpu")
-        tracks.append(TrackGenerator(cfg, rng).generate())
+        tracks.append(TrackGenerator(spec, rng).generate())
     common = tracks[0].valid.numpy() & tracks[1].valid.numpy()
     assert common.any(), "need a common valid seed at both densities"
     e = int(np.flatnonzero(common)[0])
@@ -174,10 +179,11 @@ def test_smoothness_is_independent_of_resample_density():
 
 
 def test_uniform_profile_is_smooth_not_jitter():
-    cfg = TrackGenConfig(device="cpu", num_envs=E, z_profile="uniform",
-                         z_min=0.5, z_max=1.5, z_control_points=10)
+    spec = presets.track(device="cpu", num_envs=E,
+                         elevation=("uniform", {"z_min": 0.5, "z_max": 1.5,
+                                                "z_control_points": 10}))
     rng = PerEnvSeededRNG(seeds=1234, num_envs=E, device="cpu")
-    track = TrackGenerator(cfg, rng).generate()
+    track = TrackGenerator(spec, rng).generate()
     n_max = track.center.shape[0] // E
     for e in np.flatnonzero(track.valid.numpy()):
         m = int(track.count.numpy()[e])
@@ -191,13 +197,13 @@ def test_xpbd_solves_in_2d_elevation_applies_after():
     """INVARIANT: relaxation runs before elevation exists, so the plan-view
     geometry must be bit-identical between a flat and a hilly config."""
     def gen(**kw):
-        cfg = TrackGenConfig(device="cpu", num_envs=E, **kw)
+        spec = presets.track(device="cpu", num_envs=E, **kw)
         rng = PerEnvSeededRNG(seeds=99, num_envs=E, device="cpu")
-        return TrackGenerator(cfg, rng).generate()
+        return TrackGenerator(spec, rng).generate()
 
     flat = gen()
-    hilly = gen(z_profile="random_walk", z_base=1.0, z_min=0.2, z_max=2.0,
-                z_max_step=0.3)
+    hilly = gen(elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2, "z_max": 2.0,
+                                           "z_max_step": 0.3}))
     np.testing.assert_array_equal(flat.count.numpy(), hilly.count.numpy())
     np.testing.assert_array_equal(flat.valid.numpy(), hilly.valid.numpy())
     for name in ("center", "outer", "inner"):
@@ -214,11 +220,12 @@ def test_xpbd_solves_in_2d_elevation_applies_after():
 
 
 def test_no_overshoot_beyond_extremes():
-    cfg = TrackGenConfig(device="cpu", num_envs=E, z_profile="random_walk",
-                         z_base=1.0, z_min=0.6, z_max=1.4, z_max_step=0.4,
-                         z_control_points=6)
+    spec = presets.track(device="cpu", num_envs=E,
+                         elevation=("random_walk", {"z_base": 1.0, "z_min": 0.6,
+                                                    "z_max": 1.4, "z_max_step": 0.4,
+                                                    "z_control_points": 6}))
     rng = PerEnvSeededRNG(seeds=7, num_envs=E, device="cpu")
-    track = TrackGenerator(cfg, rng).generate()
+    track = TrackGenerator(spec, rng).generate()
     n_max = track.center.shape[0] // E
     for e in np.flatnonzero(track.valid.numpy()):
         m = int(track.count.numpy()[e])
@@ -228,10 +235,16 @@ def test_no_overshoot_beyond_extremes():
 
 def test_noise_profile_unchanged_by_control_points():
     """noise stays analytic per-point: z_control_points must not affect it."""
+    from tests._reference_generators import warp_pipeline
+
+    assert "z_control_points" not in ElevationNoiseParams.__dataclass_fields__
+
     def gen(K):
-        cfg = TrackGenConfig(device="cpu", num_envs=E, z_profile="noise",
-                             z_base=1.0, z_noise_amplitude=0.4, z_min=0.0,
-                             z_max=2.0, z_control_points=K)
+        cfg = OracleConfig(device="cpu", num_envs=E, z_profile="noise",
+                           z_base=1.0, z_noise_amplitude=0.4, z_min=0.0,
+                           z_max=2.0, z_control_points=K)
         rng = PerEnvSeededRNG(seeds=21, num_envs=E, device="cpu")
-        return TrackGenerator(cfg, rng).generate().center.numpy()[:, 2]
+        out, scratch = warp_pipeline._inflate_warp_alloc(cfg, seed=rng.seeds_warp)
+        warp_pipeline._run_pipeline(cfg, rng.seeds_warp, out=out, scratch=scratch)
+        return out.center.numpy()[:, 2]
     np.testing.assert_array_equal(gen(4), gen(20))

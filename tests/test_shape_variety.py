@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._types import TrackGenConfig
+from track_gen import presets
 from track_gen._facades.track_generator import TrackGenerator
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
 from track_gen.plugin import registry
@@ -28,11 +28,11 @@ _MEDIAN_COMPACTNESS_MAX = 0.85
 # O(E*N^2) per iteration and ~1000x slower than the point-family generators at the default
 # config, so it runs here on a reduced budget (small stages/num_points, fewer envs) — enough
 # to assess non-degeneracy cheaply (~1 s vs many minutes). ``num_envs`` selects the batch size;
-# the rest are TrackGenConfig kwargs: core fields flat, generator knobs as generator_params
+# the rest are presets.track kwargs: core fields flat, generator knobs as generator_params
 # (so they never reach another generator). Generators absent from the table keep the default
-# E=256 full config (generator_params=None), byte-for-byte as before.
+# E=256 full spec (generator_params=None), byte-for-byte as before.
 _GEN_OVERRIDES = {
-    "repulsive": dict(num_envs=32, num_points=64, N_max=384,
+    "repulsive": dict(num_envs=32, num_points=64, n_max=384,
                       generator_params={"repulsive_stages": (16, 32, 64)}),
 }
 
@@ -40,7 +40,8 @@ _GEN_OVERRIDES = {
 def test_gate_flags_circles():
     """Self-test: the gate must see a batch of circles as compactness ~1.0, i.e. it reads
     the vec3f Track geometry correctly (a vec2f reshape of vec3f data scrambles x/y/z)."""
-    from track_gen.pipeline import _legacy_inflate as warp_pipeline
+    from tests._oracle.config import OracleConfig
+    from tests._reference_generators import _legacy_inflate as warp_pipeline
 
     wp.init()
     E, N = 4, 128
@@ -48,7 +49,7 @@ def test_gate_flags_circles():
     ang = np.linspace(0.0, 2.0 * np.pi, N, endpoint=False)
     pts = np.stack([np.cos(ang), np.sin(ang)], -1)[None] * radii[:, None, None]
     center = wp.array(pts.reshape(-1, 2).astype(np.float32), dtype=wp.vec2f, device="cpu")
-    cfg = TrackGenConfig(device="cpu", num_envs=E, num_points=N, half_width=0.1)
+    cfg = OracleConfig(device="cpu", num_envs=E, num_points=N, half_width=0.1)
     track = warp_pipeline._inflate_warp(center, cfg)
     assert _median_valid_compactness(track, E) > 0.99
 
@@ -73,9 +74,9 @@ def test_no_registered_generator_is_degenerate():
             continue                  # an ingestion generator draws no random shape
         over = dict(_GEN_OVERRIDES.get(g, {}))
         E = int(over.pop("num_envs", 256))
-        cfg = TrackGenConfig(generator=g, device="cpu", num_envs=E, half_width=0.1,
-                             relax_iters=40, **over)
-        track = TrackGenerator(cfg, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate(E)
+        spec = presets.track(generator=g, device="cpu", num_envs=E, half_width=0.1,
+                             relax=("xpbd", {"relax_iters": 40}), **over)
+        track = TrackGenerator(spec, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate(E)
         p50 = _median_valid_compactness(track, E)
         assert p50 < _MEDIAN_COMPACTNESS_MAX, (
             f"{g!r} is degenerate / near-circular: median compactness {p50:.3f} "

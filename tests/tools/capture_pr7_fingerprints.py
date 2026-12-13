@@ -5,8 +5,6 @@ The historical filename identifies its coverage family; values use the current k
 """
 from __future__ import annotations
 
-from tests.tools._golden_config import keep_config
-
 import hashlib
 import json
 import platform
@@ -33,16 +31,17 @@ TRACK_CASES = {
     "polar": {},
     "voronoi": {},
     "checkpoint": {},
-    "repulsive": dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384,
-                      half_width=0.1),
+    "repulsive": dict(num_points=64, generator_params=dict(repulsive_stages=(16, 32, 64)),
+                      n_max=384, half_width=0.1),
 }
 # Configurations where some envs self-cross and take the polygon fallback (asserted).
 FALLBACK_E = 128
 FALLBACK_CASES = {
-    "bezier_fallback": dict(generator="bezier", rad=0.49),
-    "voronoi_fallback": dict(generator="voronoi", voronoi_radial_variation=0.85,
-                             voronoi_angular_jitter=0.6, voronoi_num_sites=64),
-    "hull_fallback": dict(generator="hull", hull_displacement=0.9),
+    "bezier_fallback": dict(generator="bezier", generator_params=dict(rad=0.49)),
+    "voronoi_fallback": dict(generator="voronoi", generator_params=dict(
+        voronoi_radial_variation=0.85, voronoi_angular_jitter=0.6,
+        voronoi_num_sites=64)),
+    "hull_fallback": dict(generator="hull", generator_params=dict(hull_displacement=0.9)),
 }
 GATE_CASES = ("bezier", "hull", "polar", "voronoi", "checkpoint")
 
@@ -73,10 +72,7 @@ def _crossers(g):
 
 
 def compute() -> dict:
-    from track_gen._facades.gate_generator import GateGenerator
-    from track_gen._kernels.rng_utils import PerEnvSeededRNG
-    from track_gen._facades.track_generator import TrackGenerator
-    from track_gen._types import GateGenConfig, TrackGenConfig
+    from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
 
     wp.config.quiet = True
     out = {}
@@ -87,29 +83,30 @@ def compute() -> dict:
     for case, kw in TRACK_CASES.items():
         gen = case.split("_")[0]
         n = 2 if gen == "repulsive" else E
-        cfg = keep_config(TrackGenConfig, generator=gen, device="cpu", num_envs=n, **kw)
-        track = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds(n), num_envs=n,
-                                                    device="cpu")).generate()
+        spec = presets.track(generator=gen, device="cpu", num_envs=n, on_invalid="keep",
+                             **kw)
+        track = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds(n), num_envs=n,
+                                                     device="cpu")).generate()
         for f in TRACK_FIELDS:
             out[f"track/{case}/{f}"] = _sha(getattr(track, f).numpy())
     fb_seeds = wp.array(np.arange(FALLBACK_E, dtype=np.int32) * 7919 + 3, dtype=wp.int32,
                         device="cpu")
     for case, kw in FALLBACK_CASES.items():
-        cfg = keep_config(TrackGenConfig, device="cpu", num_envs=FALLBACK_E, **kw)
-        tg = TrackGenerator(cfg, PerEnvSeededRNG(seeds=fb_seeds, num_envs=FALLBACK_E,
-                                                 device="cpu"))
+        spec = presets.track(device="cpu", num_envs=FALLBACK_E, on_invalid="keep", **kw)
+        tg = TrackGenerator(spec, PerEnvSeededRNG(seeds=fb_seeds, num_envs=FALLBACK_E,
+                                                  device="cpu"))
         track = tg.generate()
-        crossers = _crossers(tg._scratch.gen)
+        crossers = _crossers(tg.program._gen_scratch)
         assert (crossers.numpy() > 0).any(), f"{case}: no env took the polygon fallback"
         for f in TRACK_FIELDS:
             out[f"track/{case}/{f}"] = _sha(getattr(track, f).numpy())
     for gen in GATE_CASES:
         for ordering in ("ccw", "raw" if gen in ("polar", "voronoi", "checkpoint")
                          else "random_pairs"):
-            gcfg = keep_config(GateGenConfig, generator=gen, device="cpu", num_envs=E, gate_width=0.05,
-                                 gate_ordering=ordering)
-            seq = GateGenerator(gcfg, PerEnvSeededRNG(seeds=seeds(E), num_envs=E,
-                                                      device="cpu")).generate()
+            gspec = presets.gates(generator=gen, device="cpu", num_envs=E,
+                                  gate_width=0.05, order=ordering, on_invalid="keep")
+            seq = GateGenerator(gspec, PerEnvSeededRNG(seeds=seeds(E), num_envs=E,
+                                                       device="cpu")).generate()
             for f in GATE_FIELDS:
                 out[f"gates/{gen}_{ordering}/{f}"] = _sha(getattr(seq, f).numpy())
     return out

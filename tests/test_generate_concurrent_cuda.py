@@ -39,12 +39,9 @@ pytestmark = [
 
 import warp as wp  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.exec import _compat  # noqa: E402
-from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
-from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
-from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen._types import GateGenConfig, TrackGenConfig  # noqa: E402
 
 _E = 256
 _DEV = "cuda:0"
@@ -59,17 +56,17 @@ def _gen_tracks():
     """Fresh TrackGenerator (warm-up + capture), one batch; returns the Track.
 
     ``generate()`` (``sync=True``) blocks on its own stream only."""
-    cfg = TrackGenConfig(num_envs=_E, relax_iters=20, device=_DEV)
+    spec = presets.track(num_envs=_E, relax=("xpbd", {"relax_iters": 20}), device=_DEV)
     rng = PerEnvSeededRNG(seeds=0, num_envs=_E, device=_DEV)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     return gen.generate(_E)
 
 
 def _gen_gates():
     """Fresh GateGenerator (warm-up + capture), one batch; returns the GateSequence."""
-    cfg = GateGenConfig(num_envs=_E, device=_DEV)
+    spec = presets.gates(num_envs=_E, device=_DEV)
     rng = PerEnvSeededRNG(seeds=0, num_envs=_E, device=_DEV)
-    gen = GateGenerator(cfg, rng)
+    gen = GateGenerator(spec, rng)
     return gen.generate()
 
 
@@ -81,11 +78,13 @@ def _make_gates_3d_course(seed: int) -> tuple[Course, wp.array]:
     Returns ``(course, pos)`` so the caller drives the FIRST generate() itself
     (the one-time regeneration-graph capture) — the racy first-call path.
     """
-    gcfg = GateGenConfig(device=_DEV, num_envs=_E, gate_width=0.2, scale=3.0,
-                         z_profile="uniform", z_min=0.5, z_max=1.5)
-    course = Course(CourseConfig(mode="gates", gen=gcfg, seeds=seed,
-                                 frame_collision=True, agent_radius=0.05,
-                                 frame_thickness=0.05, frame_depth=0.05))
+    gspec = presets.gates(
+        device=_DEV, num_envs=_E, gate_width=0.2, scale=3.0,
+        elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}),
+    )
+    course = Course.gates(
+        gspec, seeds=seed, collision=tools.FrameCollision(0.05, 0.05, 0.05)
+    )
     pos = wp.zeros(_E, dtype=wp.vec3f, device=_DEV)
     course.bind(pos)
     return course, pos

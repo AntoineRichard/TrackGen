@@ -1,6 +1,6 @@
 import math
 import torch
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import relaxation
 
 
@@ -14,6 +14,6 @@ def test_chunked_equals_unchunked():
     c0 = torch.stack([_star(phase=p) for p in torch.linspace(0, 1.0, 5)], dim=0)  # [5,256,2]
     base = dict(device="cpu", num_envs=5, num_points=256, relax_solver="xpbd",
                 half_width=0.05, relax_iters=150)
-    full = relaxation.relax(c0, TrackGenConfig(**base, relax_chunk_size=None))
-    chunked = relaxation.relax(c0, TrackGenConfig(**base, relax_chunk_size=2))
+    full = relaxation.relax(c0, OracleConfig(**base, relax_chunk_size=None))
+    chunked = relaxation.relax(c0, OracleConfig(**base, relax_chunk_size=2))
     assert torch.allclose(full, chunked, atol=1e-5)

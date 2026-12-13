@@ -9,9 +9,9 @@ in ONE pass, and computes metrics host-side in numpy. Characterizes; never gates
     .venv/bin/python -m benchmarks.compare_generators --generators polar \\
         --generator-params '{"polar": {"polar_num_knots": 9}}'
 
-Each generator gets its OWN ``generator_params`` (``None``: its flat-field / default
-Params), so a plugin generator with Params runs from a plain ``TrackGenConfig`` and one
-generator's Params are never carried over to another.
+Each generator gets its OWN ``generator_params`` (``None``: its default Params), so a
+plugin generator with Params runs from a plain ``PipelineSpec`` and one generator's
+Params are never carried over to another.
 """
 from __future__ import annotations
 
@@ -24,7 +24,8 @@ from typing import Any, Mapping
 import numpy as np
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
+from track_gen.pipeline import PipelineSpec, StageRef
 from track_gen.plugin import registry
 from benchmarks import track_metrics as tm
 
@@ -38,22 +39,58 @@ def _real_points(flat_xy: np.ndarray, e: int, n_max: int, count: int) -> np.ndar
     return flat_xy[base:base + count]
 
 
-def run_generator(name, seed_base, E, base_config, generator_params=None) -> dict:
+def _spec_for_generator(base_spec: PipelineSpec, name: str, E: int,
+                        generator_params=None) -> PipelineSpec:
+    """Return ``base_spec`` adapted for generator ``name`` over ``E`` envs."""
+    gen_idx = base_spec._generator_index()
+    gen_ref = base_spec.stages[gen_idx]
+    new_gen = StageRef("generator", name, params=generator_params,
+                       id=gen_ref.id, ports=gen_ref.ports, capacity=gen_ref.capacity)
+    provides = presets._provides(registry, "generator", name, generator_params)
+    stages = []
+    for ref in base_spec.replace(gen_ref.slot_id, new_gen).stages:
+        if ref.kind == "post_validity":
+            continue
+        if "half_width" in provides and ref.kind == "width":
+            continue
+        if "z" in provides:
+            if ref.kind == "elevation":
+                continue
+            if (ref.kind, ref.name) == ("lift", "flat"):
+                ref = StageRef("lift", "elevated", id=ref.id, ports=ref.ports)
+        stages.append(ref)
+    existing = {(r.kind, r.name) for r in stages}
+    post_validity = [
+        StageRef(k, n) for k, n in presets._required_post_validity(registry, name)
+        if (k, n) not in existing
+    ]
+    if post_validity:
+        last_val = max((i for i, r in enumerate(stages) if r.kind == "validity"),
+                       default=len(stages) - 1)
+        stages[last_val + 1:last_val + 1] = post_validity
+    return dataclasses.replace(
+        base_spec,
+        batch=dataclasses.replace(base_spec.batch, num_envs=E),
+        stages=tuple(stages),
+    )
+
+
+def run_generator(name, seed_base, E, base_spec, generator_params=None) -> dict:
     """Metrics of generator ``name`` over ``E`` envs seeded from ``seed_base``.
 
-    The config is ``base_config`` with ``generator=name``, ``num_envs=E`` and
+    The spec is ``base_spec`` with ``generator=name``, ``num_envs=E`` and
     ``generator_params=generator_params`` (a Params instance, a mapping of its fields,
-    or ``None`` for the generator's defaults / flat fields): ``base_config``'s own
-    ``generator_params`` is always replaced, never carried over to ``name``.
+    or ``None`` for the generator's defaults): ``base_spec``'s own
+    ``generator_params`` are always replaced, never carried over to ``name``.
     """
-    cfg = dataclasses.replace(base_config, generator=name, num_envs=E,
-                              generator_params=generator_params)
-    n_max = int(cfg.N_max)
-    rng = PerEnvSeededRNG(seeds=int(seed_base), num_envs=E, device=str(cfg.device))
-    gen = TrackGenerator(cfg, rng)
+    spec = _spec_for_generator(base_spec, name, E, generator_params)
+    n_max = int(spec.batch.n_max)
+    device = str(spec.batch.device)
+    rng = PerEnvSeededRNG(seeds=int(seed_base), num_envs=E, device=device)
+    gen = TrackGenerator(spec, rng)
 
     track = gen.generate(E)
-    if "cuda" in str(cfg.device):
+    if "cuda" in device:
         wp.synchronize()
 
     # Read back once. The cl.xy version right after the constant-spacing resample is the
@@ -97,13 +134,13 @@ def run_generator(name, seed_base, E, base_config, generator_params=None) -> dic
     # Warm timing of generate() alone.
     for _ in range(2):
         gen.generate(E)
-    if "cuda" in str(cfg.device):
+    if "cuda" in device:
         wp.synchronize()
     reps = 5
     t0 = time.time()
     for _ in range(reps):
         gen.generate(E)
-    if "cuda" in str(cfg.device):
+    if "cuda" in device:
         wp.synchronize()
     gen_ms = (time.time() - t0) / reps * 1e3
 
@@ -141,7 +178,7 @@ def run_generator(name, seed_base, E, base_config, generator_params=None) -> dic
     }
 
 
-def compare(names=None, seed_base=0, E=4096, base_config=None,
+def compare(names=None, seed_base=0, E=4096, base_spec=None,
             generator_params: "Mapping[str, Any] | None" = None) -> list:
     """One :func:`run_generator` row per generator (default: every registered one).
 
@@ -150,8 +187,8 @@ def compare(names=None, seed_base=0, E=4096, base_config=None,
     name that is not compared raises ``ValueError`` (a typo would otherwise be
     silently ignored).
     """
-    if base_config is None:
-        base_config = TrackGenConfig(num_envs=E)
+    if base_spec is None:
+        base_spec = presets.track(num_envs=E, device="cpu")
     if names is None:
         # Seed-dependent generators only (an ingestion generator, seeded=False, has no
         # random tracks to compare).
@@ -163,7 +200,7 @@ def compare(names=None, seed_base=0, E=4096, base_config=None,
     if stray:
         raise ValueError(f"generator_params for generators that are not compared: {stray}; "
                          f"compared: {names}")
-    return [run_generator(n, seed_base, E, base_config, per_generator.get(n))
+    return [run_generator(n, seed_base, E, base_spec, per_generator.get(n))
             for n in names]
 
 
@@ -206,7 +243,7 @@ if __name__ == "__main__":
         gp = parse_generator_params(a.generator_params) if a.generator_params else None
     except ValueError as exc:
         ap.error(str(exc))
-    cfg = TrackGenConfig(device="cuda" if a.cuda else "cpu", num_envs=a.E)
-    rows = compare(a.generators, seed_base=a.seed, E=a.E, base_config=cfg,
+    spec = presets.track(device="cuda" if a.cuda else "cpu", num_envs=a.E)
+    rows = compare(a.generators, seed_base=a.seed, E=a.E, base_spec=spec,
                    generator_params=gp)
     print(format_table(rows))

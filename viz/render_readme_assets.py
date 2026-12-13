@@ -23,8 +23,43 @@ from viz.racing_theme import (save_figure, get_palette,
 import numpy as np  # noqa: E402
 import warp as wp  # noqa: E402
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator  # noqa: E402
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
+from track_gen.stages.params import XpbdParams  # noqa: E402
+import dataclasses  # noqa: E402
+
+_RELAX_FIELDS = {f.name for f in dataclasses.fields(XpbdParams)}
+_TRACK_PRESET_FIELDS = {"n_max", "scale", "size", "num_points", "half_width", "spacing", "on_invalid"}
+
+
+def _track_spec(name: str, *, num_envs: int, device: str = "cpu", overrides: dict | None = None):
+    raw = dict(overrides or {})
+    if "N_max" in raw and "n_max" not in raw:
+        raw["n_max"] = raw.pop("N_max")
+    else:
+        raw.pop("N_max", None)
+    cls = registry.get("generator", name).Params
+    gen_fields = {f.name for f in dataclasses.fields(cls)} if (cls is not None and dataclasses.is_dataclass(cls)) else set()
+    gen_params = {k: raw[k] for k in raw if k in gen_fields and k != "size"}
+    if "generator_params" in raw and raw["generator_params"] is not None:
+        gp = dict(raw["generator_params"])
+        if "size" in gp and "size" not in raw:
+            raw["size"] = gp.pop("size")
+        else:
+            gp.pop("size", None)
+        gen_params.update(gp)
+    relax_enable = raw.get("relax_enable", True)
+    relax_kw = {k: raw[k] for k in raw if k in _RELAX_FIELDS}
+    relax = None if not relax_enable else (("xpbd", relax_kw) if relax_kw else "auto")
+    preset_kw = {k: raw[k] for k in raw if k in _TRACK_PRESET_FIELDS}
+    return presets.track(
+        num_envs=num_envs,
+        device=device,
+        generator=name,
+        generator_params=gen_params or None,
+        relax=relax,
+        **preset_kw,
+    )
 
 OUT_DIR = Path("docs/assets")
 README_PIPELINE_HALF_WIDTH = 0.05
@@ -61,7 +96,7 @@ GATE_ASSET_SOLVE_ITERS = 16
 
 # Metric benchmark regime used by the relaxation assets (the "hard" regime of the
 # relaxation convergence benchmarks): 1 m road on a ~20 m track, constant 0.30 m spacing.
-RELAX_ASSET_OVERRIDES = dict(half_width=0.5, scale=10.0, spacing=0.30, N_max=384)
+RELAX_ASSET_OVERRIDES = dict(half_width=0.5, scale=10.0, spacing=0.30, n_max=384)
 # Old-solver configuration (pre-Chebyshev defaults) for the comparison assets.
 RELAX_OLD_SOLVER = dict(relax_accel="none", relax_sep_every=40)
 # Categorical two-series palette for the convergence chart (validated: CVD-safe on white).
@@ -71,10 +106,10 @@ RELAX_COLOR_OLD = "#ea580c"
 
 def _gate_batch(name: str, *, seed: int, solve_iters: int):
     """Run one CPU gate batch; return (position, tangent, left, right, valid, count) numpy."""
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG
 
     batch = 24
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator=name,
         num_envs=batch,
         device="cpu",
@@ -83,7 +118,7 @@ def _gate_batch(name: str, *, seed: int, solve_iters: int):
         gate_solve_iters=solve_iters,
     )
     rng = PerEnvSeededRNG(seeds=seed, num_envs=batch, device="cpu")
-    gates = GateGenerator(cfg, rng).generate()
+    gates = GateGenerator(spec, rng).generate()
     g = gates.position.shape[0] // batch
     position = wp.to_torch(gates.position).cpu().numpy().reshape(batch, g, 3)[..., :2]
     tangent = wp.to_torch(gates.tangent).cpu().numpy().reshape(batch, g, 3)[..., :2]
@@ -179,12 +214,13 @@ def _choose_centerline_examples(
 
 def _generate(name: str, seed: int, needed: int = 5, overrides: dict | None = None):
     batch = 24
-    cfg = TrackGenConfig(generator=name, num_envs=batch, device="cpu", **(overrides or {}))
+    spec = _track_spec(name, num_envs=batch, device="cpu", overrides=overrides)
     rng = PerEnvSeededRNG(seeds=seed, num_envs=batch, device="cpu")
-    generator = TrackGenerator(cfg, rng)
+    generator = TrackGenerator(spec, rng)
     track = generator.generate()
     tap = generator.program.tap
-    centerline = wp.to_torch(tap("raw.xy")).cpu().numpy().reshape(batch, cfg.num_points, 2)
+    num_points = int(tap("raw.xy").shape[0]) // batch
+    centerline = wp.to_torch(tap("raw.xy")).cpu().numpy().reshape(batch, num_points, 2)
     centerline_valid = wp.to_torch(tap("gen.valid")).cpu().numpy().astype(bool)
     final_valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     chosen = _choose_centerline_examples(centerline, centerline_valid, final_valid, needed)
@@ -193,20 +229,22 @@ def _generate(name: str, seed: int, needed: int = 5, overrides: dict | None = No
 
 def _generate_pipeline_sample(name: str = "bezier", seed: int = 100):
     batch = 24
-    cfg = TrackGenConfig(
+    spec = presets.track(
         generator=name,
         num_envs=batch,
         device="cpu",
         half_width=README_PIPELINE_HALF_WIDTH,
     )
     rng = PerEnvSeededRNG(seeds=seed, num_envs=batch, device="cpu")
-    generator = TrackGenerator(cfg, rng)
+    generator = TrackGenerator(spec, rng)
     track = generator.generate()
     tap = generator.program.tap
+    n_max = generator.n_max
+    num_points = int(tap("raw.xy").shape[0]) // batch
 
     valid_arr = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     count_arr = wp.to_torch(track.count).cpu().numpy().astype(int)
-    final_all = wp.to_torch(track.center).cpu().numpy().reshape(batch, cfg.N_max, 3)[..., :2]
+    final_all = wp.to_torch(track.center).cpu().numpy().reshape(batch, n_max, 3)[..., :2]
     env_id = 0
     for e in range(batch):
         n = int(count_arr[e])
@@ -215,13 +253,13 @@ def _generate_pipeline_sample(name: str = "bezier", seed: int = 100):
             break
 
     count = int(count_arr[env_id])
-    raw = wp.to_torch(tap("raw.xy")).cpu().numpy().reshape(batch, cfg.num_points, 2)[env_id]
-    cs = wp.to_torch(tap("cl.xy", after="resample")).cpu().numpy().reshape(batch, cfg.N_max, 2)[env_id, :count]
-    relaxed = wp.to_torch(tap("cl.xy", after="relax")).cpu().numpy().reshape(batch, cfg.N_max, 2)[env_id, :count]
+    raw = wp.to_torch(tap("raw.xy")).cpu().numpy().reshape(batch, num_points, 2)[env_id]
+    cs = wp.to_torch(tap("cl.xy", after="resample")).cpu().numpy().reshape(batch, n_max, 2)[env_id, :count]
+    relaxed = wp.to_torch(tap("cl.xy", after="relax")).cpu().numpy().reshape(batch, n_max, 2)[env_id, :count]
     final_center = final_all[env_id, :count]
-    outer = wp.to_torch(track.outer).cpu().numpy().reshape(batch, cfg.N_max, 3)[env_id, :count, :2]
-    inner = wp.to_torch(track.inner).cpu().numpy().reshape(batch, cfg.N_max, 3)[env_id, :count, :2]
-    return raw, cs, relaxed, final_center, outer, inner, bool(valid_arr[env_id]), float(cfg.half_width)
+    outer = wp.to_torch(track.outer).cpu().numpy().reshape(batch, n_max, 3)[env_id, :count, :2]
+    inner = wp.to_torch(track.inner).cpu().numpy().reshape(batch, n_max, 3)[env_id, :count, :2]
+    return raw, cs, relaxed, final_center, outer, inner, bool(valid_arr[env_id]), float(README_PIPELINE_HALF_WIDTH)
 
 
 def _finite_rows(points: np.ndarray) -> np.ndarray:
@@ -413,7 +451,7 @@ def render_readme_assets(output_dir: Path = OUT_DIR) -> list[Path]:
 
 def render_generator_panels(output_dir: Path = OUT_DIR,
                             config_overrides: dict | None = None) -> list[Path]:
-    # config_overrides maps a generator name to TrackGenConfig kwargs used only for that
+    # config_overrides maps a generator name to preset/generator kwargs used only for that
     # panel. Left None (the committed-asset path), every generator renders at its full default
     # config. Tests pass a reduced repulsive config to keep the CPU smoke test fast without
     # touching the other panels or regenerating the committed PNGs.
@@ -476,14 +514,15 @@ def render_batch_of_tracks(output_dir: Path = OUT_DIR) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     wp.init()
     batch, seed, n_show = 64, 100, 8
-    cfg = TrackGenConfig(num_envs=batch, device="cpu", half_width=0.03)
+    spec = presets.track(num_envs=batch, device="cpu", half_width=0.03)
     rng = PerEnvSeededRNG(seeds=seed, num_envs=batch, device="cpu")
-    track = TrackGenerator(cfg, rng).generate()
+    track = TrackGenerator(spec, rng).generate()
     valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     count = wp.to_torch(track.count).cpu().numpy().astype(int)
-    center = wp.to_torch(track.center).cpu().numpy().reshape(batch, cfg.N_max, 3)[..., :2]
-    outer = wp.to_torch(track.outer).cpu().numpy().reshape(batch, cfg.N_max, 3)[..., :2]
-    inner = wp.to_torch(track.inner).cpu().numpy().reshape(batch, cfg.N_max, 3)[..., :2]
+    n_max = track.center.shape[0] // batch
+    center = wp.to_torch(track.center).cpu().numpy().reshape(batch, n_max, 3)[..., :2]
+    outer = wp.to_torch(track.outer).cpu().numpy().reshape(batch, n_max, 3)[..., :2]
+    inner = wp.to_torch(track.inner).cpu().numpy().reshape(batch, n_max, 3)[..., :2]
 
     # Rank valid tracks by roundness (isoperimetric ratio 4*pi*A / P^2, in [0, 1];
     # higher == rounder, more open) and show the eight cleanest — deterministic.
@@ -524,10 +563,10 @@ def render_batch_of_tracks(output_dir: Path = OUT_DIR) -> Path:
 def _relax_track_batch(seed: int, batch: int, overrides: dict | None = None):
     """One deterministic CPU batch in the relaxation metric regime; returns the Track
     plus (center [E,N,2], valid [E], count [E]) numpy views."""
-    cfg = TrackGenConfig(num_envs=batch, device="cpu",
-                         **RELAX_ASSET_OVERRIDES, **(overrides or {}))
+    spec = _track_spec("bezier", num_envs=batch, device="cpu",
+                       overrides={**RELAX_ASSET_OVERRIDES, **(overrides or {})})
     rng = PerEnvSeededRNG(seeds=seed, num_envs=batch, device="cpu")
-    track = TrackGenerator(cfg, rng).generate()
+    track = TrackGenerator(spec, rng).generate()
     valid = wp.to_torch(track.valid).cpu().numpy().astype(bool)
     E = valid.shape[0]
     n_max = track.center.shape[0] // E
@@ -779,10 +818,10 @@ def render_relaxation_convergence(
     wp.init()
 
     def _measure(iters: int, overrides: dict) -> float:
-        cfg = TrackGenConfig(num_envs=num_envs, device="cuda",
-                             relax_iters=iters, **overrides)
+        spec = _track_spec("bezier", num_envs=num_envs, device="cuda",
+                           overrides={"relax_iters": iters, **overrides})
         rng = make_rng(num_envs, seed=seed, device="cuda")
-        track = TrackGenerator(cfg, rng).generate()
+        track = TrackGenerator(spec, rng).generate()
         return float(wp.to_torch(track.valid).float().mean().item())
 
     old_yield = [_measure(s, dict(RELAX_OLD_SOLVER)) for s in sweeps]

@@ -35,7 +35,7 @@ from matplotlib.backends.backend_pdf import PdfPages
 
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from viz.plot_tracks import _track_to_torch
 
 OUT_PDF = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out", "track_gen_report.pdf")
@@ -116,12 +116,14 @@ class _TrackView:
 
 def _gen(links, iters, n, sr=1.0, pr=1.0, margin=0.15, seed0=0,
          spacing=0.10, n_max=256):
-    cfg = TrackGenConfig(num_envs=n, num_points=links, half_width=HALF_WIDTH, scale=SCALE,
-                         relax_iters=iters, relax_sep_relax=sr,
-                         relax_spc_relax=pr, relax_margin=margin, device=DEVICE,
-                         spacing=spacing, N_max=n_max, on_invalid="keep")
+    spec = presets.track(
+        num_envs=n, num_points=links, half_width=HALF_WIDTH, scale=SCALE,
+        relax=("xpbd", {"relax_iters": iters, "relax_sep_relax": sr,
+                        "relax_spc_relax": pr, "relax_margin": margin}),
+        device=DEVICE, spacing=spacing, n_max=n_max, on_invalid="keep",
+    )
     rng = PerEnvSeededRNG(seeds=seed0, num_envs=n, device=DEVICE)
-    return _TrackView(TrackGenerator(cfg, rng).generate(n))
+    return _TrackView(TrackGenerator(spec, rng).generate(n))
 
 
 # ------------------------------------------------------------------ pages

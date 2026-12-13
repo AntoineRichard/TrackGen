@@ -86,7 +86,7 @@ def test_every_captured_raw_state_keeps_its_width_reservation_clear(observed):
 
 
 def test_removed_controls_are_absent_and_numerical_recipes_are_supported():
-    from track_gen import TrackGenConfig
+    from track_gen._kernels.builtin_params import RepulsiveParams
 
     fields = guide.SETTING_COVERAGE["repulsive"]
     assert "repulsive_deactivate_obstacles" not in fields
@@ -94,5 +94,5 @@ def test_removed_controls_are_absent_and_numerical_recipes_are_supported():
     assert fields["size"] == "generator-repulsive-controls-obstacles.png"
     for field, value in (("repulsive_alpha", 3.5), ("repulsive_beta", 6.5),
                          ("repulsive_tau", .2), ("repulsive_resample_every", 10)):
-        config = TrackGenConfig(generator="repulsive", **{field: value})
-        assert config.repulsive_alpha+2 <= config.repulsive_beta < 2*config.repulsive_alpha+1
+        params = RepulsiveParams(**{field: value})
+        assert params.repulsive_alpha+2 <= params.repulsive_beta < 2*params.repulsive_alpha+1

@@ -178,12 +178,12 @@ def test_worker_failure_retains_protocol_and_source_revision(tmp_path):
 @pytest.mark.parametrize("family", ["bezier", "checkpoint", "hull", "polar", "voronoi", "repulsive"])
 def test_raw_body_matches_public_raw_tap_and_skips_every_common_stage(family, monkeypatch):
     import numpy as np
-    from track_gen import TrackGenConfig, TrackGenerator
+    from track_gen import TrackGenerator, presets
     from track_gen.exec import LaunchContext
 
-    cfg = TrackGenConfig(generator=family, num_envs=1, device="cpu", num_points=256,
-                         N_max=512, half_width=.03, spacing=.018, scale=1., size=1.)
-    gen = TrackGenerator(cfg, seeds=7)
+    spec = presets.track(generator=family, num_envs=1, device="cpu", num_points=256,
+                         n_max=512, half_width=.03, spacing=.018, scale=1., size=1.)
+    gen = TrackGenerator(spec, seeds=7)
     body = _runner()._RawGeneratorBody(gen)
     program = gen.program
     before_raw = program.tap("raw.xy").numpy().copy()

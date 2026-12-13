@@ -3,9 +3,11 @@ import numpy as np
 import pytest
 import warp as wp
 
+from track_gen import TrackGenerator, presets
 from track_gen._kernels import warp_zprofile
+from track_gen.stages.params import ElevationUniformParams
+from tests._oracle.config import OracleConfig
 from tests._reference_generators import apply_profile, apply_knots
-from track_gen._types import TrackGenConfig
 
 E, K, N = 2, 4, 240
 
@@ -85,8 +87,8 @@ def test_knot_pipeline_bounds_and_smoothness():
     """End-to-end through apply_z_profile_knots: uniform draws at K knots,
     interpolated over many points, stays in bounds and stays smooth."""
     Kc, S = 8, 200
-    cfg = TrackGenConfig(device="cpu", num_envs=E, z_profile="uniform",
-                         z_min=0.5, z_max=1.5, z_control_points=Kc)
+    cfg = OracleConfig(device="cpu", num_envs=E, z_profile="uniform",
+                       z_min=0.5, z_max=1.5, z_control_points=Kc)
     dev = "cpu"
     perim_np = np.full(E, 4.0, np.float32)
     arc_np = np.tile(np.linspace(0.0, 4.0, S, endpoint=False, dtype=np.float32), (E, 1)).reshape(-1)
@@ -112,5 +114,6 @@ def test_knot_pipeline_bounds_and_smoothness():
 
 def test_config_validation():
     with pytest.raises(ValueError, match="z_control_points"):
-        TrackGenConfig(device="cpu", num_envs=1, z_control_points=2)
-    assert TrackGenConfig(device="cpu", num_envs=1).z_control_points == 10
+        TrackGenerator(presets.track(device="cpu", num_envs=1,
+                                     elevation=("uniform", {"z_control_points": 2})))
+    assert ElevationUniformParams().z_control_points == 10

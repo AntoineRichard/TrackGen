@@ -11,7 +11,7 @@ import torch
 
 pytest.importorskip("warp")
 
-from track_gen._types import TrackGenConfig  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
 from tests._warp_compare import (  # noqa: E402
     corner_count_sample, corner_sample, ccw_sort, assemble,
     arc_length_resample_warp, turning_number, gates,
@@ -23,7 +23,7 @@ from tests.conftest import DEVS  # noqa: E402
 @pytest.mark.parametrize("dev", DEVS)
 def test_prune_then_sort_eliminates_figure_eights(dev):
     E = 1024
-    cfg = TrackGenConfig(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
+    cfg = OracleConfig(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
                          spacing=0.30, N_max=384, device=dev)
     seeds = torch.arange(E, dtype=torch.int32, device=dev)
 

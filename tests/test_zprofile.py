@@ -4,8 +4,9 @@ from dataclasses import replace
 import pytest
 import warp as wp
 
-from track_gen._types import GateGenConfig
+from track_gen import GateGenerator, presets
 from track_gen._kernels import warp_zprofile
+from tests._oracle.config import OracleConfig
 from tests._reference_generators import apply_profile, apply_knots
 
 E, G = 8, 16
@@ -26,8 +27,7 @@ def _ring(seed=0):
 
 
 def _run(profile, **kw):
-    cfg = GateGenConfig(device="cpu", num_envs=E, max_gates=G, gate_width=0.05,
-                        z_profile=profile, **kw)
+    cfg = OracleConfig(device="cpu", num_envs=E, z_profile=profile, **kw)
     pos_np, counts = _ring()
     pos2 = wp.array(pos_np, dtype=wp.vec2f, device="cpu")
     count = wp.array(counts, dtype=wp.int32, device="cpu")
@@ -81,27 +81,25 @@ def test_noise_bounds_and_periodicity_shape():
 
 
 def test_config_validation():
-    # PR11: an unknown z_profile is refused at GateGenerator construction (any
+    # PR11: an unknown elevation is refused at GateGenerator construction (any
     # registered elevation stage is a valid name), as for tracks.
-    from track_gen import GateGenerator
-
     with pytest.raises(ValueError, match="unknown elevation 'bogus'"):
-        GateGenerator(GateGenConfig(device="cpu", num_envs=1, z_profile="bogus"))
+        GateGenerator(presets.gates(device="cpu", num_envs=1, elevation="bogus"))
     with pytest.raises(ValueError):
-        GateGenConfig(device="cpu", num_envs=1, z_profile="uniform",
-                      z_min=2.0, z_max=1.0)
+        GateGenerator(presets.gates(device="cpu", num_envs=1,
+                                    elevation=("uniform", {"z_min": 2.0, "z_max": 1.0})))
     with pytest.raises(ValueError):
-        GateGenConfig(device="cpu", num_envs=1, z_profile="random_walk",
-                      z_max_step=-0.1)
+        GateGenerator(presets.gates(device="cpu", num_envs=1,
+                                    elevation=("random_walk", {"z_max_step": -0.1})))
 
 
 def test_apply_z_profile_track_parameterization():
     """The generalized API takes (cum, perim) directly — no pos2. A uniform
     cum (constant spacing s=i*0.1, perim = n*0.1) must drive the noise
     profile periodically: z at slot 0 ~ z at the wrap (frac 0 vs frac ~1)."""
-    cfg = GateGenConfig(device="cpu", num_envs=2, max_gates=16, gate_width=0.05,
-                        z_profile="noise", z_base=1.0, z_noise_amplitude=0.5,
-                        z_noise_harmonics=2, z_min=0.0, z_max=2.0)
+    cfg = OracleConfig(device="cpu", num_envs=2,
+                       z_profile="noise", z_base=1.0, z_noise_amplitude=0.5,
+                       z_noise_harmonics=2, z_min=0.0, z_max=2.0)
     E, S = 2, 16
     n = 12
     cum_np = np.zeros((E, S), np.float32)
@@ -128,8 +126,7 @@ def test_apply_z_profile_rejects_unknown_profile():
     Configs accept registered elevation names; the low-level dispatcher must reject
     an unknown built-in name without launching anything.
     """
-    cfg = GateGenConfig(device="cpu", num_envs=E, max_gates=G, gate_width=0.05,
-                        z_profile="noise")
+    cfg = OracleConfig(device="cpu", num_envs=E, z_profile="noise")
     cfg = replace(cfg, z_profile="bogus")
     pos_np, counts = _ring()
     pos2 = wp.array(pos_np, dtype=wp.vec2f, device="cpu")

@@ -11,8 +11,8 @@ from collections import namedtuple
 import torch
 
 from . import geometry
-from track_gen._types import Layout, TrackGenConfig
-from track_gen.results import Track  # noqa: F401  (TrackGenConfig used for typing)
+from track_gen._types import Layout
+from track_gen.results import Track  # noqa: F401
 
 # Intermediate result of the resample stage; replaced by a full Track once inflate() is complete.
 _ResampleResult = namedtuple("_ResampleResult", ["center", "count"])

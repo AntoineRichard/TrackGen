@@ -37,8 +37,9 @@ def capture(generator="polar", seed=7):
     from viz.render_generator_guide import sample_batch
 
     samples, gen = sample_batch(generator, seeds=[seed], return_generator=True)
-    sample, cfg = samples[0], gen.config
-    spacing = cfg.resolved_spacing
+    sample = samples[0]
+    n_max = gen.n_max
+    spacing = float(gen.program.params["resample"].params.spacing)
     public = {name: value.numpy().tobytes() for name, value in result_arrays(gen.program.result).items()}
     n = int(gen.program.tap("cl.count").numpy()[0])
     raw = gen.program.tap("raw.xy").numpy().copy()
@@ -49,19 +50,19 @@ def capture(generator="polar", seed=7):
     relaxed = relaxed_wp.numpy()[:n].copy()
     uniform = uniform_wp.numpy()[:n].copy()
     ctx = LaunchContext.current("cpu")
-    scratch = ops.ArcScratch.alloc(1, max(len(raw), cfg.N_max), "cpu", compact=False)
-    replay = wp.empty(cfg.N_max, dtype=wp.vec2f, device="cpu")
+    scratch = ops.ArcScratch.alloc(1, max(len(raw), n_max), "cpu", compact=False)
+    replay = wp.empty(n_max, dtype=wp.vec2f, device="cpu")
     count = wp.empty(1, dtype=wp.int32, device="cpu")
     truncated = wp.empty(1, dtype=wp.int32, device="cpu")
     raw_wp = wp.array(raw, dtype=wp.vec2f, device="cpu")
-    ops.resample_constant_spacing(ctx, raw_wp, len(raw), spacing, cfg.N_max,
+    ops.resample_constant_spacing(ctx, raw_wp, len(raw), spacing, n_max,
                                   scratch, replay, count, truncated)
     assert replay.numpy().tobytes() == target_wp.numpy().tobytes()
     assert int(count.numpy()[0]) == n
     raw_arc_total = float(scratch.s.numpy()[len(raw)])
-    uniform_scratch = ops.ArcScratch.alloc(1, cfg.N_max, "cpu", compact=False)
-    uniform_replay = wp.empty(cfg.N_max, dtype=wp.vec2f, device="cpu")
-    ops.resample_uniform(ctx, relaxed_wp, cfg.N_max, uniform_scratch, uniform_replay,
+    uniform_scratch = ops.ArcScratch.alloc(1, n_max, "cpu", compact=False)
+    uniform_replay = wp.empty(n_max, dtype=wp.vec2f, device="cpu")
+    ops.resample_uniform(ctx, relaxed_wp, n_max, uniform_scratch, uniform_replay,
                          count=gen.program.tap("cl.count"))
     assert uniform_replay.numpy().tobytes() == uniform_wp.numpy().tobytes()
     relaxed_arc_total = float(uniform_scratch.s.numpy()[n])

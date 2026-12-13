@@ -38,10 +38,23 @@ import torch
 
 import warp as wp
 
-from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
-                       TrackGenerator, ops)
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, ops, presets
+from track_gen._kernels.builtin_params import (
+    BezierParams,
+    CheckpointGateParams,
+    CheckpointParams,
+    HullParams,
+    PointGateParams,
+    PolarGateParams,
+    PolarParams,
+    RepulsiveParams,
+    VoronoiGateParams,
+    VoronoiParams,
+)
 from track_gen.exec import LaunchContext
+from track_gen.pipeline import PipelineSpec
 from track_gen.plugin import PluginLoadError, registry
+from track_gen.stages.params import GateRelaxParams, XpbdParams
 from viz.plot_tracks import draw_track
 
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -294,62 +307,68 @@ def _plugin_params(generator, keys: Sequence[tuple[str, ControlSpec]], values) -
 
 def default_params() -> dict:
     """Return the Gradio explorer defaults as a params dict accepted by build_config."""
-    cfg = TrackGenConfig()
+    bez = BezierParams()
+    hull = HullParams()
+    pol = PolarParams()
+    vor = VoronoiParams()
+    rep = RepulsiveParams()
+    chk = CheckpointParams()
+    xpbd = XpbdParams()
     return {
         "generator": "polar",
         "half_width": 0.5,
         "scale": 10.0,
-        "min_num_points": cfg.min_num_points,
-        "max_num_points": cfg.max_num_points,
-        "min_point_distance": cfg.min_point_distance,
-        "num_points_per_segment": cfg.num_points_per_segment,
-        "hull_displacement": cfg.hull_displacement,
-        "rad": cfg.rad,
-        "edgy": cfg.edgy,
-        "handle_clamp_frac": cfg.handle_clamp_frac,
-        "polar_num_knots": cfg.polar_num_knots,
-        "polar_radial_jitter": cfg.polar_radial_jitter,
-        "polar_angular_jitter": cfg.polar_angular_jitter,
-        "voronoi_num_sites": cfg.voronoi_num_sites,
-        "voronoi_site_layout": cfg.voronoi_site_layout,
-        "voronoi_control_points": cfg.voronoi_control_points,
-        "voronoi_radial_variation": cfg.voronoi_radial_variation,
-        "voronoi_angular_jitter": cfg.voronoi_angular_jitter,
-        "repulsive_grow_mult_min": cfg.repulsive_grow_mult_min,
-        "repulsive_grow_mult_max": cfg.repulsive_grow_mult_max,
-        "repulsive_domain_frac": cfg.repulsive_domain_frac,
-        "repulsive_domain_init_ratio": cfg.repulsive_domain_init_ratio,
-        "repulsive_obstacle_count_min": cfg.repulsive_obstacle_count_min,
-        "repulsive_obstacle_count_max": cfg.repulsive_obstacle_count_max,
-        "repulsive_obstacle_radius_min_frac": cfg.repulsive_obstacle_radius_min_frac,
-        "repulsive_obstacle_radius_max_frac": cfg.repulsive_obstacle_radius_max_frac,
-        "repulsive_ratchet_rate": cfg.repulsive_ratchet_rate,
-        "repulsive_alpha": cfg.repulsive_alpha,
-        "repulsive_beta": cfg.repulsive_beta,
-        "repulsive_tau": cfg.repulsive_tau,
-        "repulsive_settle_iters": cfg.repulsive_settle_iters,
-        "repulsive_resample_every": cfg.repulsive_resample_every,
-        "repulsive_stall_window": cfg.repulsive_stall_window,
-        "repulsive_stall_area_tol": cfg.repulsive_stall_area_tol,
-        "checkpoint_count": cfg.checkpoint_count,
-        "checkpoint_radius_min_frac": cfg.checkpoint_radius_min_frac,
-        "checkpoint_angle_jitter": cfg.checkpoint_angle_jitter,
-        "checkpoint_turn_rate": cfg.checkpoint_turn_rate,
-        "checkpoint_steer_gain": cfg.checkpoint_steer_gain,
-        "checkpoint_lookahead_frac": cfg.checkpoint_lookahead_frac,
-        "checkpoint_best_of_k": cfg.checkpoint_best_of_k,
-        "checkpoint_clip_fallback": cfg.checkpoint_clip_fallback,
-        "num_points": cfg.num_points,
+        "min_num_points": bez.min_num_points,
+        "max_num_points": bez.max_num_points,
+        "min_point_distance": bez.min_point_distance,
+        "num_points_per_segment": bez.num_points_per_segment,
+        "hull_displacement": hull.hull_displacement,
+        "rad": bez.rad,
+        "edgy": bez.edgy,
+        "handle_clamp_frac": bez.handle_clamp_frac,
+        "polar_num_knots": pol.polar_num_knots,
+        "polar_radial_jitter": pol.polar_radial_jitter,
+        "polar_angular_jitter": pol.polar_angular_jitter,
+        "voronoi_num_sites": vor.voronoi_num_sites,
+        "voronoi_site_layout": vor.voronoi_site_layout,
+        "voronoi_control_points": vor.voronoi_control_points,
+        "voronoi_radial_variation": vor.voronoi_radial_variation,
+        "voronoi_angular_jitter": vor.voronoi_angular_jitter,
+        "repulsive_grow_mult_min": rep.repulsive_grow_mult_min,
+        "repulsive_grow_mult_max": rep.repulsive_grow_mult_max,
+        "repulsive_domain_frac": rep.repulsive_domain_frac,
+        "repulsive_domain_init_ratio": rep.repulsive_domain_init_ratio,
+        "repulsive_obstacle_count_min": rep.repulsive_obstacle_count_min,
+        "repulsive_obstacle_count_max": rep.repulsive_obstacle_count_max,
+        "repulsive_obstacle_radius_min_frac": rep.repulsive_obstacle_radius_min_frac,
+        "repulsive_obstacle_radius_max_frac": rep.repulsive_obstacle_radius_max_frac,
+        "repulsive_ratchet_rate": rep.repulsive_ratchet_rate,
+        "repulsive_alpha": rep.repulsive_alpha,
+        "repulsive_beta": rep.repulsive_beta,
+        "repulsive_tau": rep.repulsive_tau,
+        "repulsive_settle_iters": rep.repulsive_settle_iters,
+        "repulsive_resample_every": rep.repulsive_resample_every,
+        "repulsive_stall_window": rep.repulsive_stall_window,
+        "repulsive_stall_area_tol": rep.repulsive_stall_area_tol,
+        "checkpoint_count": chk.checkpoint_count,
+        "checkpoint_radius_min_frac": chk.checkpoint_radius_min_frac,
+        "checkpoint_angle_jitter": chk.checkpoint_angle_jitter,
+        "checkpoint_turn_rate": chk.checkpoint_turn_rate,
+        "checkpoint_steer_gain": chk.checkpoint_steer_gain,
+        "checkpoint_lookahead_frac": chk.checkpoint_lookahead_frac,
+        "checkpoint_best_of_k": chk.checkpoint_best_of_k,
+        "checkpoint_clip_fallback": chk.checkpoint_clip_fallback,
+        "num_points": 256,
         "spacing": 0.30,
-        "n_max": cfg.N_max,
-        "relax_iters": cfg.relax_iters,
-        "relax_sep_relax": cfg.relax_sep_relax,
-        "relax_spc_relax": cfg.relax_spc_relax,
-        "relax_bend_relax": cfg.relax_bend_relax,
-        "relax_margin": cfg.relax_margin,
-        "relax_sep_every": cfg.relax_sep_every,
-        "relax_sep_cache_slots": cfg.relax_sep_cache_slots,
-        "relax_sep_cache_skin": cfg.relax_sep_cache_skin,
+        "n_max": 384,
+        "relax_iters": xpbd.relax_iters,
+        "relax_sep_relax": xpbd.relax_sep_relax,
+        "relax_spc_relax": xpbd.relax_spc_relax,
+        "relax_bend_relax": xpbd.relax_bend_relax,
+        "relax_margin": xpbd.relax_margin,
+        "relax_sep_every": xpbd.relax_sep_every,
+        "relax_sep_cache_slots": xpbd.relax_sep_cache_slots,
+        "relax_sep_cache_skin": xpbd.relax_sep_cache_skin,
         "grid_n": 4,
         "seed": 0,
         "batch_size": 2048,
@@ -379,97 +398,118 @@ _REPULSIVE_BUILD_FIELDS = (
 )
 
 
-def build_config(p: dict) -> TrackGenConfig:
-    """Map a params dict to a TrackGenConfig, clamping degenerate inputs.
+def build_config(p: dict) -> PipelineSpec:
+    """Map a params dict to a track PipelineSpec, clamping degenerate inputs.
 
     Output is always constant_spacing (the only supported mode): ``spacing`` is the
-    arc-length step and ``N_max`` the per-track point cap. ``num_points`` is the
+    arc-length step and ``n_max`` the per-track point cap. ``num_points`` is the
     intermediate dense-resample resolution before constant-spacing (optional; the
-    config default is used when absent). ``generator_params`` (optional) is passed
-    through as ``TrackGenConfig.generator_params``: the schema-driven controls of a
-    plugin generator land there (built-ins keep their flat fields). Generator-specific
-    rules are checked when the generator is built (``generate_batch``), not here.
+    preset default is used when absent). ``generator_params`` (optional) is passed
+    through for plugin generators; built-in generators pack their curated flat controls
+    into ``generator_params`` on the generator stage. Generator-specific rules are
+    checked when the generator is built (``generate_batch``), not here.
     """
+    generator = str(p.get("generator") or "bezier")
     lo = min(int(p["min_num_points"]), int(p["max_num_points"]))
     hi = max(int(p["min_num_points"]), int(p["max_num_points"]))
     grid_n = int(p["grid_n"])
     num_envs = int(p.get("batch_size", grid_n * grid_n))
-    kw = {}
-    if p.get("num_points") is not None:
-        kw["num_points"] = int(p["num_points"])
-    if p.get("num_points_per_segment") is not None:
-        kw["num_points_per_segment"] = int(p["num_points_per_segment"])
-    if p.get("spacing") is not None:
-        kw["spacing"] = float(p["spacing"])
-    if p.get("min_point_distance") is not None:
-        kw["min_point_distance"] = float(p["min_point_distance"])
-    if p.get("hull_displacement") is not None:
-        kw["hull_displacement"] = float(p["hull_displacement"])
-    # Centerline generator selector (registered name); absent -> config default ("bezier").
-    if p.get("generator") is not None:
-        kw["generator"] = str(p["generator"])
-    if p.get("polar_num_knots") is not None:
-        kw["polar_num_knots"] = int(p["polar_num_knots"])
-    if p.get("polar_radial_jitter") is not None:
-        kw["polar_radial_jitter"] = float(p["polar_radial_jitter"])
-    if p.get("polar_angular_jitter") is not None:
-        kw["polar_angular_jitter"] = float(p["polar_angular_jitter"])
-    if p.get("voronoi_num_sites") is not None:
-        kw["voronoi_num_sites"] = int(p["voronoi_num_sites"])
-    if p.get("voronoi_site_layout") is not None:
-        kw["voronoi_site_layout"] = str(p["voronoi_site_layout"])
-    if p.get("voronoi_control_points") is not None:
-        kw["voronoi_control_points"] = int(p["voronoi_control_points"])
-    if p.get("voronoi_radial_variation") is not None:
-        kw["voronoi_radial_variation"] = float(p["voronoi_radial_variation"])
-    if p.get("voronoi_angular_jitter") is not None:
-        kw["voronoi_angular_jitter"] = float(p["voronoi_angular_jitter"])
-    # Repulsive-growth knobs; absent -> config defaults. Table-driven (_REPULSIVE_BUILD_FIELDS).
-    for key, cast in _REPULSIVE_BUILD_FIELDS:
-        if p.get(key) is not None:
-            kw[key] = cast(p[key])
-    # Checkpoint steering knobs; absent -> config defaults.
-    if p.get("checkpoint_count") is not None:
-        kw["checkpoint_count"] = int(p["checkpoint_count"])
-    if p.get("checkpoint_radius_min_frac") is not None:
-        kw["checkpoint_radius_min_frac"] = float(p["checkpoint_radius_min_frac"])
-    if p.get("checkpoint_angle_jitter") is not None:
-        kw["checkpoint_angle_jitter"] = float(p["checkpoint_angle_jitter"])
-    if p.get("checkpoint_turn_rate") is not None:
-        kw["checkpoint_turn_rate"] = float(p["checkpoint_turn_rate"])
-    if p.get("checkpoint_steer_gain") is not None:
-        kw["checkpoint_steer_gain"] = float(p["checkpoint_steer_gain"])
-    if p.get("checkpoint_lookahead_frac") is not None:
-        kw["checkpoint_lookahead_frac"] = float(p["checkpoint_lookahead_frac"])
-    if p.get("checkpoint_best_of_k") is not None:
-        kw["checkpoint_best_of_k"] = int(p["checkpoint_best_of_k"])
-    if p.get("checkpoint_clip_fallback") is not None:
-        kw["checkpoint_clip_fallback"] = bool(p["checkpoint_clip_fallback"])
-    # PBD separation broadphase/narrowphase knobs; absent -> config defaults.
+
+    if p.get("generator_params") is not None:
+        gen_params = p["generator_params"]
+    elif generator == "bezier":
+        gen_params = {
+            "min_num_points": lo,
+            "max_num_points": hi,
+            "rad": float(p["rad"]),
+            "edgy": float(p["edgy"]),
+            "handle_clamp_frac": float(p.get("handle_clamp_frac", 0.4)),
+        }
+        if p.get("min_point_distance") is not None:
+            gen_params["min_point_distance"] = float(p["min_point_distance"])
+        if p.get("num_points_per_segment") is not None:
+            gen_params["num_points_per_segment"] = int(p["num_points_per_segment"])
+    elif generator == "hull":
+        gen_params = {"min_num_points": lo, "max_num_points": hi}
+        if p.get("min_point_distance") is not None:
+            gen_params["min_point_distance"] = float(p["min_point_distance"])
+        if p.get("num_points_per_segment") is not None:
+            gen_params["num_points_per_segment"] = int(p["num_points_per_segment"])
+        if p.get("hull_displacement") is not None:
+            gen_params["hull_displacement"] = float(p["hull_displacement"])
+    elif generator == "polar":
+        gen_params = {}
+        if p.get("num_points_per_segment") is not None:
+            gen_params["num_points_per_segment"] = int(p["num_points_per_segment"])
+        if p.get("polar_num_knots") is not None:
+            gen_params["polar_num_knots"] = int(p["polar_num_knots"])
+        if p.get("polar_radial_jitter") is not None:
+            gen_params["polar_radial_jitter"] = float(p["polar_radial_jitter"])
+        if p.get("polar_angular_jitter") is not None:
+            gen_params["polar_angular_jitter"] = float(p["polar_angular_jitter"])
+    elif generator == "voronoi":
+        gen_params = {}
+        if p.get("num_points_per_segment") is not None:
+            gen_params["num_points_per_segment"] = int(p["num_points_per_segment"])
+        if p.get("voronoi_num_sites") is not None:
+            gen_params["voronoi_num_sites"] = int(p["voronoi_num_sites"])
+        if p.get("voronoi_site_layout") is not None:
+            gen_params["voronoi_site_layout"] = str(p["voronoi_site_layout"])
+        if p.get("voronoi_control_points") is not None:
+            gen_params["voronoi_control_points"] = int(p["voronoi_control_points"])
+        if p.get("voronoi_radial_variation") is not None:
+            gen_params["voronoi_radial_variation"] = float(p["voronoi_radial_variation"])
+        if p.get("voronoi_angular_jitter") is not None:
+            gen_params["voronoi_angular_jitter"] = float(p["voronoi_angular_jitter"])
+    elif generator == "checkpoint":
+        gen_params = {}
+        if p.get("checkpoint_count") is not None:
+            gen_params["checkpoint_count"] = int(p["checkpoint_count"])
+        if p.get("checkpoint_radius_min_frac") is not None:
+            gen_params["checkpoint_radius_min_frac"] = float(p["checkpoint_radius_min_frac"])
+        if p.get("checkpoint_angle_jitter") is not None:
+            gen_params["checkpoint_angle_jitter"] = float(p["checkpoint_angle_jitter"])
+        if p.get("checkpoint_turn_rate") is not None:
+            gen_params["checkpoint_turn_rate"] = float(p["checkpoint_turn_rate"])
+        if p.get("checkpoint_steer_gain") is not None:
+            gen_params["checkpoint_steer_gain"] = float(p["checkpoint_steer_gain"])
+        if p.get("checkpoint_lookahead_frac") is not None:
+            gen_params["checkpoint_lookahead_frac"] = float(p["checkpoint_lookahead_frac"])
+        if p.get("checkpoint_best_of_k") is not None:
+            gen_params["checkpoint_best_of_k"] = int(p["checkpoint_best_of_k"])
+        if p.get("checkpoint_clip_fallback") is not None:
+            gen_params["checkpoint_clip_fallback"] = bool(p["checkpoint_clip_fallback"])
+    elif generator == "repulsive":
+        gen_params = {key: cast(p[key]) for key, cast in _REPULSIVE_BUILD_FIELDS
+                      if p.get(key) is not None}
+    else:
+        gen_params = None
+
+    relax_params = {
+        "relax_iters": int(p["relax_iters"]),
+        "relax_sep_relax": float(p["relax_sep_relax"]),
+        "relax_spc_relax": float(p["relax_spc_relax"]),
+        "relax_bend_relax": float(p["relax_bend_relax"]),
+        "relax_margin": float(p["relax_margin"]),
+    }
     if p.get("relax_sep_every") is not None:
-        kw["relax_sep_every"] = int(p["relax_sep_every"])
+        relax_params["relax_sep_every"] = int(p["relax_sep_every"])
     if p.get("relax_sep_cache_slots") is not None:
-        kw["relax_sep_cache_slots"] = int(p["relax_sep_cache_slots"])
+        relax_params["relax_sep_cache_slots"] = int(p["relax_sep_cache_slots"])
     if p.get("relax_sep_cache_skin") is not None:
-        kw["relax_sep_cache_skin"] = float(p["relax_sep_cache_skin"])
-    return TrackGenConfig(
+        relax_params["relax_sep_cache_skin"] = float(p["relax_sep_cache_skin"])
+
+    return presets.track(
         num_envs=num_envs,
+        device=DEVICE,
+        generator=generator,
+        generator_params=gen_params or None,
         half_width=float(p["half_width"]),
         scale=float(p["scale"]),
-        min_num_points=lo,
-        max_num_points=hi,
-        rad=float(p["rad"]),
-        edgy=float(p["edgy"]),
-        handle_clamp_frac=float(p.get("handle_clamp_frac", 0.4)),
-        N_max=int(p["n_max"]),
-        relax_iters=int(p["relax_iters"]),
-        relax_sep_relax=float(p["relax_sep_relax"]),
-        relax_spc_relax=float(p["relax_spc_relax"]),
-        relax_bend_relax=float(p["relax_bend_relax"]),
-        relax_margin=float(p["relax_margin"]),
-        device=DEVICE,
-        generator_params=p.get("generator_params"),
-        **kw,
+        num_points=(int(p["num_points"]) if p.get("num_points") is not None else 256),
+        spacing=(float(p["spacing"]) if p.get("spacing") is not None else None),
+        n_max=int(p["n_max"]),
+        relax=("xpbd", relax_params),
     )
 
 
@@ -481,10 +521,10 @@ def n_pages(E: int, grid_n: int) -> int:
 def generate_batch(p: dict):
     """Generate a full batch of tracks (batch_size envs). Returns the Track object."""
     wp.init()
-    cfg = build_config(p)
-    E = cfg.num_envs
+    spec = build_config(p)
+    E = spec.batch.num_envs
     rng = PerEnvSeededRNG(seeds=int(p["seed"]), num_envs=E, device=DEVICE)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     return gen.generate(E)
 
 
@@ -611,30 +651,33 @@ def render_grid(p: dict):
 
 
 def default_gate_params() -> dict:
-    cfg = GateGenConfig()
+    pt = PointGateParams()
+    pol = PolarGateParams()
+    vor = VoronoiGateParams()
+    chk = CheckpointGateParams()
+    rel = GateRelaxParams()
     return {
-        "gate_generator": cfg.generator,
-        "gate_ordering": gate_default_ordering(cfg.generator)
-        if cfg.gate_ordering is None else cfg.gate_ordering,
+        "gate_generator": "bezier",
+        "gate_ordering": gate_default_ordering("bezier"),
         "gate_width": 0.05,
-        "gate_radius": cfg.gate_radius,
-        "gate_solve_iters": cfg.gate_solve_iters,
+        "gate_radius": rel.gate_radius,
+        "gate_solve_iters": rel.gate_solve_iters,
         "gate_show_raw": False,
-        "gate_scale": cfg.scale,
-        "gate_min_num_points": cfg.min_num_points,
-        "gate_max_num_points": cfg.max_num_points,
-        "gate_min_point_distance": cfg.min_point_distance,
-        "gate_polar_num_knots": cfg.polar_num_knots,
-        "gate_polar_radial_jitter": cfg.polar_radial_jitter,
-        "gate_polar_angular_jitter": cfg.polar_angular_jitter,
-        "gate_voronoi_num_sites": cfg.voronoi_num_sites,
-        "gate_voronoi_site_layout": cfg.voronoi_site_layout,
-        "gate_voronoi_control_points": cfg.voronoi_control_points,
-        "gate_voronoi_radial_variation": cfg.voronoi_radial_variation,
-        "gate_voronoi_angular_jitter": cfg.voronoi_angular_jitter,
-        "gate_checkpoint_count": cfg.checkpoint_count,
-        "gate_checkpoint_radius_min_frac": cfg.checkpoint_radius_min_frac,
-        "gate_checkpoint_angle_jitter": cfg.checkpoint_angle_jitter,
+        "gate_scale": 1.0,
+        "gate_min_num_points": pt.min_num_points,
+        "gate_max_num_points": pt.max_num_points,
+        "gate_min_point_distance": pt.min_point_distance,
+        "gate_polar_num_knots": pol.polar_num_knots,
+        "gate_polar_radial_jitter": pol.polar_radial_jitter,
+        "gate_polar_angular_jitter": pol.polar_angular_jitter,
+        "gate_voronoi_num_sites": vor.voronoi_num_sites,
+        "gate_voronoi_site_layout": vor.voronoi_site_layout,
+        "gate_voronoi_control_points": vor.voronoi_control_points,
+        "gate_voronoi_radial_variation": vor.voronoi_radial_variation,
+        "gate_voronoi_angular_jitter": vor.voronoi_angular_jitter,
+        "gate_checkpoint_count": chk.checkpoint_count,
+        "gate_checkpoint_radius_min_frac": chk.checkpoint_radius_min_frac,
+        "gate_checkpoint_angle_jitter": chk.checkpoint_angle_jitter,
         "gate_grid_n": 4,
         "gate_seed": 0,
         "gate_batch_size": 256,
@@ -657,9 +700,9 @@ def gate_supported_orderings(generator: str) -> list[str]:
 
 
 def gate_default_ordering(generator: str) -> str:
-    """The order ``GateGenConfig(gate_ordering=None)`` resolves to for gate generator
-    ``generator`` (the rule of ``presets.gates(order=None)``): its preferred order when it
-    supports it, else ``"ccw"`` when it supports it, else its first supported order."""
+    """The order ``presets.gates(order=None)`` resolves to for gate generator
+    ``generator``: its preferred order when it supports it, else ``"ccw"`` when it
+    supports it, else its first supported order."""
     try:
         info = registry.describe("gate_generator", str(generator))
     except (ValueError, PluginLoadError) as exc:
@@ -719,13 +762,32 @@ def track_mode_visibility(generator: str) -> list[bool]:
     return flags
 
 
-def build_gate_config(p: dict) -> GateGenConfig:
-    """Map a gate params dict to a GateGenConfig.
+def _spec_stage_param(spec: PipelineSpec, kind: str, field: str, default: float = 0.0) -> float:
+    for ref in spec.stages:
+        if ref.kind == kind:
+            params = ref.params
+            if isinstance(params, Mapping) and field in params:
+                return float(params[field])
+            if params is not None and hasattr(params, field):
+                return float(getattr(params, field))
+    return float(default)
+
+
+def _gate_radius(spec: PipelineSpec) -> float:
+    return _spec_stage_param(spec, "validity", "gate_radius", 0.0)
+
+
+def _gate_width(spec: PipelineSpec) -> float:
+    return _spec_stage_param(spec, "gate_frames", "gate_width", 0.0)
+
+
+def build_gate_config(p: dict) -> PipelineSpec:
+    """Map a gate params dict to a gate PipelineSpec.
 
     The gate counts of the curated built-ins are derived from their knobs; any other
     generator gets the generic ``[2, max(2, gate_max_num_points)]`` range.
-    ``gate_generator_params`` (optional) is passed through as
-    ``GateGenConfig.generator_params`` (a plugin's schema-driven controls).
+    ``gate_generator_params`` (optional) is passed through as ``generator_params``
+    (a plugin's schema-driven controls).
     """
     generator = str(p["gate_generator"])
     min_points = min(int(p["gate_min_num_points"]), int(p["gate_max_num_points"]))
@@ -754,46 +816,65 @@ def build_gate_config(p: dict) -> GateGenConfig:
     if ordering is None or str(ordering) not in supported_orderings:
         ordering = gate_default_ordering(generator)
     ordering = str(ordering)
-    return GateGenConfig(
-        generator=generator,
-        gate_ordering=ordering,
+
+    if p.get("gate_generator_params") is not None:
+        gen_params = p["gate_generator_params"]
+    elif generator in {"bezier", "hull"}:
+        gen_params = {
+            "min_num_points": min_points,
+            "max_num_points": max_points,
+            "min_point_distance": float(p["gate_min_point_distance"]),
+        }
+    elif generator == "polar":
+        gen_params = {
+            "polar_num_knots": polar_knots,
+            "polar_radial_jitter": float(p["gate_polar_radial_jitter"]),
+            "polar_angular_jitter": float(p["gate_polar_angular_jitter"]),
+        }
+    elif generator == "voronoi":
+        gen_params = {
+            "voronoi_num_sites": max(vor_control, int(p["gate_voronoi_num_sites"])),
+            "voronoi_site_layout": str(p["gate_voronoi_site_layout"]),
+            "voronoi_control_points": vor_control,
+            "voronoi_radial_variation": float(p["gate_voronoi_radial_variation"]),
+            "voronoi_angular_jitter": float(p["gate_voronoi_angular_jitter"]),
+        }
+    elif generator == "checkpoint":
+        gen_params = {
+            "checkpoint_count": checkpoint_count,
+            "checkpoint_radius_min_frac": float(p["gate_checkpoint_radius_min_frac"]),
+            "checkpoint_angle_jitter": float(p["gate_checkpoint_angle_jitter"]),
+        }
+    else:
+        gen_params = None
+
+    return presets.gates(
         num_envs=int(p.get("gate_batch_size", int(p["gate_grid_n"]) ** 2)),
+        device=DEVICE,
+        generator=generator,
+        generator_params=gen_params,
+        order=ordering,
         min_gates=min_gates,
         max_gates=max_gates,
         gate_width=float(p["gate_width"]),
         gate_radius=max(0.0, radius),
         gate_solve_iters=(0 if bool(p.get("gate_show_raw", False)) else int(p["gate_solve_iters"])),
         scale=float(p["gate_scale"]),
-        min_num_points=min_points,
-        max_num_points=max_points,
-        min_point_distance=float(p["gate_min_point_distance"]),
-        polar_num_knots=polar_knots,
-        polar_radial_jitter=float(p["gate_polar_radial_jitter"]),
-        polar_angular_jitter=float(p["gate_polar_angular_jitter"]),
-        voronoi_num_sites=max(vor_control, int(p["gate_voronoi_num_sites"])),
-        voronoi_site_layout=str(p["gate_voronoi_site_layout"]),
-        voronoi_control_points=vor_control,
-        voronoi_radial_variation=float(p["gate_voronoi_radial_variation"]),
-        voronoi_angular_jitter=float(p["gate_voronoi_angular_jitter"]),
-        checkpoint_count=checkpoint_count,
-        checkpoint_radius_min_frac=float(p["gate_checkpoint_radius_min_frac"]),
-        checkpoint_angle_jitter=float(p["gate_checkpoint_angle_jitter"]),
-        device=DEVICE,
-        generator_params=p.get("gate_generator_params"),
     )
 
 
-def _gate_center_target(cfg: GateGenConfig) -> float:
+def _gate_center_target(spec: PipelineSpec) -> float:
     """The validity gate's minimum gate-center distance: ``2 * gate_radius``."""
-    return 2.0 * float(cfg.gate_radius)
+    return 2.0 * _gate_radius(spec)
 
 
 def generate_gate_batch(p: dict):
     wp.init()
-    cfg = build_gate_config(p)
-    rng = PerEnvSeededRNG(seeds=int(p["gate_seed"]), num_envs=cfg.num_envs, device=DEVICE)
-    gen = GateGenerator(cfg, rng)
-    return gen.generate(cfg.num_envs), cfg
+    spec = build_gate_config(p)
+    E = spec.batch.num_envs
+    rng = PerEnvSeededRNG(seeds=int(p["gate_seed"]), num_envs=E, device=DEVICE)
+    gen = GateGenerator(spec, rng)
+    return gen.generate(E), spec
 
 
 def _gate_tensors(gates):
@@ -825,7 +906,7 @@ def _nice_scale_length(span: float) -> float:
     return nice * (10.0 ** exp)
 
 
-def _draw_gate_sequence(ax, gt, cfg: GateGenConfig, e: int) -> None:
+def _draw_gate_sequence(ax, gt, spec: PipelineSpec, e: int) -> None:
     c = int(gt.count[e].item())
     valid = bool(gt.valid[e].item())
     # xy projection: gate buffers are vec3f (z = 0 in the planar pipeline).
@@ -851,8 +932,9 @@ def _draw_gate_sequence(ax, gt, cfg: GateGenConfig, e: int) -> None:
     if left.shape[0] == right.shape[0] == pos.shape[0]:
         for li, ri in zip(left, right):
             ax.plot([li[0], ri[0]], [li[1], ri[1]], color="#2563eb", lw=1.2, zorder=2)
-    if float(cfg.gate_radius) > 0.0:
-        radius = float(cfg.gate_radius)
+    radius = _gate_radius(spec)
+    width = _gate_width(spec)
+    if radius > 0.0:
         for pnt in pos:
             ax.add_patch(plt.Circle((float(pnt[0]), float(pnt[1])), radius, fill=False,
                                     color="#64748b", lw=0.7, alpha=0.75, zorder=0))
@@ -864,7 +946,7 @@ def _draw_gate_sequence(ax, gt, cfg: GateGenConfig, e: int) -> None:
         xmin, ymin = all_pts.min(dim=0).values.tolist()
         xmax, ymax = all_pts.max(dim=0).values.tolist()
         span = max(xmax - xmin, ymax - ymin, 1.0e-3)
-        pad = 0.22 * span + max(float(cfg.gate_radius or 0.0), float(cfg.gate_width) * 0.5)
+        pad = 0.22 * span + max(radius, width * 0.5)
         cx = 0.5 * (xmin + xmax)
         cy = 0.5 * (ymin + ymax)
         ax.set_xlim(cx - 0.5 * span - pad, cx + 0.5 * span + pad)
@@ -891,7 +973,7 @@ def _gate_num_envs(gates) -> int:
     return wp.to_torch(gates.valid).shape[0]
 
 
-def render_gate_page(gates, cfg: GateGenConfig, page: int, grid_n: int):
+def render_gate_page(gates, spec: PipelineSpec, page: int, grid_n: int):
     E = _gate_num_envs(gates)
     np_ = n_pages(E, grid_n)
     start = page * grid_n * grid_n
@@ -901,7 +983,7 @@ def render_gate_page(gates, cfg: GateGenConfig, page: int, grid_n: int):
     for k, ax in enumerate(axes):
         idx = start + k
         if idx < E:
-            _draw_gate_sequence(ax, gt, cfg, idx)
+            _draw_gate_sequence(ax, gt, spec, idx)
         else:
             ax.axis("off")
     fig.suptitle(f"gate sequences {grid_n}x{grid_n}  ·  page {page + 1}/{np_}", fontsize=11)
@@ -909,7 +991,7 @@ def render_gate_page(gates, cfg: GateGenConfig, page: int, grid_n: int):
     return fig
 
 
-def _gate_stats(gates, cfg: GateGenConfig) -> dict:
+def _gate_stats(gates, spec: PipelineSpec) -> dict:
     gt = _gate_tensors(gates)
     valid = gt.valid
     n_valid = int(valid.sum().item())
@@ -934,7 +1016,7 @@ def _gate_stats(gates, cfg: GateGenConfig) -> dict:
         "n_invalid": int((~valid).sum().item()),
         "mean_count": float(counts[valid].mean().item()) if n_valid else 0.0,
         "min_center_distance": min_dist,
-        "target_center_distance": _gate_center_target(cfg),
+        "target_center_distance": _gate_center_target(spec),
     }
 
 

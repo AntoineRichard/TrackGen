@@ -6,7 +6,7 @@ import torch
 pytest.importorskip("warp")
 from tests._oracle import geometry, inflation
 from tests._warp_compare import validity, turning_number
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 
 from tests.conftest import DEVS  # noqa: E402
 
@@ -38,7 +38,7 @@ def _build_centers(dev):
 def test_validity_matches_oracle(dev):
     center = _build_centers(dev)
     E = center.shape[0]
-    config = TrackGenConfig(half_width=0.1, num_points=N)
+    config = OracleConfig(half_width=0.1, num_points=N)
 
     # Build oracle inputs from inflation's own stages (no use of our code here).
     T, Nrm, kappa = inflation._frame_curvature_stage(center)
@@ -61,7 +61,7 @@ def test_validity_no_border_matches_oracle(dev):
     # outer=None/inner=None defaults.
     center = _build_centers(dev)
     E = center.shape[0]
-    config = TrackGenConfig(half_width=0.1, num_points=N)
+    config = OracleConfig(half_width=0.1, num_points=N)
     count = torch.full((E,), N, dtype=torch.long, device=dev)
     gen_valid = torch.ones(E, dtype=torch.bool, device=dev)
     w = torch.full((E, N), float(config.half_width), device=dev)

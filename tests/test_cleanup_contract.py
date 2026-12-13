@@ -1,9 +1,9 @@
 """The removed configuration and capture surface fails at the API boundary."""
-import dataclasses
+import inspect
 
 import pytest
 
-from track_gen import GateGenConfig, TrackGenConfig
+from track_gen import presets
 from track_gen.course import Course
 from track_gen._kernels.course_line import CourseLine
 from track_gen.stages.params import GateValidityParams
@@ -19,15 +19,17 @@ from track_gen.tools import Progress
     "scale_range", "handle_clamp_frac_range",
 ])
 def test_removed_track_fields_reject_even_old_default_values(field):
-    assert field not in {f.name for f in dataclasses.fields(TrackGenConfig)}
+    assert field not in inspect.signature(presets.track).parameters
     with pytest.raises(TypeError, match=field):
-        TrackGenConfig(**{field: None})
+        presets.track(num_envs=1, device="cpu", **{field: None})
 
 
 @pytest.mark.parametrize("field", ["num_points_per_segment", "rad", "edgy",
                                     "handle_clamp_frac", "hull_displacement"])
 def test_removed_inert_gate_config_fields(field):
-    assert field not in {f.name for f in dataclasses.fields(GateGenConfig)}
+    assert field not in inspect.signature(presets.gates).parameters
+    with pytest.raises(TypeError, match=field):
+        presets.gates(num_envs=1, device="cpu", **{field: None})
 
 
 @pytest.mark.parametrize("field", ["gate_width", "check_crossing"])

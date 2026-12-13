@@ -1,6 +1,6 @@
 import math
 import torch
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import relaxation, geometry
 
 
@@ -15,7 +15,7 @@ def _cfg(**ov):
     base = dict(device="cpu", num_envs=1, num_points=256, relax_solver="xpbd",
                 half_width=0.05, relax_iters=200, relax_bend_relax=1.5, relax_margin=0.15)
     base.update(ov)
-    return TrackGenConfig(**base)
+    return OracleConfig(**base)
 
 
 def test_xpbd_rounds_sharp_corners_to_thickness_target():

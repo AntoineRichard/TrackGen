@@ -14,7 +14,7 @@ import warp as wp
 
 from tests._plugin_toys import DECLARED, register_declared
 from tests._results_helpers import circle_rows, ellipse_rows, ramanujan
-from track_gen import GateGenerator, TrackGenConfig, TrackGenerator, plugin
+from track_gen import GateGenerator, TrackGenerator, plugin
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import InputInfo, StageRef, build, load_centerlines, presets
 from track_gen.plugin import registry
@@ -128,10 +128,9 @@ def test_declared_channels_reach_every_result(name, params):
         gr = g.program.result
         assert key in gr.attributes, source
         assert np.nanmax(gr.position.numpy()[:, 2]) > 0.2, source
-    cfg = TrackGenerator(TrackGenConfig(generator=name, num_envs=E,
-                                        generator_params=params), seeds=1)
-    assert key in cfg.program.result.attributes
-    assert cfg.program.spec.stages[-1].name == "elevated"
+    prog = build(track, seeds=1)
+    assert key in prog.result.attributes
+    assert prog.spec.stages[-1].name == "elevated"
 
 
 def test_declare_is_refused_on_other_kinds_and_checked_at_bind():

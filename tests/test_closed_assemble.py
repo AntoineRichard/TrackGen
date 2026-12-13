@@ -20,7 +20,7 @@ pytest.importorskip("warp")
 import warp as wp  # noqa: E402
 from tests._reference_generators import warp_pipeline as wpl
 from tests._reference_generators import generate_raw
-from track_gen._types import TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._warp_compare import (
     corner_count_sample, corner_sample, ccw_sort, assemble,
     arc_length_resample_warp, self_intersections,
@@ -45,7 +45,7 @@ def _fixed_corners(P: int, device) -> torch.Tensor:
 @pytest.mark.parametrize("dev", DEVS)
 def test_closed_assemble_keeps_all_count_segments(dev):
     """Every one of the `count` segments is a real Bezier -> count*npseg finite samples."""
-    config = TrackGenConfig(device=dev)
+    config = OracleConfig(device=dev)
     P = config.max_num_points
     npseg = config.num_points_per_segment
 
@@ -64,10 +64,10 @@ def test_closed_assemble_keeps_all_count_segments(dev):
             f"(closing segment must be a real Bezier, not dropped)")
 
 
-def _fatband_cfg(E: int, dev: str) -> TrackGenConfig:
+def _fatband_cfg(E: int, dev: str) -> OracleConfig:
     """The fat-band regime from tests/test_warp_corner_ordering.py."""
-    return TrackGenConfig(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
-                          spacing=0.30, N_max=384, device=dev)
+    return OracleConfig(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
+                        spacing=0.30, N_max=384, device=dev)
 
 
 def _attempt0_centerline(cfg, dev):

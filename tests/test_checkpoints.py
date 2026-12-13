@@ -80,11 +80,11 @@ def test_nan_padding_and_degenerate_env():
 
 def test_from_gates_is_zero_copy_alias():
     import warp as wp
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
     from track_gen.checkpoints import CheckpointSet
     E = 2
-    cfg = GateGenConfig(num_envs=E, device="cpu", gate_width=0.05)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=5, num_envs=E, device="cpu"))
+    spec = presets.gates(num_envs=E, device="cpu", gate_width=0.05)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=5, num_envs=E, device="cpu"))
     seq = gen.generate()
     cps = CheckpointSet.from_gates(seq)
     # Zero-copy: same underlying buffers, not copies.

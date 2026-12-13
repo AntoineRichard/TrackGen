@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenerator, ops
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, ops
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import presets
 from track_gen.plugin.stage import _fnv1a_32
@@ -59,19 +59,20 @@ def test_seed_zero_stream_states_are_distinct():
 @pytest.mark.parametrize("name,salts", [("bezier", (0xB739AFFB, 0xC2C74E45)),
                                          ("hull", (0x55E558EB, 0xC60040A4))])
 def test_builtin_grid_streams_match_hashed_ops(name, salts):
-    cfg = GateGenConfig(generator=name, num_envs=len(SEEDS), device="cpu")
-    gen = GateGenerator(cfg, _rng())
+    spec = presets.gates(generator=name, num_envs=len(SEEDS), device="cpu")
+    gen = GateGenerator(spec, _rng())
     gen.generate()
+    p = gen.params["generator"].params
     count = wp.empty(len(SEEDS), dtype=wp.int32, device="cpu")
-    used = wp.empty(len(SEEDS) * cfg.max_num_points, dtype=wp.int32, device="cpu")
-    points = wp.empty(len(SEEDS) * cfg.max_num_points, dtype=wp.vec2f, device="cpu")
+    used = wp.empty(len(SEEDS) * p.max_num_points, dtype=wp.int32, device="cpu")
+    points = wp.empty(len(SEEDS) * p.max_num_points, dtype=wp.vec2f, device="cpu")
     seed = wp.array(SEEDS, dtype=wp.int32, device="cpu")
     ctx = LaunchContext.for_call("cpu")
-    cells, cell_size = ops.grid_cells(cfg.min_point_distance)
-    ops.sample_counts(ctx, seed, salts[0], 0, cfg.min_num_points, cfg.max_num_points,
+    cells, cell_size = ops.grid_cells(p.min_point_distance)
+    ops.sample_counts(ctx, seed, salts[0], 0, p.min_num_points, p.max_num_points,
                       count)
-    ops.sample_grid_points(ctx, seed, salts[1], 0, cfg.max_num_points, cells, cell_size,
-                           cfg.scale, used, points)
+    ops.sample_grid_points(ctx, seed, salts[1], 0, p.max_num_points, cells, cell_size,
+                           spec.batch.scale, used, points)
     assert gen.program.tap("anchors.count").numpy().tobytes() == count.numpy().tobytes()
     assert gen.program.tap("anchors.xy").numpy().tobytes() == points.numpy().tobytes()
 

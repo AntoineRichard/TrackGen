@@ -108,16 +108,16 @@ def test_pipeline_without_offset_keeps_nan_width_storage(with_out, device):
 
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda:0", marks=pytest.mark.cuda)])
 def test_private_inflation_populates_required_diagnostics_and_width(device):
-    from track_gen import TrackGenConfig
-    from track_gen.pipeline import _legacy_inflate as warp_pipeline
+    from tests._oracle.config import OracleConfig
+    from tests._reference_generators import _legacy_inflate as warp_pipeline
     from track_gen.exec import LaunchContext
 
     n = 32
     theta = np.arange(n, dtype=np.float32) * (2 * np.pi / n)
     xy = np.stack((2 * np.cos(theta), 2 * np.sin(theta)), axis=1).astype(np.float32)
     points = wp.array(xy, dtype=wp.vec2f, device=device)
-    cfg = TrackGenConfig(num_envs=1, num_points=n, N_max=n, device=device,
-                         half_width=0.05, relax_enable=False, on_invalid="keep")
+    cfg = OracleConfig(num_envs=1, num_points=n, N_max=n, device=device,
+                       half_width=0.05, relax_enable=False, on_invalid="keep")
     ctx = LaunchContext.for_call(device)
     standalone = warp_pipeline._inflate_warp(points, cfg, ctx=ctx)
     assert standalone.validate() == Layout(1, n, device)

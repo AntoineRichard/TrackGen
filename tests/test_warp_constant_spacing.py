@@ -13,7 +13,8 @@ from tests._oracle import geometry  # noqa: E402
 from tests._warp_compare import (  # noqa: E402
     to_t, thickness, self_intersections, turning_number, validity, xpbd_solve,
 )
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
+from track_gen import presets  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen._kernels.rng_utils import PerEnvSeededRNG  # noqa: E402
 
@@ -300,7 +301,7 @@ def test_xpbd_count_aware(dev, relax_iters):
     src = torch.stack([_circle(96, 1.0, dev), _circle(96, 1.4, dev)], 0)
     band = torch.tensor([3, 2], dtype=torch.int32, device=dev)
     L0 = geometry.perimeter(src) / 96
-    cfg = TrackGenConfig(num_envs=2, num_points=96, half_width=0.05, relax_iters=relax_iters, device=dev)
+    cfg = OracleConfig(num_envs=2, num_points=96, half_width=0.05, relax_iters=relax_iters, device=dev)
     base = xpbd_solve(src, band, L0, cfg)
     buf, cnt = _pad(src, 96)
     out = xpbd_solve(buf, band, L0, cfg, count=cnt)
@@ -332,8 +333,8 @@ def test_xpbd_separation_cadence_skips_intermediate_sweeps(dev):
         device=dev,
     )
 
-    every = xpbd_solve(src, band, L0, TrackGenConfig(**base, relax_sep_every=1))
-    sparse = xpbd_solve(src, band, L0, TrackGenConfig(**base, relax_sep_every=99))
+    every = xpbd_solve(src, band, L0, OracleConfig(**base, relax_sep_every=1))
+    sparse = xpbd_solve(src, band, L0, OracleConfig(**base, relax_sep_every=99))
 
     assert torch.isfinite(sparse).all()
     assert torch.max(torch.abs(every - sparse)) > 1.0e-4
@@ -354,13 +355,13 @@ def test_xpbd_cached_separation_runs_between_refreshes(dev):
         device=dev,
     )
 
-    every = xpbd_solve(src, band, L0, TrackGenConfig(**base, relax_sep_every=1))
-    sparse = xpbd_solve(src, band, L0, TrackGenConfig(**base, relax_sep_every=99))
+    every = xpbd_solve(src, band, L0, OracleConfig(**base, relax_sep_every=1))
+    sparse = xpbd_solve(src, band, L0, OracleConfig(**base, relax_sep_every=99))
     cached = xpbd_solve(
         src,
         band,
         L0,
-        TrackGenConfig(**base, relax_sep_every=99, relax_sep_cache_slots=32, relax_sep_cache_skin=0.0),
+        OracleConfig(**base, relax_sep_every=99, relax_sep_cache_slots=32, relax_sep_cache_skin=0.0),
     )
 
     sparse_err = torch.max(torch.abs(every - sparse))
@@ -373,7 +374,7 @@ def test_xpbd_cached_separation_runs_between_refreshes(dev):
 @pytest.mark.parametrize("dev", DEVS)
 def test_validity_count_aware(dev):
     hw = 0.5
-    cfg = TrackGenConfig(num_envs=1, num_points=120, half_width=hw, device=dev)
+    cfg = OracleConfig(num_envs=1, num_points=120, half_width=hw, device=dev)
     src = _circle(120, 5.0, dev).unsqueeze(0)            # radius 5, 1m road -> easily valid
     w = torch.full((1, 120), hw, device=dev)
     gv = torch.ones(1, dtype=torch.int32, device=dev)
@@ -428,11 +429,11 @@ def test_generate_tracks_constant_spacing_smoother_and_valid():
     dev = "cpu"
     E = 96
     N_max = 384
-    cfg = TrackGenConfig(spacing=0.30, N_max=N_max,
+    spec = presets.track(spacing=0.30, n_max=N_max,
                          num_envs=E, num_points=256, half_width=0.5, scale=10.0,
-                         relax_iters=150, device=dev)
+                         relax=("xpbd", {"relax_iters": 150}), device=dev)
     rng = PerEnvSeededRNG(seeds=42, num_envs=E, device=dev)
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     cs = gen.generate(E)
     # Track fields are wp.array; convert to tensors for assertions.
     valid_t = to_t(cs.valid).bool()
@@ -465,7 +466,7 @@ def test_inflate_warp_constant_spacing(dev):
     wp.launch(wpl._fill_i32_k, dim=E, inputs=[cnt_wp, 120], device=dev)
     gv_wp = wp.empty(E, dtype=wp.int32, device=dev)
     wp.launch(wpl._fill_i32_k, dim=E, inputs=[gv_wp, 1], device=dev)
-    cfg = TrackGenConfig(num_envs=E, num_points=120, half_width=hw,
+    cfg = OracleConfig(num_envs=E, num_points=120, half_width=hw,
                          spacing=0.30, N_max=n_max, device=dev)
     tr = wpl._inflate_warp(buf_wp, cfg, valid=gv_wp, count=cnt_wp)
     # Track fields are wp.array; convert to tensors for assertions.
@@ -483,11 +484,11 @@ def test_inflate_warp_constant_spacing(dev):
 @pytest.mark.cuda
 def test_graph_capture_constant_spacing():
     E = 8
-    cfg = TrackGenConfig(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
-                         spacing=0.30, N_max=384, device="cuda")
+    spec = presets.track(num_envs=E, num_points=256, half_width=0.5, scale=10.0,
+                         spacing=0.30, n_max=384, device="cuda")
     # TrackGenerator auto-captures on first generate() call (cuda device); second replays.
     rng = PerEnvSeededRNG(seeds=42, num_envs=E, device="cuda")
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     first = gen.generate(E)   # capture (returns self._track)
     # Clone count+valid before second call overwrites self._track in place.
     count_after_capture = to_t(first.count).cpu().clone()

@@ -51,15 +51,15 @@ def capture(sample):
         return cached
 
     import warp as wp
-    from track_gen import TrackGenConfig, TrackGenerator, ops
+    from track_gen import TrackGenerator, ops
     from track_gen._kernels.warp_generate_polar import sample_polar_controls_per_env
     from track_gen.exec import LaunchContext
     from track_gen.testing.capture import result_arrays
+    from viz.render_generator_guide import _build_track_spec
 
-    values = dict(sample["config"], num_envs=1, device="cpu", on_invalid="keep")
-    cfg = TrackGenConfig(**values)
+    spec = _build_track_spec("polar", num_envs=1, overrides=sample["config"], on_invalid="keep")
     seeds = wp.array(np.array([sample["seed"]], np.int32), dtype=wp.int32, device="cpu")
-    gen = TrackGenerator(cfg, seeds=seeds)
+    gen = TrackGenerator(spec, seeds=seeds)
     result = gen.generate()
     scratch = {key.rsplit("/", 1)[-1]: value
                for key, value in gen.program._gen_scratch.scratch.items()}
@@ -98,7 +98,7 @@ def capture(sample):
     raw_count = wp.empty(1, dtype=wp.int32, device="cpu")
     ops.arc_resample(ctx, scratch["dense"], M, N, arc, pre_raw, raw_count)
     normalized = wp.clone(pre_raw)
-    ops.normalize_extent(ctx, normalized, N, ops.constants.TARGET_EXTENT*float(cfg.scale),
+    ops.normalize_extent(ctx, normalized, N, ops.constants.TARGET_EXTENT*float(spec.batch.scale),
                          size=params["size"])
     _same(normalized.numpy(), raw, "arc-resampled and normalized curve")
     if before != {name: arr.numpy().tobytes() for name, arr in result_arrays(result).items()}:

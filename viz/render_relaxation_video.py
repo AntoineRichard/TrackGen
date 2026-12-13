@@ -31,9 +31,11 @@ from viz.racing_theme import (save_figure, get_palette, geometry_digest,
 import numpy as np
 import warp as wp
 
-from track_gen import GateGenConfig, GateGenerator, TrackGenConfig, TrackGenerator
+from track_gen import GateGenerator, TrackGenerator, presets
+from track_gen.stages.params import XpbdParams
 
-REGIME = dict(half_width=.5, scale=10., spacing=.30, N_max=384)
+_RELAX_FIELDS = {f.name for f in dataclasses.fields(XpbdParams)}
+REGIME = dict(half_width=.5, scale=10., spacing=.30, n_max=384)
 GATE_REGIME = dict(generator="bezier", gate_radius=.13, gate_width=.16, max_gates=32)
 
 
@@ -62,11 +64,16 @@ def _numpy(result, fields, batch):
 
 
 def _track(seed, batch, device, **overrides):
-    cfg = TrackGenConfig(num_envs=batch,device=device,on_invalid="keep",**REGIME,**overrides)
+    relax_enable = overrides.pop("relax_enable", True)
+    relax_kw = {k: v for k, v in overrides.items() if k in _RELAX_FIELDS}
+    track_kw = {k: v for k, v in overrides.items() if k not in _RELAX_FIELDS}
+    relax = None if not relax_enable else ("xpbd", relax_kw)
+    spec = presets.track(num_envs=batch, device=device, on_invalid="keep",
+                         relax=relax, **REGIME, **track_kw)
     # An integer expands to seed + arange(batch), with an owned seed buffer.
-    result = TrackGenerator(cfg,seeds=seed).generate()
-    data = _numpy(result,("center","outer","inner"),batch)
-    data["config"] = dataclasses.asdict(cfg)
+    result = TrackGenerator(spec, seeds=seed).generate()
+    data = _numpy(result, ("center", "outer", "inner"), batch)
+    data["config"] = spec.to_dict()
     return data
 
 
@@ -99,12 +106,12 @@ def capture_track_states(*, batch=24, sweeps=50, smooth_passes=5, polish=10,
                         display="re-uniformised and inflated view of each solver prefix")
 
 
-def _gate(k,seed,batch,device):
-    cfg=GateGenConfig(num_envs=batch,device=device,on_invalid="keep",
-                      gate_solve_iters=k,**GATE_REGIME)
-    result=GateGenerator(cfg,seeds=seed).generate()
-    data=_numpy(result,("position","left","right"),batch)
-    data.update(phase="round",iteration=k,config=dataclasses.asdict(cfg))
+def _gate(k, seed, batch, device):
+    spec = presets.gates(num_envs=batch, device=device, on_invalid="keep",
+                         gate_solve_iters=k, **GATE_REGIME)
+    result = GateGenerator(spec, seeds=seed).generate()
+    data = _numpy(result, ("position", "left", "right"), batch)
+    data.update(phase="round", iteration=k, config=spec.to_dict())
     return data
 
 

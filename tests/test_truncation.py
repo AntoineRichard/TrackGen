@@ -14,11 +14,10 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import ops
+from track_gen import ops, presets
 from track_gen.exec import LaunchContext
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
 from track_gen._facades.track_generator import TrackGenerator
-from track_gen._types import TrackGenConfig
 from track_gen.testing import hot_path_guard
 
 DEVS = [
@@ -92,8 +91,8 @@ def test_inplace_resample_does_no_host_readback():
 
 
 def _gen(dev, E, n_max, seed=1234, **kw):
-    cfg = TrackGenConfig(num_envs=E, device=dev, N_max=n_max, **kw)
-    return TrackGenerator(cfg, PerEnvSeededRNG(seeds=seed, num_envs=E, device=dev))
+    spec = presets.track(num_envs=E, device=dev, n_max=n_max, **kw)
+    return TrackGenerator(spec, PerEnvSeededRNG(seeds=seed, num_envs=E, device=dev))
 
 
 @pytest.mark.parametrize("dev", DEVS)

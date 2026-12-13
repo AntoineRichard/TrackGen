@@ -31,9 +31,10 @@ import numpy as np
 import pytest
 import warp as wp
 
+from tests._oracle.config import OracleConfig
+from tests._reference_generators import _legacy_inflate
+from track_gen import Layout, localize, presets, tools
 from track_gen._types import runtime
-from track_gen.pipeline import _legacy_inflate
-from track_gen import localize
 from track_gen._kernels import (
     rng_kernels,
     warp_gate,
@@ -56,7 +57,7 @@ from track_gen.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen.collision import CollisionChecker
 from track_gen._kernels.collision_discs import DiscChecker
 from track_gen._kernels.collision_frames import FrameChecker
-from track_gen.course import Course, CourseConfig
+from track_gen.course import Course
 from track_gen._kernels.course_line import CourseLine
 from track_gen._facades.gate_generator import GateGenerator
 from track_gen.heightfield import HeightFieldBaker
@@ -65,7 +66,6 @@ from track_gen.progress import ProgressTracker
 from track_gen.props import PropSampler
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
 from track_gen._facades.track_generator import TrackGenerator
-from track_gen._types import GateGenConfig, TrackGenConfig
 from track_gen import ops
 from track_gen import pipeline as pipeline_mod
 from track_gen import seeds as seeds_mod
@@ -108,7 +108,7 @@ def _rng(seed=3):
 
 
 def _track_gen(generator="bezier", **kw):
-    gen = TrackGenerator(TrackGenConfig(generator=generator, device=DEV, num_envs=E, **kw),
+    gen = TrackGenerator(presets.track(generator=generator, device=DEV, num_envs=E, **kw),
                          _rng())
     gen.generate()
     return gen
@@ -116,7 +116,7 @@ def _track_gen(generator="bezier", **kw):
 
 def _gate_gen(generator="bezier", **kw):
     kw.setdefault("gate_width", 0.2)
-    gen = GateGenerator(GateGenConfig(generator=generator, device=DEV, num_envs=E, **kw),
+    gen = GateGenerator(presets.gates(generator=generator, device=DEV, num_envs=E, **kw),
                         _rng())
     gen.generate()
     return gen
@@ -161,7 +161,7 @@ def _run_toy_plugin(kind):
             register_toys(registry)
             if kind == "track":
                 return _track_gen("toy.circle")._run
-            return _gate_gen("toy.ring", gate_ordering="raw")._run
+            return _gate_gen("toy.ring", order="raw")._run
     return setup
 
 
@@ -280,7 +280,7 @@ def test_localize_profiles_out_forms_pass_the_full_guard(source):
 
 
 def _heightfield():
-    return HeightFieldBaker(_track_gen(z_profile="uniform").generate(), 16).bake
+    return HeightFieldBaker(_track_gen(elevation="uniform").generate(), 16).bake
 
 
 def _commit_envs_driver():
@@ -334,13 +334,32 @@ def _facade_generate(cls, **kw):
     return setup
 
 
+def _build_course(mode, **kw):
+    kw = dict(kw)
+    if mode == "track":
+        spec = presets.track(device=DEV, num_envs=E)
+        spacing = kw.pop("checkpoint_spacing", 0.3)
+        extra = []
+        if "heightfield_resolution" in kw:
+            extra.append(tools.HeightFieldBake(kw.pop("heightfield_resolution")))
+        collision = kw.pop("collision", None)
+        if collision == "sdf" and "sdf_resolution" in kw:
+            collision = tools.BandCollision("sdf", sdf_resolution=kw.pop("sdf_resolution"))
+        return Course.track(spec, checkpoint_spacing=spacing, collision=collision,
+                            extra=extra, seeds=3, **kw)
+    spec = presets.gates(device=DEV, num_envs=E, gate_width=0.2)
+    collision = None
+    if kw.pop("frame_collision", False):
+        collision = tools.FrameCollision(
+            kw.pop("agent_radius"), kw.pop("frame_thickness"), kw.pop("frame_depth"))
+    elif "post_radius" in kw:
+        collision = kw.pop("post_radius")
+    return Course.gates(spec, collision=collision, seeds=3, **kw)
+
+
 def _course_regenerate(mode, **kw):
     def setup():
-        gen = (TrackGenConfig(device=DEV, num_envs=E) if mode == "track"
-               else GateGenConfig(device=DEV, num_envs=E, gate_width=0.2))
-        if mode == "track":
-            kw.setdefault("checkpoint_spacing", 0.3)
-        course = Course(CourseConfig(mode=mode, gen=gen, seeds=3, **kw))
+        course = _build_course(mode, **kw)
         seeds = wp.array(np.arange(E, dtype=np.int32) + 17, dtype=wp.int32, device=DEV)
 
         def hot():
@@ -381,11 +400,7 @@ def _course_masked(mode, **kw):
     # Masked / advancing regeneration (any_set + skip_unless + masked resets), the
     # persistent regen_mask input, and a reseed (which zeroes the epochs).
     def setup():
-        gen = (TrackGenConfig(device=DEV, num_envs=E) if mode == "track"
-               else GateGenConfig(device=DEV, num_envs=E, gate_width=0.2))
-        if mode == "track":
-            kw.setdefault("checkpoint_spacing", 0.3)
-        course = Course(CourseConfig(mode=mode, gen=gen, seeds=3, **kw))
+        course = _build_course(mode, **kw)
         m = _i32([0, 1])
         zero = _i32([0, 0])
 
@@ -461,11 +476,7 @@ def _rng_sample_out():
 
 def _course(mode, **kw):
     def setup():
-        gen = (TrackGenConfig(device=DEV, num_envs=E) if mode == "track"
-               else GateGenConfig(device=DEV, num_envs=E, gate_width=0.2))
-        if mode == "track":
-            kw.setdefault("checkpoint_spacing", 0.3)
-        course = Course(CourseConfig(mode=mode, gen=gen, seeds=3, **kw))
+        course = _build_course(mode, **kw)
         pos, ori, he = _boxes(E)
         if mode == "gates" and not kw.get("post_radius"):
             course.bind(position=pos)
@@ -485,17 +496,18 @@ def _course(mode, **kw):
 
 def _wrapper_inputs():
     gen = _track_gen()
-    track, s = gen._track, gen._scratch
-    n_max = int(gen._config.N_max)
-    return gen, track, s, n_max
+    track = gen._track
+    n_max = gen.n_max
+    return gen, track, n_max
 
 
 
 
 def _geometry_wrappers():
-    gen, track, s, n_max = _wrapper_inputs()
+    gen, track, n_max = _wrapper_inputs()
     flat = E * n_max
-    center2 = s.cs_center
+    center2 = gen.program.tap("cl.xy", after="resample")
+    count = gen.program.tap("cl.count")
     T = wp.empty(flat, dtype=wp.vec2f, device=DEV)
     Nrm = wp.empty(flat, dtype=wp.vec2f, device=DEV)
     kappa = wp.empty(flat, dtype=wp.float32, device=DEV)
@@ -506,8 +518,8 @@ def _geometry_wrappers():
     ctx = LaunchContext.for_call(DEV)
 
     def hot():
-        warp_pipeline.frame_curvature(center2, T, Nrm, kappa, s.count, ctx=ctx)
-        warp_pipeline.offset(center2, Nrm, 0.03, outer, inner, area_a, area_b, s.count, ctx=ctx)
+        warp_pipeline.frame_curvature(center2, T, Nrm, kappa, count, ctx=ctx)
+        warp_pipeline.offset(center2, Nrm, 0.03, outer, inner, area_a, area_b, count, ctx=ctx)
     return hot
 
 
@@ -597,9 +609,9 @@ def _ops_all():
 def _program_standalone():
     # A Program built straight from a PipelineSpec (track_gen.pipeline, PR10a): run()
     # (plain, advancing, masked) and enqueue() on an explicit context.
-    spec = pipeline_mod.legacy.to_pipeline_spec(
-        TrackGenConfig(device=DEV, num_envs=E, z_profile="noise", z_max=0.2,
-                       z_noise_amplitude=0.1))
+    spec = presets.track(
+        device=DEV, num_envs=E,
+        elevation=("noise", {"z_max": 0.2, "z_noise_amplitude": 0.1}))
     program = pipeline_mod.build(spec, seeds=3)
     m = _i32([0, 1])
     ctx = LaunchContext.for_call(DEV)
@@ -726,25 +738,27 @@ def _gate_program_channels():
 def _legacy_offset_without_hw_out():
     # The legacy offset / _inflate_warp call forms of 0.2.0.dev3 (no hw_out: a null array
     # is passed, nothing stored, nothing allocated), on buffers allocated at setup.
+    cfg = OracleConfig(device=DEV, num_envs=E)
     gen = _track_gen()
-    s = gen._scratch
+    _, s = _legacy_inflate._inflate_warp_alloc(cfg)
     stag = s.inflate
     dev3 = warp_pipeline.InflateScratch(
         area_a=stag.area_a, area_b=stag.area_b, kappa=stag.kappa, w=stag.w,
         out2=stag.out2, ctr2=stag.ctr2, inn2=stag.inn2, tan2=stag.tan2, nrm2=stag.nrm2,
         z=stag.z, fail=stag.fail)
     scratch = _legacy_inflate._Scratch(inflate=dev3, cs_seg=s.cs_seg, cs_s=s.cs_s)
-    out, _ = _legacy_inflate._inflate_warp_alloc(gen._config)
+    out, _ = _legacy_inflate._inflate_warp_alloc(cfg)
     center = gen.program.tap("cl.xy", after="relax")
     count, valid = gen.program.tap("cl.count"), gen.program.tap("gen.valid")
+    seed_buf = gen.program.seed
     ctx = LaunchContext.for_call(DEV)
 
     def hot():
         warp_pipeline.offset(stag.ctr2, stag.nrm2, 0.1, stag.out2, stag.inn2,
                              stag.area_a, stag.area_b, count, ctx=ctx)
-        _legacy_inflate._inflate_warp(center, gen._config, out=out, valid=valid,
-                                   count=count, scratch=scratch, seeds=gen._seed_buf,
-                                   truncated=out.truncated, ctx=ctx)
+        _legacy_inflate._inflate_warp(center, cfg, out=out, valid=valid,
+                                      count=count, scratch=scratch, seeds=seed_buf,
+                                      truncated=out.truncated, ctx=ctx)
     return hot
 
 
@@ -770,8 +784,7 @@ def _gate_wrappers():
     # The standalone warp_gate wrappers (a hand-built GateSequence), on buffers
     # allocated at setup.
     G = 8
-    cfg = GateGenConfig(device=DEV, num_envs=E, max_gates=G, gate_width=0.1)
-    gates = warp_gate.alloc_gate_sequence(cfg)
+    gates = warp_gate.alloc_gate_sequence(Layout(E, G, DEV))
     pos2 = wp.array(np.random.default_rng(0).random((E * G, 2)).astype(np.float32),
                     dtype=wp.vec2f, device=DEV)
     count = wp.full(E, 6, dtype=wp.int32, device=DEV)
@@ -785,36 +798,37 @@ def _gate_wrappers():
         ctx.launch(warp_gate._lift_positions_k, E * G, [pos2, gates.half_size,
                                                         gates.position])
         warp_gate.tangents_from_positions(gates.position, gates.tangent, G, count, ctx=ctx)
-        warp_gate.finalize_gate_sequence(gates, cfg, fallbacks=fallbacks, ctx=ctx,
-                                         fail=fail)
+        warp_gate.finalize_gate_sequence(gates, gate_width=0.1, fallbacks=fallbacks,
+                                         ctx=ctx, fail=fail)
         # The pre-PR11 call form: the fail bits go to gates.fail_mask.
-        warp_gate.finalize_gate_sequence(gates, cfg, fallbacks=fallbacks, ctx=ctx)
+        warp_gate.finalize_gate_sequence(gates, gate_width=0.1, fallbacks=fallbacks,
+                                         ctx=ctx)
     return hot
 
 
 
 
 def _run_track_plugin_profile():
-    # TrackGenConfig.z_profile naming an elevation plugin (the flat shortcut).
+    # presets.track(elevation=...) naming an elevation plugin.
     from tests._stage_toys import HILLS, register
 
     with registry.scoped():
         register(registry)
-        return _track_gen(z_profile=HILLS)._run
+        return _track_gen(elevation=HILLS)._run
 
 
 def _legacy_pipeline_wrappers():
     # The PR9 composition (warp_pipeline._run_pipeline -> _inflate_warp), kept as the
-    # byte-identity reference, run on a TrackGenerator's _scratch view (relax on).
-    gen = _track_gen()
+    # byte-identity reference (relax on).
+    cfg = OracleConfig(device=DEV, num_envs=E)
+    seed = _rng().seeds_warp
+    out, scratch = _legacy_inflate._inflate_warp_alloc(cfg, seed=seed)
     ctx = LaunchContext.for_call(DEV)
 
     from tests._reference_generators.warp_pipeline import _run_pipeline
 
     def hot():
-        _run_pipeline(gen._config, gen._seed_buf, out=gen._track,
-                                    scratch=gen._scratch,
-                                    generator_spec=gen._generator_spec, ctx=ctx)
+        _run_pipeline(cfg, seed, out=out, scratch=scratch, ctx=ctx)
     return hot
 
 
@@ -857,13 +871,12 @@ def _result_copy(kind):
 def _inflate_fixed_n():
     # _inflate_warp's count=None convenience path (fixed N == num_points) on a scratch
     # allocated at construction.
-    cfg = TrackGenConfig(device=DEV, num_envs=E)
-    gen = TrackGenerator(cfg, _rng())
-    gen.generate()
+    cfg = OracleConfig(device=DEV, num_envs=E)
+    gen = _track_gen()
     N = int(cfg.num_points)
     out, scratch = _legacy_inflate._inflate_warp_alloc(
-        TrackGenConfig(device=DEV, num_envs=E, N_max=N))
-    center = gen._scratch.gen_centerline
+        OracleConfig(device=DEV, num_envs=E, N_max=N))
+    center = gen.program.tap("raw.xy")
 
     ctx = LaunchContext.for_call(DEV)
 
@@ -879,12 +892,12 @@ DRIVERS = {
     "copy_from[track]": _result_copy("track"),
     "copy_from[gates]": _result_copy("gates"),
     "track_run[relax=toy.converging_smooth]": _run_bounded_toy(),
-    "track_run[bezier,z=uniform]": _run_track("bezier", z_profile="uniform"),
-    "track_run[bezier,z=noise]": _run_track("bezier", z_profile="noise"),
-    "track_run[bezier,no-relax]": _run_track("bezier", relax_enable=False),
+    "track_run[bezier,z=uniform]": _run_track("bezier", elevation="uniform"),
+    "track_run[bezier,z=noise]": _run_track("bezier", elevation="noise"),
+    "track_run[bezier,no-relax]": _run_track("bezier", relax=None),
     **{f"gate_run[{g}]": _run_gates(g) for g in registry.available("gate_generator")},
     "gate_run[toy.ring plugin]": _run_toy_plugin("gate"),
-    "gate_run[bezier,z=uniform]": _run_gates("bezier", z_profile="uniform"),
+    "gate_run[bezier,z=uniform]": _run_gates("bezier", elevation="uniform"),
     "collision[segments]": _collision("segments"),
     "collision[sdf]": _collision("sdf"),
     "props": _props,
@@ -978,8 +991,8 @@ _PIPELINE_MODULES = (
     # closures and methods; every module-level function is construction-time
     pipeline_mod, stages_mod,
     *(importlib.import_module(f"track_gen.pipeline.{m}")
-      for m in ("spec", "_binding", "_legacy_inflate", "_validate", "_allocate",
-                "_compile", "planner", "program", "legacy", "presets", "ingest")),
+      for m in ("spec", "_binding", "_validate", "_allocate",
+                "_compile", "planner", "program", "presets", "ingest")),
     *(importlib.import_module(f"track_gen.stages.{m}")
       for m in ("_common", "builtins", "channels", "params", "repulsive", "track",
                 "commit", "gates", "randomize", "external")),
@@ -988,17 +1001,7 @@ _PIPELINE_MODULES = (
 # Construction-time functions (allocation, registration, host precompute for sizing).
 # They run before any probe and are allowed to allocate or read back.
 _CONSTRUCTION_ONLY = {
-    'track_gen.pipeline._legacy_inflate': {
-        '_fill_knot_scratch',
-        '_inflate_warp_alloc',
-        '_registered_generator_spec',
-        '_reject_stage_class',
-    },
     'track_gen.pipeline._binding': {
-        '_is_flat',
-        '_size_erased',
-        '_stride',
-        '_with_flat_size',
         'bind_generator',
         'param_table',
         'raw_attributes',
@@ -1141,19 +1144,6 @@ _CONSTRUCTION_ONLY = {
     'track_gen.pipeline.planner': {
         'build',
     },
-    'track_gen.pipeline.legacy': {
-        '_check_flat_size',
-        '_legacy_ordering',
-        '_legacy_params',
-        '_params_of',
-        '_scratch_view',
-        '_to_gate_pipeline_spec',
-        '_to_pipeline_spec',
-        'gate_generator_config',
-        'generator_config',
-        'to_gate_pipeline_spec',
-        'to_pipeline_spec',
-    },
     'track_gen.pipeline.presets': {
         '_check_centerline_args',
         '_check_half_width',
@@ -1172,7 +1162,6 @@ _CONSTRUCTION_ONLY = {
         '_sel_name',
         '_select',
         '_size_fields',
-        '_size_remedy',
         '_with_gate_validity',
         '_with_half_width',
         '_with_params',

@@ -40,7 +40,7 @@ from tests._oracle import inflation  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
 from tests._reference_generators import warp_pipeline as wpl  # noqa: E402
 from track_gen.results import Track
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 
 from tests.conftest import DEVS  # noqa: E402
 
@@ -54,7 +54,7 @@ def _build_center(dev: str) -> torch.Tensor:
     return torch.stack([circle, ellipse], dim=0).to(torch.float32)
 
 
-def _build_cs(dev: str, config: TrackGenConfig):
+def _build_cs(dev: str, config: OracleConfig):
     """Constant-spacing-resample the dense loops via the pure-Warp in-place API.
 
     Returns (cs_center_wp, count_wp) — both wp.arrays — matching the production
@@ -73,7 +73,7 @@ def _build_cs(dev: str, config: TrackGenConfig):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_inflate_warp_matches_oracle(dev):
-    config = TrackGenConfig(half_width=0.1, num_points=256, N_max=256)
+    config = OracleConfig(half_width=0.1, num_points=256, N_max=256)
     cs_center_wp, count_wp = _build_cs(dev, config)
     E = 2
     n_max = config.N_max
@@ -171,7 +171,7 @@ def test_inflate_warp_matches_oracle(dev):
 @pytest.mark.parametrize("dev", DEVS)
 def test_inflate_warp_valid_defaults_to_all_true(dev):
     # Omitting `valid` must behave like passing an all-True generation flag.
-    config = TrackGenConfig(half_width=0.1, num_points=256, N_max=256)
+    config = OracleConfig(half_width=0.1, num_points=256, N_max=256)
     cs_center_wp, count_wp = _build_cs(dev, config)
     E = 2
 
@@ -189,7 +189,7 @@ def test_inflate_warp_count_none_rejects_wrong_N():
     # The count=None convenience path requires the centerline to be exactly
     # config.num_points wide and rejects a mismatched N.
     n_wrong = 200
-    config = TrackGenConfig(half_width=0.1, num_points=256)
+    config = OracleConfig(half_width=0.1, num_points=256)
     E = 2
     dev = "cpu"
     # Build a wp.array with wrong N

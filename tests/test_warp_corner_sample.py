@@ -12,7 +12,7 @@ import torch
 pytest.importorskip("warp")
 
 from tests._warp_compare import corner_sample, _corner_sample_raw
-from track_gen._types import TrackGenConfig
+from tests._oracle.config import OracleConfig
 
 from tests.conftest import DEVS  # noqa: E402
 
@@ -33,7 +33,7 @@ def _bounds(config):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_shape_and_finite(dev):
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 6
     seeds = torch.arange(E, device=dev)
     out = corner_sample(seeds, 0, config)
@@ -43,7 +43,7 @@ def test_shape_and_finite(dev):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_in_box(dev):
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 6
     seeds = torch.arange(E, device=dev)
     out = corner_sample(seeds, 0, config)
@@ -54,7 +54,7 @@ def test_in_box(dev):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_reproducible(dev):
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 6
     seeds = torch.arange(E, device=dev)
     a = corner_sample(seeds, 0, config)
@@ -64,7 +64,7 @@ def test_reproducible(dev):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_env_diversity(dev):
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 4
     seeds = torch.arange(E, device=dev)
     out = corner_sample(seeds, 0, config)
@@ -74,7 +74,7 @@ def test_env_diversity(dev):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_attempt_diversity(dev):
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 4
     seeds = torch.arange(E, device=dev)
     a = corner_sample(seeds, 0, config)
@@ -89,7 +89,7 @@ def test_dedup_distinct_cells(dev):
     # via _corner_sample_raw. With the default grid (num_cells**2 = 100 cells) and only
     # P=13 corners, bounded duplicate rejection (8 retries) should resolve every
     # collision -> all 13 cells distinct per env.
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 8
     P = config.max_num_points
     seeds = torch.arange(E, device=dev)
@@ -110,7 +110,7 @@ def test_grid_mapping_matches_oracle(dev):
     # coord/scale - cell_coord*cell_size must equal the per-corner noise, which lies in
     # [-0.5, 0.5). This pins x=cell%num_cells, y=cell//num_cells, *cell_size, +noise,
     # *scale — the same geometry as generators._sample_corner_points.
-    config = TrackGenConfig()
+    config = OracleConfig()
     E = 6
     seeds = torch.arange(E, device=dev)
     _, _, num_cells, cell_size = _bounds(config)

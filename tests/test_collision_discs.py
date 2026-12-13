@@ -121,11 +121,11 @@ def test_bound_mode_equivalence_and_errors():
 
 
 def test_gate_post_recipe():
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
     from track_gen.collision import DiscChecker
     E = 2
-    cfg = GateGenConfig(num_envs=E, device="cpu", gate_width=0.06)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=9, num_envs=E, device="cpu"))
+    spec = presets.gates(num_envs=E, device="cpu", gate_width=0.06)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=9, num_envs=E, device="cpu"))
     seq = gen.generate()
     G = seq.position.shape[0] // E
     left = seq.left.numpy().reshape(E, G, 3)

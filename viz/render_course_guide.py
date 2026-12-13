@@ -23,13 +23,13 @@ from viz.racing_theme import (save_figure, get_palette,
 import numpy as np  # noqa: E402
 from matplotlib.collections import LineCollection  # noqa: E402
 
-from track_gen import GateGenConfig, GateGenerator, TrackGenConfig, TrackGenerator  # noqa: E402
+from track_gen import GateGenerator, TrackGenerator  # noqa: E402
 from track_gen.pipeline import StageRef, load_centerlines, presets  # noqa: E402
 
 SEED = 5
 BLUE, ORANGE, GREEN, RED = "#2563eb", "#d97706", "#15803d", "#b91c1c"
-BASE = dict(generator="polar", num_envs=1, device="cpu", polar_radial_jitter=0.25,
-            polar_angular_jitter=0.1)
+BASE = dict(generator="polar", num_envs=1, device="cpu",
+            generator_params={"polar_radial_jitter": 0.25, "polar_angular_jitter": 0.1})
 RECORDS: list[dict] = []
 CHECKS: dict[str, bool] = {}
 
@@ -70,19 +70,47 @@ def _capture(result, name, config, kind):
     return d
 
 
+def _elevation_kwargs(kw):
+    opts = dict(kw)
+    profile = opts.pop("z_profile", None)
+    if profile is None:
+        return opts
+    z_keys = ("z_base", "z_min", "z_max", "z_max_step", "z_control_points",
+              "z_noise_amplitude", "z_noise_harmonics")
+    z_params = {k: opts.pop(k) for k in z_keys if k in opts}
+    if profile == "flat":
+        if "z_base" in z_params:
+            opts["z_base"] = z_params["z_base"]
+        opts["elevation"] = "flat"
+        return opts
+    allowed = {
+        "uniform": {"z_min", "z_max", "z_control_points"},
+        "random_walk": {"z_base", "z_min", "z_max", "z_max_step", "z_control_points"},
+        "noise": {"z_base", "z_min", "z_max", "z_noise_amplitude", "z_noise_harmonics"},
+    }[profile]
+    opts["elevation"] = (profile, {k: v for k, v in z_params.items() if k in allowed})
+    return opts
+
+
 def track(name, **kw):
-    cfg = TrackGenConfig(**(BASE | kw))
-    gen = TrackGenerator(cfg, seeds=SEED)
-    d = _capture(gen.generate(), name, dataclasses.asdict(cfg), "track")
+    options = _elevation_kwargs(BASE | kw)
+    if "N_max" in options:
+        options["n_max"] = options.pop("N_max")
+    spec = presets.track(**options)
+    gen = TrackGenerator(spec, seeds=SEED)
+    d = _capture(gen.generate(), name, options, "track")
+    num_points = int(options.get("num_points", 256))
     # The polar built-in emits a fixed num_points raw row (no raw.count channel).
-    d["raw"] = gen.program.tap("raw.xy", after="generator").numpy()[:cfg.num_points].copy()
+    d["raw"] = gen.program.tap("raw.xy", after="generator").numpy()[:num_points].copy()
     return d
 
 
 def gates(name, **kw):
-    cfg = GateGenConfig(num_envs=1, device="cpu", **kw)
-    return _capture(GateGenerator(cfg, seeds=SEED).generate(), name,
-                    dataclasses.asdict(cfg), "gates")
+    options = _elevation_kwargs(dict(num_envs=1, device="cpu") | kw)
+    if "gate_ordering" in options:
+        options["order"] = options.pop("gate_ordering")
+    spec = presets.gates(**options)
+    return _capture(GateGenerator(spec, seeds=SEED).generate(), name, options, "gates")
 
 
 def preset_gates(name, **kw):
@@ -182,7 +210,7 @@ def sampling(out):
         ax.set(xlim=(0, capacity), yticks=[], xlabel="slots in one env row")
     CHECKS["spacing_changes_count"] = samples[0]["count"] > 2 * samples[1]["count"]
     CHECKS["capacity_truncates_and_fails"] = samples[2]["truncated"] and not samples[2]["valid"]
-    poisoned = TrackGenerator(TrackGenConfig(**(BASE | dict(spacing=.03, N_max=48))), seeds=SEED).generate()
+    poisoned = TrackGenerator(presets.track(**(BASE | dict(spacing=.03, n_max=48))), seeds=SEED).generate()
     CHECKS["poison_clears_failed_geometry"] = int(poisoned.count.numpy()[0]) == 0 and np.isnan(poisoned.center.numpy()).all() and int(poisoned.fail_mask.numpy()[0]) == samples[2]["fail"]
     _save(fig, out, "controls-sampling-capacity", "Spacing changes samples; capacity bounds storage")
     samples = [track("resolution-16", num_points=16), track("resolution-256", num_points=256)]

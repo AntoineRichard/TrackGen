@@ -4,23 +4,21 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen._facades.gate_generator import GateGenerator
-from track_gen._kernels.rng_utils import PerEnvSeededRNG
-from track_gen._types import GateGenConfig
+from track_gen import GateGenerator, PerEnvSeededRNG, presets
 
 E = 8
 
 
 def _gen(**kw):
-    cfg = GateGenConfig(device="cpu", num_envs=E, gate_width=0.05, **kw)
+    spec = presets.gates(device="cpu", num_envs=E, gate_width=0.05, **kw)
     rng = PerEnvSeededRNG(seeds=42, num_envs=E, device="cpu")
-    g = GateGenerator(cfg, rng)
-    return g, g.generate(), cfg
+    g = GateGenerator(spec, rng)
+    return g, g.generate(), spec
 
 
-def _valid_gates(seq, cfg, e):
+def _valid_gates(seq, spec, e):
     n = int(seq.count.numpy()[e])
-    G = int(cfg.max_gates)
+    G = int(spec.batch.max_gates)
     sl = slice(e * G, e * G + n)
     return (seq.position.numpy()[sl], seq.tangent.numpy()[sl],
             seq.orientation.numpy()[sl], seq.left.numpy()[sl],
@@ -28,31 +26,34 @@ def _valid_gates(seq, cfg, e):
 
 
 def test_z_profile_reaches_positions():
-    _, seq, cfg = _gen(z_profile="uniform", z_min=1.0, z_max=2.0)
+    _, seq, spec = _gen(elevation=("uniform", {"z_min": 1.0, "z_max": 2.0}))
     valid = seq.valid.numpy()
     assert valid.any()
     for e in np.flatnonzero(valid):
-        p, _, _, _, _ = _valid_gates(seq, cfg, e)
+        p, _, _, _, _ = _valid_gates(seq, spec, e)
         assert (p[:, 2] >= 1.0 - 1e-5).all() and (p[:, 2] <= 2.0 + 1e-5).all()
         assert p[:, 2].std() > 0.0
 
 
 def test_yaw_only_gates_stay_upright():
-    _, seq, cfg = _gen(z_profile="uniform", z_min=0.5, z_max=3.0,
-                       gate_align="yaw_only")
+    _, seq, spec = _gen(elevation=("uniform", {"z_min": 0.5, "z_max": 3.0}),
+                        gate_align="yaw_only")
     for e in np.flatnonzero(seq.valid.numpy()):
-        p, _, _, l, r = _valid_gates(seq, cfg, e)
+        p, _, _, l, r = _valid_gates(seq, spec, e)
         # posts horizontal: left/right at the same altitude as the center
         np.testing.assert_allclose(l[:, 2], p[:, 2], atol=1e-5)
         np.testing.assert_allclose(r[:, 2], p[:, 2], atol=1e-5)
 
 
 def test_full_tangent_follows_slope():
-    _, seq, cfg = _gen(z_profile="random_walk", z_base=1.5, z_min=0.5,
-                       z_max=3.0, z_max_step=0.5, gate_align="full_tangent")
+    _, seq, spec = _gen(
+        elevation=("random_walk", {"z_base": 1.5, "z_min": 0.5, "z_max": 3.0,
+                                   "z_max_step": 0.5}),
+        gate_align="full_tangent",
+    )
     saw_tilt = False
     for e in np.flatnonzero(seq.valid.numpy()):
-        p, t, q, _, _ = _valid_gates(seq, cfg, e)
+        p, t, q, _, _ = _valid_gates(seq, spec, e)
         # orientation x-axis == unit tangent (full alignment)
         for i in range(len(p)):
             x, y, z, w = q[i]
@@ -67,8 +68,8 @@ def test_full_tangent_follows_slope():
 
 
 def test_grade_validity_flags_steep_uniform():
-    _, seq_off, _ = _gen(z_profile="uniform", z_min=0.0, z_max=50.0)
-    _, seq_on, _ = _gen(z_profile="uniform", z_min=0.0, z_max=50.0,
+    _, seq_off, _ = _gen(elevation=("uniform", {"z_min": 0.0, "z_max": 50.0}))
+    _, seq_on, _ = _gen(elevation=("uniform", {"z_min": 0.0, "z_max": 50.0}),
                         z_valid_grade=0.5)
     # absurd z range: with the check on, strictly fewer (realistically zero)
     # envs stay valid

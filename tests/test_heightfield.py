@@ -1,17 +1,15 @@
 import numpy as np
 
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.heightfield import HeightFieldBaker
-from track_gen._kernels.rng_utils import PerEnvSeededRNG
-from track_gen._facades.track_generator import TrackGenerator
-from track_gen._types import TrackGenConfig
 
 E, RES = 4, 64
 
 
 def _track(**kw):
-    cfg = TrackGenConfig(device="cpu", num_envs=E, **kw)
+    spec = presets.track(device="cpu", num_envs=E, **kw)
     rng = PerEnvSeededRNG(seeds=5, num_envs=E, device="cpu")
-    return TrackGenerator(cfg, rng).generate()
+    return TrackGenerator(spec, rng).generate()
 
 
 def _sample(hf, e, xy):
@@ -34,8 +32,8 @@ def test_flat_track_bakes_constant_sheet():
 
 
 def test_pixel_under_centerline_matches_road_z():
-    track = _track(z_profile="noise", z_base=1.0, z_noise_amplitude=0.4,
-                   z_min=0.2, z_max=2.0)
+    track = _track(elevation=("noise", {"z_base": 1.0, "z_noise_amplitude": 0.4,
+                                        "z_min": 0.2, "z_max": 2.0}))
     hf = HeightFieldBaker(track, RES).bake()
     n_max = track.center.shape[0] // E
     ctr = track.center.numpy().reshape(E, n_max, 3)
@@ -49,8 +47,8 @@ def test_pixel_under_centerline_matches_road_z():
 
 
 def test_offroad_pixel_continues_nearest_edge():
-    track = _track(z_profile="random_walk", z_base=1.0, z_min=0.2,
-                   z_max=2.0, z_max_step=0.3)
+    track = _track(elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2,
+                                              "z_max": 2.0, "z_max_step": 0.3}))
     hf = HeightFieldBaker(track, RES).bake()
     g = hf.height.numpy().reshape(E, RES, RES)
     for e in np.flatnonzero(track.valid.numpy()):

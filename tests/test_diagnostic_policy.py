@@ -4,7 +4,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from track_gen import GateGenConfig, GateGenerator, TrackGenConfig, TrackGenerator
+from track_gen import GateGenerator, TrackGenerator
 from track_gen.pipeline import presets
 from track_gen.plugin import registry
 from track_gen.testing.conformance import _DeviceRun, _StageUnderTest
@@ -13,7 +13,7 @@ from track_gen.testing.conformance import _DeviceRun, _StageUnderTest
 @pytest.mark.parametrize("kind", ["generator", "gate_generator"])
 @pytest.mark.parametrize("policy", [None, "poison"])
 def test_generator_diagnostics_default_to_keep_and_honor_explicit_poison(kind, policy):
-    options = {"N_max": 8} if kind == "generator" else {
+    options = {"n_max": 8} if kind == "generator" else {
         "gate_radius": 100.0, "gate_solve_iters": 0}
     if policy is not None:
         options["on_invalid"] = policy
@@ -42,16 +42,11 @@ def test_stage_diagnostics_default_to_keep_and_honor_explicit_poison(gate, polic
         (result.count.numpy() > 0).all()
 
 
-@pytest.mark.parametrize("source", ["track", "gates", "track_config", "gate_config",
-                                      "track_spec", "gate_spec"])
+@pytest.mark.parametrize("source", ["track", "gates", "track_spec", "gate_spec"])
 def test_component_diagnostics_force_keep_for_every_source_form(source):
     from track_gen.testing.components import _producer
 
-    if source == "track_config":
-        source = TrackGenConfig(N_max=8)
-    elif source == "gate_config":
-        source = GateGenConfig(gate_radius=100.0, gate_solve_iters=0)
-    elif source == "track_spec":
+    if source == "track_spec":
         source = presets.track(num_envs=2, device="cpu", n_max=8)
     elif source == "gate_spec":
         source = presets.gates(num_envs=2, device="cpu", gate_radius=100.0,

@@ -8,7 +8,11 @@ import pytest
 import torch
 
 from viz import param_explorer as px
-from track_gen._types import TrackGenConfig
+from track_gen._kernels.builtin_params import PointGateParams, PolarParams
+
+
+def _stage(spec, kind):
+    return next(ref for ref in spec.stages if ref.kind == kind)
 
 
 def _params(**over):
@@ -34,63 +38,67 @@ def _gate_params(**over):
 
 
 def test_default_params_favor_polar_knot_method():
-    defaults = TrackGenConfig()
+    defaults = PolarParams()
     params = px.default_params()
-    cfg = px.build_config(params)
-    assert cfg.generator == "polar"
-    assert cfg.polar_num_knots == defaults.polar_num_knots
-    assert cfg.polar_radial_jitter == defaults.polar_radial_jitter
-    assert cfg.polar_angular_jitter == defaults.polar_angular_jitter
+    spec = px.build_config(params)
+    gen = _stage(spec, "generator")
+    assert gen.name == "polar"
+    assert gen.params["polar_num_knots"] == defaults.polar_num_knots
+    assert gen.params["polar_radial_jitter"] == defaults.polar_radial_jitter
+    assert gen.params["polar_angular_jitter"] == defaults.polar_angular_jitter
 
 
 def test_build_config_maps_polar_controls():
-    cfg = px.build_config(_params(
+    spec = px.build_config(_params(
         generator="polar",
         polar_num_knots=16,
         polar_radial_jitter=0.72,
         polar_angular_jitter=0.22,
     ))
-    assert cfg.generator == "polar"
-    assert cfg.polar_num_knots == 16
-    assert abs(cfg.polar_radial_jitter - 0.72) < 1e-9
-    assert abs(cfg.polar_angular_jitter - 0.22) < 1e-9
+    gen = _stage(spec, "generator")
+    assert gen.name == "polar"
+    assert gen.params["polar_num_knots"] == 16
+    assert abs(gen.params["polar_radial_jitter"] - 0.72) < 1e-9
+    assert abs(gen.params["polar_angular_jitter"] - 0.22) < 1e-9
 
 
 def test_build_config_maps_and_clamps():
-    cfg = px.build_config(_params(min_num_points=15, max_num_points=8))
-    assert cfg.min_num_points <= cfg.max_num_points
-    assert cfg.num_envs == 16  # batch_size=16 from _params default
-    assert abs(cfg.half_width - 0.5) < 1e-9 and abs(cfg.scale - 10.0) < 1e-9
-    assert abs(cfg.handle_clamp_frac - 0.10) < 1e-9  # the overshoot-clamp knob round-trips
-    cfg2 = px.build_config(_params(spacing=0.3, n_max=384))
-    assert cfg2.N_max == 384
-    assert abs(cfg2.resolved_spacing - 0.3) < 1e-9
+    spec = px.build_config(_params(min_num_points=15, max_num_points=8))
+    gen = _stage(spec, "generator")
+    assert gen.params["min_num_points"] <= gen.params["max_num_points"]
+    assert spec.batch.num_envs == 16  # batch_size=16 from _params default
+    assert abs(_stage(spec, "width").params["half_width"] - 0.5) < 1e-9
+    assert abs(spec.batch.scale - 10.0) < 1e-9
+    assert abs(gen.params["handle_clamp_frac"] - 0.10) < 1e-9  # the overshoot-clamp knob round-trips
+    spec2 = px.build_config(_params(spacing=0.3, n_max=384))
+    assert spec2.batch.n_max == 384
+    assert abs(_stage(spec2, "resample").params["spacing"] - 0.3) < 1e-9
 
 
 def test_build_config_auto_spacing():
-    # spacing omitted -> config auto-couples it to 0.6*half_width (constant-spacing default).
+    # spacing omitted -> preset auto-couples it to 0.6*half_width (constant-spacing default).
     p = _params(half_width=0.5)
     p["spacing"] = None
-    cfg = px.build_config(p)
-    assert cfg.spacing is None
-    assert abs(cfg.resolved_spacing - 0.6 * 0.5) < 1e-9
+    spec = px.build_config(p)
+    assert abs(_stage(spec, "resample").params["spacing"] - 0.6 * 0.5) < 1e-9
 
 
 def test_build_config_maps_hull_shape_knobs():
-    cfg = px.build_config(_params(
+    spec = px.build_config(_params(
         generator="hull",
         hull_displacement=0.42,
         min_point_distance=0.08,
         num_points_per_segment=24,
     ))
-    assert cfg.generator == "hull"
-    assert abs(cfg.hull_displacement - 0.42) < 1e-9
-    assert abs(cfg.min_point_distance - 0.08) < 1e-9
-    assert cfg.num_points_per_segment == 24
+    gen = _stage(spec, "generator")
+    assert gen.name == "hull"
+    assert abs(gen.params["hull_displacement"] - 0.42) < 1e-9
+    assert abs(gen.params["min_point_distance"] - 0.08) < 1e-9
+    assert gen.params["num_points_per_segment"] == 24
 
 
 def test_build_config_maps_voronoi_shape_knobs():
-    cfg = px.build_config(_params(
+    spec = px.build_config(_params(
         generator="voronoi",
         voronoi_num_sites=512,
         voronoi_site_layout="clustered",
@@ -98,16 +106,17 @@ def test_build_config_maps_voronoi_shape_knobs():
         voronoi_radial_variation=0.70,
         voronoi_angular_jitter=0.12,
     ))
-    assert cfg.generator == "voronoi"
-    assert cfg.voronoi_num_sites == 512
-    assert cfg.voronoi_site_layout == "clustered"
-    assert cfg.voronoi_control_points == 22
-    assert abs(cfg.voronoi_radial_variation - 0.70) < 1e-9
-    assert abs(cfg.voronoi_angular_jitter - 0.12) < 1e-9
+    gen = _stage(spec, "generator")
+    assert gen.name == "voronoi"
+    assert gen.params["voronoi_num_sites"] == 512
+    assert gen.params["voronoi_site_layout"] == "clustered"
+    assert gen.params["voronoi_control_points"] == 22
+    assert abs(gen.params["voronoi_radial_variation"] - 0.70) < 1e-9
+    assert abs(gen.params["voronoi_angular_jitter"] - 0.12) < 1e-9
 
 
 def test_build_config_maps_repulsive_shape_knobs():
-    cfg = px.build_config(_params(
+    spec = px.build_config(_params(
         generator="repulsive",
         repulsive_grow_mult_min=4.0,
         repulsive_grow_mult_max=6.0,
@@ -126,27 +135,28 @@ def test_build_config_maps_repulsive_shape_knobs():
         repulsive_stall_window=12,
         repulsive_stall_area_tol=0.04,
     ))
-    assert cfg.generator == "repulsive"
-    assert abs(cfg.repulsive_grow_mult_min - 4.0) < 1e-9
-    assert abs(cfg.repulsive_grow_mult_max - 6.0) < 1e-9
-    assert abs(cfg.repulsive_domain_frac - 0.30) < 1e-9
-    assert abs(cfg.repulsive_domain_init_ratio - 3.5) < 1e-9
-    assert cfg.repulsive_obstacle_count_min == 6
-    assert cfg.repulsive_obstacle_count_max == 14
-    assert abs(cfg.repulsive_obstacle_radius_min_frac - 0.015) < 1e-9
-    assert abs(cfg.repulsive_obstacle_radius_max_frac - 0.05) < 1e-9
-    assert abs(cfg.repulsive_ratchet_rate - 0.010) < 1e-9
-    assert abs(cfg.repulsive_alpha - 2.5) < 1e-9
-    assert abs(cfg.repulsive_beta - 5.5) < 1e-9
-    assert abs(cfg.repulsive_tau - 0.35) < 1e-9
-    assert cfg.repulsive_settle_iters == 30
-    assert cfg.repulsive_resample_every == 20
-    assert cfg.repulsive_stall_window == 12
-    assert abs(cfg.repulsive_stall_area_tol - 0.04) < 1e-9
+    gen = _stage(spec, "generator")
+    assert gen.name == "repulsive"
+    assert abs(gen.params["repulsive_grow_mult_min"] - 4.0) < 1e-9
+    assert abs(gen.params["repulsive_grow_mult_max"] - 6.0) < 1e-9
+    assert abs(gen.params["repulsive_domain_frac"] - 0.30) < 1e-9
+    assert abs(gen.params["repulsive_domain_init_ratio"] - 3.5) < 1e-9
+    assert gen.params["repulsive_obstacle_count_min"] == 6
+    assert gen.params["repulsive_obstacle_count_max"] == 14
+    assert abs(gen.params["repulsive_obstacle_radius_min_frac"] - 0.015) < 1e-9
+    assert abs(gen.params["repulsive_obstacle_radius_max_frac"] - 0.05) < 1e-9
+    assert abs(gen.params["repulsive_ratchet_rate"] - 0.010) < 1e-9
+    assert abs(gen.params["repulsive_alpha"] - 2.5) < 1e-9
+    assert abs(gen.params["repulsive_beta"] - 5.5) < 1e-9
+    assert abs(gen.params["repulsive_tau"] - 0.35) < 1e-9
+    assert gen.params["repulsive_settle_iters"] == 30
+    assert gen.params["repulsive_resample_every"] == 20
+    assert gen.params["repulsive_stall_window"] == 12
+    assert abs(gen.params["repulsive_stall_area_tol"] - 0.04) < 1e-9
 
 
 def test_build_gate_config_maps_solver_and_shape_knobs():
-    cfg = px.build_gate_config(_gate_params(
+    spec = px.build_gate_config(_gate_params(
         gate_generator="bezier",
         gate_ordering="random_pairs",
         gate_width=0.2,
@@ -156,16 +166,17 @@ def test_build_gate_config_maps_solver_and_shape_knobs():
         gate_min_num_points=7,
         gate_max_num_points=12,
     ))
-    assert cfg.generator == "bezier"
-    assert cfg.gate_ordering == "random_pairs"
-    assert cfg.min_gates == 7
-    assert cfg.max_gates == 12
-    assert abs(cfg.gate_width - 0.2) < 1e-9
-    assert abs(cfg.gate_radius - 0.1) < 1e-9
-    assert cfg.gate_solve_iters == 11
-    assert abs(cfg.scale - 2.5) < 1e-9
-    assert cfg.min_num_points == 7
-    assert cfg.max_num_points == 12
+    gen = _stage(spec, "gate_generator")
+    assert gen.name == "bezier"
+    assert _stage(spec, "order").name == "random_pairs"
+    assert _stage(spec, "validity").params["min_gates"] == 7
+    assert spec.batch.max_gates == 12
+    assert abs(_stage(spec, "gate_frames").params["gate_width"] - 0.2) < 1e-9
+    assert abs(_stage(spec, "validity").params["gate_radius"] - 0.1) < 1e-9
+    assert _stage(spec, "gate_relax").params["gate_solve_iters"] == 11
+    assert abs(spec.batch.scale - 2.5) < 1e-9
+    assert gen.params["min_num_points"] == 7
+    assert gen.params["max_num_points"] == 12
 
 
 def test_build_gate_config_derives_fixed_mode_gate_counts():
@@ -175,14 +186,14 @@ def test_build_gate_config_derives_fixed_mode_gate_counts():
         ("checkpoint", "gate_checkpoint_count", 9),
     ]
     for generator, key, count in cases:
-        cfg = px.build_gate_config(_gate_params(gate_generator=generator, **{key: count}))
-        assert cfg.min_gates == count
-        assert cfg.max_gates == count
+        spec = px.build_gate_config(_gate_params(gate_generator=generator, **{key: count}))
+        assert _stage(spec, "validity").params["min_gates"] == count
+        assert spec.batch.max_gates == count
 
 
 def test_build_gate_config_raw_toggle_disables_solver():
-    cfg = px.build_gate_config(_gate_params(gate_show_raw=True, gate_solve_iters=13))
-    assert cfg.gate_solve_iters == 0
+    spec = px.build_gate_config(_gate_params(gate_show_raw=True, gate_solve_iters=13))
+    assert _stage(spec, "gate_relax").name == "none"
 
 
 def test_gate_supported_orderings_follow_generator_capabilities():
@@ -206,9 +217,9 @@ def test_gate_visible_sections_are_generator_specific():
 
 
 def test_build_gate_config_clamps_unsupported_ordering():
-    cfg = px.build_gate_config(_gate_params(gate_generator="checkpoint", gate_ordering="random_pairs"))
-    assert cfg.generator == "checkpoint"
-    assert cfg.gate_ordering == "ccw"
+    spec = px.build_gate_config(_gate_params(gate_generator="checkpoint", gate_ordering="random_pairs"))
+    assert _stage(spec, "gate_generator").name == "checkpoint"
+    assert _stage(spec, "order").name == "ccw"
 
 
 def test_render_gate_grid_runs():
@@ -324,9 +335,13 @@ def test_gate_controls_drop_inert_point_family_knobs():
 
 
 def test_build_gate_config_uses_defaults_for_dropped_knobs():
-    from track_gen._types import GateGenConfig
-    d = GateGenConfig()
-    cfg = px.build_gate_config(_gate_params(gate_generator="bezier"))
+    defaults = PointGateParams()
+    spec = px.build_gate_config(_gate_params(gate_generator="bezier"))
+    gen = _stage(spec, "gate_generator")
+    assert set(gen.params) == {"min_num_points", "max_num_points", "min_point_distance"}
+    assert gen.params["min_num_points"] == defaults.min_num_points
+    assert gen.params["max_num_points"] == defaults.max_num_points
+    assert gen.params["min_point_distance"] == defaults.min_point_distance
 
 
 def test_track_mode_visibility_orders_flags_to_match_outputs():
@@ -530,7 +545,7 @@ def test_schema_controls_round_trip_builtin_params(kind):
 
     for name in registry.available(kind):
         info = registry.describe(kind, name)
-        # GeneratorSpec.params, or a Stage's Params (the gate built-ins since PR11)
+        # Stage.Params for every registered generator
         params_cls = _params_class(registry.get(kind, name))
         specs = px.schema_controls(info.params_schema)
         assert specs, name
@@ -572,8 +587,12 @@ def test_plugin_section_visibility_and_keys():
 
 
 def test_collect_maps_selected_plugin_values_to_generator_params():
+    class _ToyCircleP(TOY_CIRCLE):
+        name = "toy.circle_p"
+        Params = _RingParams
+
     registry.add(ToyWobble)
-    registry.add(dataclasses.replace(TOY_CIRCLE, name="toy.circle_p", params=_RingParams))
+    registry.add(_ToyCircleP)
     keys = px.plugin_control_keys(px.plugin_sections("generator"))
     assert [(g, s.field) for g, s in keys] == [
         ("toy.circle_p", "gates"), ("toy.wobble", "lobes"), ("toy.wobble", "amp")]
@@ -592,11 +611,17 @@ def test_collect_maps_selected_plugin_values_to_generator_params():
 
 
 def test_build_config_passes_generator_params():
-    cfg = px.build_config(_params(generator="toy.wobble",
-                                  generator_params={"lobes": 4, "amp": 0.1}))
-    assert cfg.generator == "toy.wobble"
-    assert cfg.generator_params == {"lobes": 4, "amp": 0.1}
-    assert px.build_config(_params(generator="polar")).generator_params is None
+    spec = px.build_config(_params(generator="toy.wobble",
+                                   generator_params={"lobes": 4, "amp": 0.1}))
+    gen = _stage(spec, "generator")
+    assert gen.name == "toy.wobble"
+    assert gen.params == {"lobes": 4, "amp": 0.1}
+    polar = _stage(px.build_config(_params(generator="polar")), "generator")
+    assert polar.name == "polar"
+    assert set(polar.params) == {
+        "num_points_per_segment", "polar_num_knots",
+        "polar_radial_jitter", "polar_angular_jitter",
+    }
 
 
 def _plugin_track(**gp):
@@ -631,12 +656,14 @@ def test_gate_plugin_controls_reach_gate_config():
     vals = [base[k] for k in px.GATE_CONTROL_KEYS]
     p = px._collect_gate(*vals, 6.0, plugin_keys=keys)
     assert p["gate_generator_params"] == {"gates": 6}
-    cfg = px.build_gate_config(p)
-    assert cfg.generator == "toy.ring_p" and cfg.generator_params == {"gates": 6}
-    assert cfg.gate_ordering == "raw"                         # clamped to supported
-    assert (cfg.min_gates, cfg.max_gates) == (2, max(2, cfg.max_num_points))  # fallback
+    spec = px.build_gate_config(p)
+    gen = _stage(spec, "gate_generator")
+    assert gen.name == "toy.ring_p" and gen.params == {"gates": 6}
+    assert _stage(spec, "order").name == "raw"                # clamped to supported
+    assert (_stage(spec, "validity").params["min_gates"],
+            spec.batch.max_gates) == (2, max(2, int(p["gate_max_num_points"])))  # fallback
     gates, used = px.generate_gate_batch(p)
-    assert used.generator == "toy.ring_p"
+    assert _stage(used, "gate_generator").name == "toy.ring_p"
     import warp as wp
     assert wp.to_torch(gates.count).tolist() == [8] * 4
     p_builtin = px._collect_gate(*[_gate_params()[k] for k in px.GATE_CONTROL_KEYS], 6.0,

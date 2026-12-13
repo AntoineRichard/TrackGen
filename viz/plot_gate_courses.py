@@ -37,7 +37,7 @@ import torch
 
 import warp as wp
 
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+from track_gen import GateGenerator, PerEnvSeededRNG, presets
 from track_gen._kernels.course_line import CourseLine
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
@@ -108,12 +108,28 @@ def render(envs=12, seed=0, out=None, dpi=150, cell_in=2.4,
     if out is None:
         out = os.path.join(OUT_DIR, "gate_courses.png")
 
-    config = GateGenConfig(device=device, num_envs=envs, z_profile=z_profile,
-                           z_base=z_base, z_min=z_min, z_max=z_max,
-                           z_max_step=z_max_step, gate_align=gate_align,
-                           gate_width=gate_width, scale=scale)
+    if z_profile == "flat":
+        elev, flat_z_base = "flat", z_base
+    elif z_profile == "uniform":
+        elev, flat_z_base = ("uniform", {"z_min": z_min, "z_max": z_max}), 0.0
+    elif z_profile == "random_walk":
+        elev, flat_z_base = (
+            "random_walk",
+            {"z_base": z_base, "z_min": z_min, "z_max": z_max, "z_max_step": z_max_step},
+        ), 0.0
+    elif z_profile == "noise":
+        elev, flat_z_base = (
+            "noise",
+            {"z_base": z_base, "z_min": z_min, "z_max": z_max},
+        ), 0.0
+    else:
+        elev, flat_z_base = z_profile, 0.0
+
+    spec = presets.gates(device=device, num_envs=envs, elevation=elev,
+                         z_base=flat_z_base, gate_align=gate_align,
+                         gate_width=gate_width, scale=scale)
     rng = make_rng(envs, seed=seed, device=device)
-    gen = GateGenerator(config, rng)
+    gen = GateGenerator(spec, rng)
     seq = gen.generate()
 
     line = CourseLine(seq, samples_per_gate=SAMPLES_PER_GATE)

@@ -28,8 +28,81 @@ from matplotlib.animation import FFMpegWriter
 
 from viz.racing_theme import add_video_branding, get_palette, plotting_theme, save_figure, apply_plot_theme, geometry_digest, render_variants, rendered_geometry, video_canvas_size
 
-from track_gen import TrackGenConfig, TrackGenerator
+from track_gen import TrackGenerator, presets
 from track_gen._version import __version__
+from track_gen.plugin import registry
+from track_gen.stages.params import XpbdParams
+
+_RELAX_FIELDS = {f.name for f in dataclasses.fields(XpbdParams)}
+_TRACK_PRESET_FIELDS = {
+    "n_max", "scale", "size", "num_points", "half_width", "spacing", "on_invalid",
+}
+
+
+def _gen_param_fields(name: str) -> set[str]:
+    cls = registry.get("generator", name).Params
+    if cls is None or not dataclasses.is_dataclass(cls):
+        return set()
+    return {f.name for f in dataclasses.fields(cls)}
+
+
+def _build_track_spec(name: str, *, num_envs: int, overrides=None, on_invalid: str = "keep"):
+    raw = dict(overrides or {})
+    explicit_gp = raw.pop("generator_params", None)
+    if "N_max" in raw and "n_max" not in raw:
+        raw["n_max"] = raw.pop("N_max")
+    else:
+        raw.pop("N_max", None)
+    gen_fields = _gen_param_fields(name)
+    gen_params = {k: raw[k] for k in raw if k in gen_fields and k != "size"}
+    if explicit_gp is not None:
+        gp_dict = (dataclasses.asdict(explicit_gp) if dataclasses.is_dataclass(explicit_gp)
+                   else dict(explicit_gp))
+        if "size" in gp_dict and "size" not in raw:
+            raw["size"] = gp_dict.pop("size")
+        else:
+            gp_dict.pop("size", None)
+        gen_params.update(gp_dict)
+    relax_enable = raw.get("relax_enable", True)
+    relax_kw = {k: raw[k] for k in raw if k in _RELAX_FIELDS}
+    relax = None if not relax_enable else (("xpbd", relax_kw) if relax_kw else "auto")
+    preset_kw = {k: raw[k] for k in raw if k in _TRACK_PRESET_FIELDS}
+    preset_kw.setdefault("on_invalid", on_invalid)
+    return presets.track(
+        num_envs=num_envs,
+        device="cpu",
+        generator=name,
+        generator_params=gen_params or None,
+        relax=relax,
+        **preset_kw,
+    )
+
+
+def _flat_config(gen) -> dict:
+    name = gen.spec.stages[0].name
+    num_points = int(gen.program.tap("raw.xy").shape[0]) // gen.num_envs
+    cfg = dict(
+        generator=name,
+        num_envs=gen.num_envs,
+        device=gen.device,
+        n_max=gen.n_max,
+        scale=float(gen.spec.batch.scale),
+        on_invalid=gen.spec.batch.on_invalid,
+        num_points=num_points,
+    )
+    if "width" in gen.program.params:
+        wp_params = gen.program.params["width"].params
+        if hasattr(wp_params, "half_width"):
+            cfg["half_width"] = float(wp_params.half_width)
+    if "resample" in gen.program.params:
+        rp_params = gen.program.params["resample"].params
+        if hasattr(rp_params, "spacing"):
+            cfg["spacing"] = float(rp_params.spacing)
+    if "generator" in gen.params and gen.params["generator"].params is not None:
+        cfg.update(dataclasses.asdict(gen.params["generator"].params))
+    if "relax" in gen.program.params and gen.program.params["relax"].params is not None:
+        cfg.update(dataclasses.asdict(gen.program.params["relax"].params))
+    return cfg
 
 FAMILIES = ("bezier", "hull", "polar", "voronoi", "checkpoint", "repulsive")
 BLUE, ORANGE, INK = "#166baf", "#d26a18", "#243344"
@@ -101,15 +174,14 @@ def _generator_scratch(gen):
     return gen.program._scratch["generator"]
 
 
-def _construction(gen, cfg, e):
+def _construction(gen, name, num_points, e):
     """Read the buffers that were actually used, with each buffer's real prefix."""
     sc = _generator_scratch(gen)
-    E = cfg.num_envs
+    E = gen.num_envs
 
-    def rows(name):
-        return sc[name].numpy().reshape(E, -1, 2)[e].copy()
+    def rows(buf):
+        return sc[buf].numpy().reshape(E, -1, 2)[e].copy()
 
-    name = cfg.generator
     out = {}
     if name == "bezier":
         n = int(sc["gen_count"].numpy()[e])
@@ -128,7 +200,8 @@ def _construction(gen, cfg, e):
                "augmented": rows("aug"), "dense": rows("dense"),
                "crossings": int(sc["crossers"].numpy()[e])}
     elif name == "checkpoint":
-        K, C, N = cfg.checkpoint_best_of_k, cfg.checkpoint_count, cfg.num_points
+        gp = gen.params["generator"].params
+        K, C, N = gp.checkpoint_best_of_k, gp.checkpoint_count, num_points
         out = {"candidates": rows("cand").reshape(K, N, 2),
                "walks": rows("path").reshape(K, N, 2),
                "checkpoints": rows("checkpoints").reshape(K, C, 2)}
@@ -145,21 +218,21 @@ def _construction(gen, cfg, e):
 def sample_batch(name, *, seeds, overrides=None, return_generator=False):
     """Generate an explicit seed vector at epoch zero; preserve failed geometry honestly."""
     seeds = [int(s) for s in seeds]
-    values = dict(generator=name, device="cpu", num_envs=len(seeds), on_invalid="keep")
-    values.update(overrides or {})
-    cfg = TrackGenConfig(**values)
-    gen = TrackGenerator(cfg, seeds=wp.array(seeds, dtype=wp.int32, device="cpu"))
+    spec = _build_track_spec(name, num_envs=len(seeds), overrides=overrides, on_invalid="keep")
+    gen = TrackGenerator(spec, seeds=wp.array(seeds, dtype=wp.int32, device="cpu"))
     track = gen.generate()
-    raw = gen.program.tap("raw.xy").numpy().reshape(len(seeds), cfg.num_points, 2)
+    num_points = int(gen.program.tap("raw.xy").shape[0]) // len(seeds)
+    raw = gen.program.tap("raw.xy").numpy().reshape(len(seeds), num_points, 2)
     count, valid, fail = track.count.numpy(), track.valid.numpy(), track.fail_mask.numpy()
-    arrays = {k: getattr(track, k).numpy().reshape(len(seeds), cfg.N_max, 3)[..., :2]
+    arrays = {k: getattr(track, k).numpy().reshape(len(seeds), gen.n_max, 3)[..., :2]
               for k in ("center", "inner", "outer")}
+    flat_cfg = _flat_config(gen)
     output = []
     for e, seed in enumerate(seeds):
         n = int(count[e])
-        sample = dict(seed=seed, epoch=0, env=e, config=dataclasses.asdict(cfg),
+        sample = dict(seed=seed, epoch=0, env=e, config=dict(flat_cfg),
                       count=n, valid=bool(valid[e]), fail=int(fail[e]), raw=raw[e].copy(),
-                      construction=_construction(gen, cfg, e))
+                      construction=_construction(gen, name, num_points, e))
         for key, arr in arrays.items():
             sample[key] = arr[e, :n].copy()
         output.append(sample)
@@ -707,7 +780,7 @@ def repulsive_force_samples(gen, *, env):
     return dict(wall=wall, inner_rings=rings, n_wall=int(_N_WALL), n_disc=int(_N_DISC),
                 disc_centers=centers[active].copy(), disc_radii=radii[active].copy(),
                 domain_radius=float(metadata["domain_radius"])*size, size=size,
-                half_width=float(gen.config.half_width),
+                half_width=float(gen.program.params["width"].params.half_width),
                 unscaled_margin=float(sc["margin"].numpy()[env]))
 
 
@@ -1162,10 +1235,16 @@ def render_repulsive_animation(out_dir: Path, source_manifest: Path):
 
 
 def _current_overrides(config):
-    """Replay an older selection with only settings supported by the current config."""
-    fields = {field.name for field in dataclasses.fields(TrackGenConfig)}
+    """Replay an older selection with only settings supported by the current pipeline."""
+    name = config.get("generator")
+    allowed = set(_TRACK_PRESET_FIELDS) | _RELAX_FIELDS | {"N_max", "relax_enable", "generator_params"}
+    if name:
+        try:
+            allowed |= _gen_param_fields(name)
+        except Exception:
+            pass
     return {key: value for key, value in config.items()
-            if key in fields and key not in ("generator", "num_envs", "device", "on_invalid")}
+            if key in allowed and key not in ("generator", "num_envs", "device", "on_invalid")}
 
 
 def render_repulsive_assets(out_dir: Path, source_manifest: Path, *, movies=True):

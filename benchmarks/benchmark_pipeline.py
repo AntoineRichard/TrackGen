@@ -17,7 +17,7 @@ import time
 import torch
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 
 
 def run_pipeline_benchmark(E=8192, N=256, half_width=0.03, scale=1.0, device="cuda",
@@ -25,8 +25,8 @@ def run_pipeline_benchmark(E=8192, N=256, half_width=0.03, scale=1.0, device="cu
     """Benchmark the end-to-end Warp pipeline. Returns a list of metric rows."""
     if device == "cuda" and not torch.cuda.is_available():
         device = "cpu"
-    cfg = TrackGenConfig(device=device, num_envs=E, num_points=N, half_width=half_width,
-                         scale=scale, relax_iters=relax_iters)
+    spec = presets.track(device=device, num_envs=E, num_points=N, half_width=half_width,
+                         scale=scale, relax=("xpbd", {"relax_iters": relax_iters}))
     rng = PerEnvSeededRNG(seeds=seed, num_envs=E, device=device)
     rows = []
 
@@ -35,7 +35,7 @@ def run_pipeline_benchmark(E=8192, N=256, half_width=0.03, scale=1.0, device="cu
             torch.cuda.synchronize()
 
     # --- eager path ---
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     if device == "cuda":
         torch.cuda.reset_peak_memory_stats()
     gen.generate(E)  # warmup (kernel compile / module load)
@@ -54,7 +54,7 @@ def run_pipeline_benchmark(E=8192, N=256, half_width=0.03, scale=1.0, device="cu
     if graph and device == "cuda":
         # The TrackGenerator auto-captures on first generate() and replays on subsequent calls.
         rng2 = PerEnvSeededRNG(seeds=seed, num_envs=E, device=device)
-        gen2 = TrackGenerator(cfg, rng2)
+        gen2 = TrackGenerator(spec, rng2)
         t0 = time.time()
         captured_track = gen2.generate(E)  # first call: captures graph
         _sync()

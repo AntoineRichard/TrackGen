@@ -89,7 +89,7 @@ import warp as wp  # noqa: E402
 from tests import _component_toys as _toys  # noqa: E402
 from tests._pr14_base_kernels import BASE_KERNELS as _BASE  # noqa: E402
 from tests._results_helpers import MinimalCenterline  # noqa: E402
-from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig, tools  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets, tools  # noqa: E402
 from track_gen._kernels.collision_frames import FrameChecker  # noqa: E402
 from track_gen._kernels.collision_sdf import _box_query_sdf_k  # noqa: E402
 from track_gen._kernels.course_line import CourseLine, _line_frames_k  # noqa: E402
@@ -101,7 +101,7 @@ from track_gen.props import _place_props_k  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet  # noqa: E402
 from track_gen.collision import CollisionChecker, DiscChecker  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.exec import LaunchContext, RebindAfterCaptureWarning  # noqa: E402
 from track_gen.exec import context as exec_context  # noqa: E402
 from track_gen.heightfield import HeightFieldBaker  # noqa: E402
@@ -124,7 +124,7 @@ _M2 = np.array([0, 1, 1, 0, 1, 0, 0, 1], np.int32)
 #: The envs K / P fail (half the batch, neighbours differ).
 _FAIL = np.array([0, 1, 0, 1, 1, 0, 1, 0], np.int32)
 #: Elevation variants of the track batches the identity tests read.
-_Z = {"flat": {}, "uniform z": dict(z_profile="uniform", z_min=0.0, z_max=0.6)}
+_Z = {"flat": {}, "uniform z": dict(elevation=("uniform", {"z_min": 0.0, "z_max": 0.6}))}
 
 
 # ---------------------------------------------------------------------------------------
@@ -371,14 +371,14 @@ def _rng(seeds) -> PerEnvSeededRNG:
 
 
 def _track_gen(seeds=11, **kw) -> TrackGenerator:
-    return TrackGenerator(TrackGenConfig(num_envs=E, device=DEV, **kw), _rng(seeds))
+    return TrackGenerator(presets.track(num_envs=E, device=DEV, **kw), _rng(seeds))
 
 
 def _gate_gen(seeds=5, **kw) -> GateGenerator:
     # scale=3.0 keeps 0.2-wide gates valid (at scale 1 most sequences fail).
     kw.setdefault("gate_width", 0.2)
     kw.setdefault("scale", 3.0)
-    return GateGenerator(GateGenConfig(num_envs=E, device=DEV, **kw), _rng(seeds))
+    return GateGenerator(presets.gates(num_envs=E, device=DEV, **kw), _rng(seeds))
 
 
 def _points(src, s: int, *, gates: bool = False) -> np.ndarray:
@@ -760,27 +760,35 @@ _OFFSETS = {"track": np.float32([0.0, 0.03, 0.06, -0.13, 0.0, 0.13, -0.06, 0.0])
 _SPACING = 0.6
 
 
-def _twin_cfg(variant: str, seeds: int = 5) -> CourseConfig:
+def _make_twin_course(variant: str, seeds: int = 5) -> Course:
     if variant.startswith("track"):
         # Default max_checkpoints: the plan bound (PR14), not a readback.
-        return CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                            seeds=seeds, collision="segments", heightfield_resolution=16,
-                            checkpoint_spacing=_SPACING)
+        return Course.track(
+            presets.track(num_envs=E, device=DEV),
+            seeds=seeds,
+            collision="segments",
+            checkpoint_spacing=_SPACING,
+            extra=[tools.HeightFieldBake(16)],
+        )
     # scale=3.0 keeps 0.2-wide gates valid; the "checkpoint" gate generator gives
     # sequences an agent following the course line laps in a few dozen steps.
-    gcfg = dict(num_envs=E, device=DEV, gate_width=0.2, scale=3.0, generator="checkpoint")
+    gkw = dict(num_envs=E, device=DEV, gate_width=0.2, scale=3.0, generator="checkpoint")
     if variant == "gates-posts":
-        return CourseConfig(mode="gates", gen=GateGenConfig(**gcfg), seeds=seeds,
-                            post_radius=0.02, localize_window=4)
+        return Course.gates(
+            presets.gates(**gkw), seeds=seeds, collision=0.02, localize_window=4
+        )
     assert variant == "gates-frames", variant
-    gcfg.update(z_profile="uniform", z_min=0.5, z_max=1.5)
-    return CourseConfig(mode="gates", gen=GateGenConfig(**gcfg), seeds=seeds,
-                        frame_collision=True, agent_radius=0.05, frame_thickness=0.05,
-                        frame_depth=0.05, localize_window=4)
+    gkw["elevation"] = ("uniform", {"z_min": 0.5, "z_max": 1.5})
+    return Course.gates(
+        presets.gates(**gkw),
+        seeds=seeds,
+        collision=tools.FrameCollision(0.05, 0.05, 0.05),
+        localize_window=4,
+    )
 
 
 def _twin_course(variant: str) -> Course:
-    course = Course(_twin_cfg(variant))
+    course = _make_twin_course(variant)
     if variant == "track-invalid":
         sizes = np.ones(E, np.float32)
         sizes[list(_INVALID_ENVS)] = _BIG_SIZE
@@ -1245,7 +1253,7 @@ def test_invalid_envs_read_like_poisoned_ones_under_capture(kind):
     everywhere). Non-vacuity: the valid envs' outputs are not sentinels."""
     _load_test_kernels()
     if kind == "track":
-        src = _track_gen(11, z_profile="uniform", z_min=0.0, z_max=0.6).program.result
+        src = _track_gen(11, elevation=("uniform", {"z_min": 0.0, "z_max": 0.6})).program.result
         make, check, inp = _TrackUtilities, _assert_track_sentinels, _Inputs(2)
     else:
         src = _gate_gen(5).program.result
@@ -1531,7 +1539,7 @@ def test_capture_caller_passes_a_component_with_an_array_only_on_generate_writes
 # ---------------------------------------------------------------------------------------
 
 def _bound_track_course():
-    course = Course(_twin_cfg("track"))
+    course = _make_twin_course("track")
     agents = _Agents(course, "track")
     agents.bind(course)
     return course, agents
@@ -1636,7 +1644,7 @@ def test_rebind_probe_host_cost_on_course_step(variant):
     minimum per-call time of each side (the cost floor; robust to scheduler noise); the
     median of three such measurements is asserted. Prints the ratio, every attempt and an
     isolated estimate (probe calls per step x one probe's cost / one step's cost)."""
-    course = Course(_twin_cfg(variant))
+    course = _make_twin_course(variant)
     agents = _Agents(course, variant)
     agents.bind(course)
     utils = [u for u in (course.progress, course.collision, course.localizer)

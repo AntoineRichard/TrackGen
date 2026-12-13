@@ -33,9 +33,9 @@ GENERATORS = ("bezier", "checkpoint", "hull", "polar", "voronoi", "repulsive")
 _GENERATOR = dict(num_points=256, scale=1., size=1., repulsive_half_width=.03)
 # The ordinary constructor binds the exact built-in stages and Repulsive width hint.
 # Its full warm-up is setup only: none of the shared road stages are timed below.
-_CONSTRUCTION = dict(num_points=256, N_max=512, half_width=.03, spacing=.018,
-                     scale=1., size=1., relax_enable=True, relax_solver="xpbd", relax_iters=50,
-                     z_profile="flat", on_invalid="poison")
+_CONSTRUCTION = dict(num_points=256, n_max=512, half_width=.03, spacing=.018,
+                     scale=1., size=1., relax=("xpbd", {"relax_iters": 50}),
+                     elevation="flat", on_invalid="poison")
 _PROTOCOL = dict(version=2, pipeline="generator_only", generator=_GENERATOR,
                  seeds="explicit int32 arange(E)", advance=True, mask=None,
                  included=["seed advance and effective seed", "generator parameter latch",
@@ -200,15 +200,17 @@ class _RawGeneratorBody:
         self.adapter = program._binding.pipeline_spec
         self.raw = program.tap("raw.xy")
         self.accepted = program.tap("gen.valid")
-        self.envs = gen.config.num_envs
+        self.envs = gen.num_envs
         self.raw_points = int(self.raw.shape[0]) // self.envs
         if self.raw_points != _GENERATOR["num_points"]:
             raise BenchmarkGuardError("the bound generator did not provide 256 raw points")
+        gen_params = program.params["generator"].params
         self.config = dict(generator=stage.name, num_envs=self.envs,
                            device=str(program.device), num_points=self.raw_points,
-                           scale=gen.config.scale, generator_params=dataclasses.asdict(stage.params))
+                           scale=float(program.spec.batch.scale),
+                           generator_params=dataclasses.asdict(gen_params))
         if stage.name == "repulsive":
-            self.config["repulsive_half_width"] = gen.config.half_width
+            self.config["repulsive_half_width"] = float(program.params["width"].params.half_width)
 
     def enqueue(self, ctx):
         self.gen.seeds.advance(ctx=ctx)
@@ -281,7 +283,7 @@ def run_case(generator, *, envs=4096, device="cpu", repeats=5, warmup_seconds=1.
     started = time.perf_counter_ns()
     import numpy as np
     import warp as wp
-    from track_gen import TrackGenConfig, TrackGenerator, __version__
+    from track_gen import TrackGenerator, __version__, presets
     from track_gen.exec import LaunchContext
     wp.init()
     dev = wp.get_device(device)  # explicit requested device; never fall back to CPU
@@ -290,10 +292,10 @@ def run_case(generator, *, envs=4096, device="cpu", repeats=5, warmup_seconds=1.
     phases["initialization"] = (time.perf_counter_ns() - started) * 1e-9
     seeds = np.arange(envs, dtype=np.int32)
     seed_array = wp.array(seeds, dtype=wp.int32, device=dev)
-    cfg = TrackGenConfig(generator=generator, num_envs=envs, device=str(dev), **_CONSTRUCTION)
+    spec = presets.track(generator=generator, num_envs=envs, device=str(dev), **_CONSTRUCTION)
     phase("constructor")
     started = time.perf_counter_ns()
-    gen = TrackGenerator(cfg, seeds=seed_array)
+    gen = TrackGenerator(spec, seeds=seed_array)
     phases["constructor"] = (time.perf_counter_ns() - started) * 1e-9
     body = _RawGeneratorBody(gen)
     stream = wp.get_stream(dev) if dev.is_cuda else None

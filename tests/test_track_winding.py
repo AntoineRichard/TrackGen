@@ -22,10 +22,10 @@ def _shoelace(poly):
 
 
 def _generate(generator, E, seeds):
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-    cfg = TrackGenConfig(num_envs=E, device="cpu", generator=generator)
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
+    spec = presets.track(num_envs=E, device="cpu", generator=generator)
     rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device="cpu")
-    return TrackGenerator(cfg, rng).generate()
+    return TrackGenerator(spec, rng).generate()
 
 
 def test_winding_matches_shoelace_sign_on_generated_tracks():

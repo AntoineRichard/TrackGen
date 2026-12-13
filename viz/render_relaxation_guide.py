@@ -22,11 +22,13 @@ from matplotlib.patches import Polygon, Rectangle
 import numpy as np
 import warp as wp
 
-from track_gen import TrackGenConfig, TrackGenerator, __version__
+from track_gen import TrackGenerator, __version__, presets
+from track_gen.stages.params import XpbdParams
 
 BLUE, GREY, INK = "#2563a6", "#8293a5", "#263445"
 ROOT = Path(__file__).resolve().parents[1]
-REGIME = dict(half_width=.5, scale=10., spacing=.30, N_max=384,
+_RELAX_FIELDS = {f.name for f in dataclasses.fields(XpbdParams)}
+REGIME = dict(half_width=.5, scale=10., spacing=.30, n_max=384,
               relax_smooth_passes=0, relax_smooth_spacing_iters=0)
 EXPERIMENTS = (
     ("iterations", "relax_iters", (0, 10, 50), 14,
@@ -60,12 +62,17 @@ def _diagnostics(points, half_width):
 def _sample(seed, field, value):
     settings = dict(REGIME)
     settings[field] = value
-    config = TrackGenConfig(num_envs=1, device="cpu", on_invalid="keep", **settings)
-    generator = TrackGenerator(config, seeds=seed)
+    relax_kw = {k: v for k, v in settings.items() if k in _RELAX_FIELDS}
+    track_kw = {k: v for k, v in settings.items() if k not in _RELAX_FIELDS}
+    spec = presets.track(num_envs=1, device="cpu", on_invalid="keep",
+                         relax=("xpbd", relax_kw), **track_kw)
+    generator = TrackGenerator(spec, seeds=seed)
     result = generator.generate()
     count = int(result.count.numpy()[0])
+    flat_cfg = dict(dataclasses.asdict(XpbdParams(**relax_kw)),
+                    **track_kw, num_envs=1, device="cpu", on_invalid="keep")
     sample = dict(seed=seed, epoch=0,
-                  config=json.loads(json.dumps(dataclasses.asdict(config))), count=count,
+                  config=json.loads(json.dumps(flat_cfg)), count=count,
                   valid=bool(result.valid.numpy()[0]),
                   fail_mask=int(result.fail_mask.numpy()[0]),
                   raw=generator.program.tap("raw.xy").numpy().copy())
@@ -73,7 +80,7 @@ def _sample(seed, field, value):
         sample[name] = getattr(result, name).numpy()[:count, :2].copy()
     assert count >= 3 and all(np.isfinite(sample[k]).all()
                               for k in ("raw", "center", "inner", "outer"))
-    sample["diagnostics"] = _diagnostics(sample["center"], config.half_width)
+    sample["diagnostics"] = _diagnostics(sample["center"], float(track_kw["half_width"]))
     return sample
 
 
@@ -112,7 +119,7 @@ def _render_comparison(row, out_dir):
     points = np.vstack([sample[name] for sample in samples for name in ("outer", "inner")])
     lo, hi = points.min(axis=0), points.max(axis=0)
     midpoint, span = (lo+hi)/2, max(hi-lo)*.58
-    default = getattr(TrackGenConfig(), row["field"])
+    default = getattr(XpbdParams(), row["field"])
     max_delta = max(float(np.linalg.norm(sample["center"]-samples[0]["center"], axis=1).max())
                     for sample in samples[1:])
     assert max_delta > .01, f"vacuous {row['field']} comparison"

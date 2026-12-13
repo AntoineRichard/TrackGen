@@ -1,7 +1,7 @@
 import math
 import torch
 from tests._oracle.generators import Centerline
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import inflation, geometry
 
 
@@ -23,7 +23,7 @@ def _cfg(**ov):
     base = dict(device="cpu", num_envs=1, num_points=256,
                 half_width=0.4, turning_tol=0.2, w_floor=1e-3, relax_enable=False)
     base.update(ov)
-    return TrackGenConfig(**base)
+    return OracleConfig(**base)
 
 
 def test_constant_width_on_circle():

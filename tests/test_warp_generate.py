@@ -16,7 +16,7 @@ import warp as wp  # noqa: E402
 wp.init()
 from tests._reference_generators import warp_pipeline as wpl
 from tests._reference_generators import generate_raw  # noqa: E402
-from track_gen._types import TrackGenConfig  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
 from tests._warp_compare import corner_count_sample, self_intersections  # noqa: E402
 
 from tests.conftest import DEVS  # noqa: E402
@@ -24,7 +24,7 @@ from tests.conftest import DEVS  # noqa: E402
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_corner_count_sample(dev):
-    config = TrackGenConfig(num_envs=256)
+    config = OracleConfig(num_envs=256)
     E = 256
     seeds = torch.arange(E, device=dev)
 
@@ -48,7 +48,7 @@ def test_corner_count_sample(dev):
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_generate_centerline_warp(dev):
-    config = TrackGenConfig(num_envs=256, device=dev)
+    config = OracleConfig(num_envs=256, device=dev)
     E = 256
     N = int(config.num_points)
 

@@ -13,7 +13,7 @@ The pipeline is driven through the REAL public API exactly as the test-suite doe
     import warp as wp; wp.init()
     rng = PerEnvSeededRNG(seeds=wp.from_torch(seeds_i32), num_envs=E, device=device)
     rng.set_seeds_warp(wp.from_torch(seeds_i32), ids=wp.from_torch(ids_i32))
-    track = TrackGenerator(TrackGenConfig(...), rng).generate(E)
+    track = TrackGenerator(presets.track(...), rng).generate(E)
 
 NOTE on devices: ``PerEnvSeededRNG`` keeps a tensor seed on whatever device the
 tensor lives on, so for CUDA the seed/id tensors must be created on-device or the
@@ -42,7 +42,8 @@ import torch
 
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, Track, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, Track, TrackGenerator, presets
+from track_gen.pipeline import PipelineSpec
 from track_gen._experimental.fourier import FourierCenterlineGenerator, FourierConfig
 from viz.plot_tracks import _track_to_torch
 
@@ -78,10 +79,10 @@ def make_rng(num_envs: int, seed: int = 1234, device: str = DEVICE) -> PerEnvSee
     return rng
 
 
-def generate(config: TrackGenConfig, num_envs: int, seed: int = 1234) -> Track:
-    """Run the full facade pipeline for one config and a fresh, reproducible RNG."""
-    rng = make_rng(num_envs, seed=seed, device=config.device)
-    return TrackGenerator(config, rng).generate(num_envs)
+def generate(spec: PipelineSpec, num_envs: int, seed: int = 1234) -> Track:
+    """Run the full facade pipeline for one spec and a fresh, reproducible RNG."""
+    rng = make_rng(num_envs, seed=seed, device=spec.batch.device)
+    return TrackGenerator(spec, rng).generate(num_envs)
 
 
 # --------------------------------------------------------------------------- #
@@ -180,16 +181,15 @@ def figure1_rad_edgy(seed: int = 7) -> str:
     fig, axes = plt.subplots(n, n, figsize=(11, 11))
     for r, rad in enumerate(rads):
         for c, edgy in enumerate(edgys):
-            cfg = TrackGenConfig(
+            spec = presets.track(
                 generator="bezier",
+                generator_params={"rad": rad, "edgy": edgy},
                 device=DEVICE,
                 num_envs=1,
                 num_points=256,
-                rad=rad,
-                edgy=edgy,
                 on_invalid="keep",
             )
-            track = generate(cfg, 1, seed=seed)
+            track = generate(spec, 1, seed=seed)
             ax = axes[r, c]
             draw_track(
                 ax,
@@ -230,8 +230,8 @@ def figure3_bezier_vs_fourier() -> str:
     fig, axes = plt.subplots(n, n, figsize=(11, 11), sharex=True, sharey=True)
     for r, s in enumerate(seeds):
         bez = generate(
-            TrackGenConfig(generator="bezier", device=DEVICE, num_envs=2, num_points=256,
-                           on_invalid="keep"),
+            presets.track(generator="bezier", device=DEVICE, num_envs=2, num_points=256,
+                          on_invalid="keep"),
             2,
             seed=s,
         )

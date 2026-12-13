@@ -28,7 +28,7 @@ import warp as wp
 
 wp.init()
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 
 E = 8192
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
@@ -39,10 +39,13 @@ REPS = 2              # E=8192 timing is low-variance
 
 def bench(links=256, iters=150, regen=10, sr=1.0, pr=1.0, br=1.5, margin=0.15, seed=0,
           spacing=0.10, n_max=256):
-    cfg = TrackGenConfig(
+    spec = presets.track(
         num_envs=E, num_points=links, half_width=HALF_WIDTH, scale=SCALE,
-        relax_iters=iters, relax_sep_relax=sr, relax_spc_relax=pr, relax_bend_relax=br, relax_margin=margin,
-        spacing=spacing, N_max=n_max,
+        relax=("xpbd", dict(
+            relax_iters=iters, relax_sep_relax=sr, relax_spc_relax=pr,
+            relax_bend_relax=br, relax_margin=margin,
+        )),
+        spacing=spacing, n_max=n_max,
         device=DEVICE,
     )
     rng = PerEnvSeededRNG(seeds=seed, num_envs=E, device=DEVICE)
@@ -52,7 +55,7 @@ def bench(links=256, iters=150, regen=10, sr=1.0, pr=1.0, br=1.5, margin=0.15, s
             torch.cuda.synchronize()
 
     # Construct once and warmup; only generate() is timed (mirrors benchmark_pipeline.py).
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
     gen.generate(E)  # warmup (kernel compile / module load / graph capture on CUDA)
     sync()
     if DEVICE == "cuda":

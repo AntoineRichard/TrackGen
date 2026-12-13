@@ -45,11 +45,11 @@ def _run_and_compare(cps, E, M, centers, rng):
 
 
 def test_oracle_on_generated_gates():
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
     from track_gen.checkpoints import CheckpointSet
     E = 4
-    cfg = GateGenConfig(num_envs=E, device="cpu", gate_width=0.15)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=21, num_envs=E, device="cpu"))
+    spec = presets.gates(num_envs=E, device="cpu", gate_width=0.15)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=21, num_envs=E, device="cpu"))
     seq = gen.generate()
     cps = CheckpointSet.from_gates(seq)
     M = cps.position.shape[0] // E
@@ -69,11 +69,11 @@ def test_oracle_on_generated_gates():
 
 
 def test_oracle_on_track_checkpoints():
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.checkpoints import CheckpointSampler
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=31, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=31, num_envs=E, device="cpu"))
     track = gen.generate()
     sampler = CheckpointSampler(track, spacing=0.6, max_checkpoints=48)
     cps = sampler.sample()

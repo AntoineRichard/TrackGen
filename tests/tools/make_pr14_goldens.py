@@ -5,8 +5,6 @@ The historical filename identifies its coverage family; values use the current k
 """
 from __future__ import annotations
 
-from tests.tools._golden_config import keep_config
-
 import hashlib
 import json
 import platform
@@ -115,17 +113,18 @@ def _boxes(n: int, s: int):
 
 
 def _track(**kw):
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 
-    gen = TrackGenerator(keep_config(TrackGenConfig, num_envs=E, device=DEV, **kw),
+    gen = TrackGenerator(presets.track(num_envs=E, device=DEV, on_invalid="keep", **kw),
                          PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
     return gen.generate()
 
 
 def _gates():
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
 
-    gen = GateGenerator(keep_config(GateGenConfig, num_envs=E, device=DEV, gate_width=0.1),
+    gen = GateGenerator(presets.gates(num_envs=E, device=DEV, gate_width=0.1,
+                                      on_invalid="keep"),
                         PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
     return gen.generate()
 
@@ -235,39 +234,49 @@ def _gate_utilities(seq) -> dict:
 def _course_cases() -> dict:
     """Both Course modes at explicit capacities over a trajectory with steps, a respawn
     and masked advancing regenerations (rows of the envs valid at each step)."""
-    from track_gen import GateGenConfig, TrackGenConfig
-    from track_gen.course import Course, CourseConfig
+    from track_gen import presets, tools
+    from track_gen.course import Course
 
     cases = {
-        "course[track,segments,hf]": CourseConfig(
-            mode="track", gen=keep_config(TrackGenConfig, num_envs=E, device=DEV), seeds=3,
-            collision="segments", heightfield_resolution=16, checkpoint_spacing=0.5,
-            max_checkpoints=48),
-        "course[track,sdf,boxes2]": CourseConfig(
-            mode="track", gen=keep_config(TrackGenConfig, num_envs=E, device=DEV), seeds=4,
-            collision="sdf", sdf_resolution=16, max_boxes=2, checkpoint_spacing=0.4,
-            max_checkpoints=64),
-        "course[gates,posts,warm]": CourseConfig(
-            mode="gates", gen=keep_config(GateGenConfig, num_envs=E, device=DEV, gate_width=0.1),
-            seeds=7, post_radius=0.03, localize_window=3),
-        "course[gates,frames]": CourseConfig(
-            mode="gates", gen=keep_config(GateGenConfig, num_envs=E, device=DEV, gate_width=0.1),
-            seeds=8, frame_collision=True, agent_radius=0.05, frame_thickness=0.02,
-            frame_depth=0.02),
+        "course[track,segments,hf]": (
+            lambda: Course.track(
+                presets.track(num_envs=E, device=DEV, on_invalid="keep"),
+                seeds=3, collision="segments", checkpoint_spacing=0.5,
+                max_checkpoints=48, extra=[tools.HeightFieldBake(16)]),
+            False, 1, True,
+        ),
+        "course[track,sdf,boxes2]": (
+            lambda: Course.track(
+                presets.track(num_envs=E, device=DEV, on_invalid="keep"),
+                seeds=4,
+                collision=tools.BandCollision("sdf", sdf_resolution=16, max_boxes=2),
+                checkpoint_spacing=0.4, max_checkpoints=64),
+            False, 2, True,
+        ),
+        "course[gates,posts,warm]": (
+            lambda: Course.gates(
+                presets.gates(num_envs=E, device=DEV, gate_width=0.1, on_invalid="keep"),
+                seeds=7, collision=0.03, localize_window=3),
+            True, 1, True,
+        ),
+        "course[gates,frames]": (
+            lambda: Course.gates(
+                presets.gates(num_envs=E, device=DEV, gate_width=0.1, on_invalid="keep"),
+                seeds=8, collision=tools.FrameCollision(0.05, 0.02, 0.02)),
+            True, 1, False,
+        ),
     }
     out = {}
-    for name, cfg in cases.items():
-        c = Course(cfg)
-        B = int(cfg.max_boxes)
+    for name, (build, gates, B, box_collision) in cases.items():
+        c = build()
         pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
         bp = wp.zeros(E * B, dtype=wp.vec3f, device=DEV) if B > 1 else None
         q, he = _boxes(E * B, 1)
-        if cfg.collision is not None or cfg.post_radius > 0.0:
+        if box_collision:
             c.bind(position=pos, orientation=q, half_extents=he, box_position=bp)
         else:
             c.bind(position=pos)
         d = _Digest()
-        gates = cfg.mode == "gates"
         for s in range(STEPS):
             p = _points(c.result, s, gates=gates)
             wp.copy(pos, wp.array(p, dtype=wp.vec3f, device=DEV))
@@ -299,8 +308,8 @@ def compute() -> dict:
     wp.init()
     out = {}
     for name, kw in (("track[flat]", {}),
-                     ("track[uniform z]", dict(z_profile="uniform", z_min=0.0,
-                                               z_max=0.6))):
+                     ("track[uniform z]", dict(elevation=("uniform", dict(z_min=0.0,
+                                                                          z_max=0.6))))):
         out[name] = _track_utilities(_keep_invalid(_track(**kw)))
     out["gates"] = _gate_utilities(_keep_invalid(_gates()))
     out.update(_course_cases())

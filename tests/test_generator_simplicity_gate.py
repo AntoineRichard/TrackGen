@@ -20,13 +20,13 @@ def test_simple_gate_applied_in_generate():
     pytest.importorskip("warp")
     import warp as wp; wp.init()
     from track_gen._kernels.rng_utils import PerEnvSeededRNG
-    from tests._oracle.config import OracleConfig as TrackGenConfig
+    from tests._oracle.config import OracleConfig
     E = 16
     seeds = torch.arange(E, dtype=torch.int32) + 7
     rng = PerEnvSeededRNG(seeds=wp.from_torch(seeds, dtype=wp.int32), num_envs=E, device="cpu")
     rng.set_seeds_warp(wp.from_torch(seeds, dtype=wp.int32),
                        ids=wp.array(list(range(E)), dtype=wp.int32, device="cpu"))
-    cfg = TrackGenConfig(device="cpu", num_envs=E, scale=1.0, max_regen_iters=20)
+    cfg = OracleConfig(device="cpu", num_envs=E, scale=1.0, max_regen_iters=20)
     cl = BezierCenterlineGenerator(cfg, rng).generate(torch.arange(E))
     # Every VALID centerline must be a simple (non-self-intersecting) loop AT THE
     # RESOLUTION THE PIPELINE USES (256-point arc-length resample) — the same notion

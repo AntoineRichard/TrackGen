@@ -34,7 +34,7 @@ import torch
 
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, Track, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, Track, TrackGenerator, presets
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 
@@ -160,11 +160,11 @@ def render(images=10, rows=9, cols=9, track_width_m=1.0, box_m=20.0, num_points=
 
     per_image = rows * cols
     E = images * per_image
-    config = TrackGenConfig(num_envs=E, num_points=num_points, half_width=half_width,
-                            scale=scale, spacing=spacing,
-                            N_max=n_max, device=device, on_invalid="keep")
+    spec = presets.track(num_envs=E, num_points=num_points, half_width=half_width,
+                         scale=scale, spacing=spacing,
+                         n_max=n_max, device=device, on_invalid="keep")
     rng = make_rng(E, seed=seed, device=device)
-    track = TrackGenerator(config, rng).generate(E)
+    track = TrackGenerator(spec, rng).generate(E)
 
     # Convert valid to torch for slicing/summation (wp.array has no .float()/.sum()).
     valid_t = wp.to_torch(track.valid).bool() if not isinstance(track.valid, torch.Tensor) else track.valid.bool()

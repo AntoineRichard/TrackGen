@@ -41,7 +41,7 @@ from tests._pr14_base_kernels import BASE_KERNELS
 from tests._results_helpers import MinimalCenterline
 from tests.conftest import DEVS
 from tests.tools import make_pr14_goldens as goldens
-from track_gen import GateGenConfig, TrackGenConfig, tools
+from track_gen import presets, tools
 from track_gen import (
     checkpoints as ckpt_mod,
     collision as coll_mod,
@@ -60,7 +60,7 @@ from track_gen._facades.gate_generator import GateGenerator
 from track_gen._facades.track_generator import TrackGenerator
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen.collision import CollisionChecker, DiscChecker
-from track_gen.course import Course, CourseConfig, StepResult
+from track_gen.course import Course, StepResult
 from track_gen.exec import LaunchContext, RebindAfterCaptureWarning
 from track_gen.heightfield import HeightFieldBaker
 from track_gen.localize import TrackLocalizer, curvature, speed_profile
@@ -73,8 +73,6 @@ from track_gen.testing import CHECKS, check_component, hot_path_guard, trace_lau
 from track_gen.testing.components import _builtin_components
 
 pytest_plugins = ["track_gen.testing.pytest_plugin"]
-pytestmark = pytest.mark.filterwarnings(
-    "ignore:GateGeneratorSpec .* is deprecated:DeprecationWarning")
 
 DEV = "cpu"
 E = 6
@@ -91,12 +89,12 @@ def _vec3(host, device=DEV) -> wp.array:
 
 
 def _track_gen(seeds=11, E=E, device=DEV, **kw) -> TrackGenerator:
-    return TrackGenerator(TrackGenConfig(num_envs=E, device=device, **kw), seeds=seeds)
+    return TrackGenerator(presets.track(num_envs=E, device=device, **kw), seeds=seeds)
 
 
 def _gate_gen(seeds=5, E=E, device=DEV, **kw) -> GateGenerator:
     kw.setdefault("gate_width", 0.1)
-    return GateGenerator(GateGenConfig(num_envs=E, device=device, **kw), seeds=seeds)
+    return GateGenerator(presets.gates(num_envs=E, device=device, **kw), seeds=seeds)
 
 
 def _host(a) -> np.ndarray:
@@ -441,9 +439,10 @@ def test_for_producer_capacity_keys():
     assert _cap(build(presets.track(num_envs=2, device=DEV, n_max=512, spacing=0.05))) \
         == {"max_loop_length": 1.5 * 512 * 0.05}
     # Elevation: dZ from DECLARED bounds only.
-    up = _track_gen(E=2, z_profile="uniform", z_min=0.0, z_max=2.0)
+    up = _track_gen(E=2, elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}))
     assert _cap(up) == {}                                   # z_min / z_max unbounded
-    graded = _track_gen(E=2, z_profile="uniform", z_min=0.0, z_max=2.0, z_valid_grade=3.0)
+    graded = _track_gen(E=2, elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}),
+                        checks=(("default", {"z_valid_grade": 3.0}),))
     assert _cap(graded) == {"max_loop_length": base + 3.0 * base}
     tab = up.program.params["elevation"]
     tab._narrow("z_min", -0.5, None, "test")
@@ -646,8 +645,8 @@ class _KernelRig:
 
     def __init__(self, device: str) -> None:
         self.dev = device
-        gen = _track_gen(seeds=13, device=device, z_profile="uniform", z_min=0.0,
-                         z_max=0.6)
+        gen = _track_gen(seeds=13, device=device,
+                         elevation=("uniform", {"z_min": 0.0, "z_max": 0.6}))
         self.t, _ = _keep_and_poison(gen.program.result, _FAIL, device)
         self.n = int(self.t.layout.stride)
         self.valid = self.t.valid.numpy() != 0
@@ -841,11 +840,51 @@ def test_the_frozen_base_kernels_are_the_twelve_edited_ones():
 # 5. Course
 # ---------------------------------------------------------------------------------------
 
-def _gen_cfg(mode, **kw):
+def _gen_spec(mode, **kw):
     if mode == "track":
-        return TrackGenConfig(num_envs=E, device=DEV, **kw)
+        return presets.track(num_envs=E, device=DEV, **kw)
     kw.setdefault("gate_width", 0.1)
-    return GateGenConfig(num_envs=E, device=DEV, **kw)
+    return presets.gates(num_envs=E, device=DEV, **kw)
+
+
+def _make_course(mode: str, spec, *, seeds: int = 0, **kw) -> Course:
+    if mode == "track":
+        coll = kw.get("collision")
+        max_boxes = int(kw.get("max_boxes", 1))
+        sdf_res = kw.get("sdf_resolution")
+        if isinstance(coll, str) and (max_boxes != 1 or sdf_res is not None):
+            c_kw = {"max_boxes": max_boxes}
+            if sdf_res is not None:
+                c_kw["sdf_resolution"] = sdf_res
+            coll = tools.BandCollision(coll, **c_kw)
+        extra = []
+        if kw.get("heightfield_resolution") is not None:
+            extra.append(tools.HeightFieldBake(kw["heightfield_resolution"]))
+        return Course.track(
+            spec,
+            seeds=seeds,
+            checkpoint_spacing=kw["checkpoint_spacing"],
+            max_checkpoints=kw.get("max_checkpoints"),
+            collision=coll,
+            extra=extra,
+        )
+    coll = None
+    post_radius = float(kw.get("post_radius", 0.0))
+    if post_radius > 0.0:
+        max_boxes = int(kw.get("max_boxes", 1))
+        coll = post_radius if max_boxes == 1 else tools.DiscCollision(
+            post_radius, max_boxes=max_boxes)
+    elif kw.get("frame_collision"):
+        coll = tools.FrameCollision(
+            kw["agent_radius"], kw["frame_thickness"], kw["frame_depth"]
+        )
+    return Course.gates(
+        spec,
+        seeds=seeds,
+        collision=coll,
+        samples_per_gate=int(kw.get("samples_per_gate", 8)),
+        localize_window=kw.get("localize_window"),
+    )
 
 
 class _HandWired:
@@ -853,42 +892,45 @@ class _HandWired:
     posts given their count and valid, the frames window on the tracker's state), for
     the identity test with the adapter-driven Course."""
 
-    def __init__(self, cfg: CourseConfig) -> None:
+    def __init__(self, mode: str, spec, *, seeds: int = 0, **kw) -> None:
         from track_gen import PerEnvSeededRNG
 
-        self.cfg = cfg
-        self.rng = PerEnvSeededRNG(seeds=cfg.seeds, num_envs=E, device=DEV)
-        if cfg.mode == "track":
-            self.gen = TrackGenerator(cfg.gen, self.rng)
+        self.rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV)
+        max_boxes = int(kw.get("max_boxes", 1))
+        if mode == "track":
+            self.gen = TrackGenerator(spec, self.rng)
             self.result = self.gen.program.result
-            self.sampler = CheckpointSampler(self.result, cfg.checkpoint_spacing,
-                                             max_checkpoints=cfg.max_checkpoints)
+            self.sampler = CheckpointSampler(self.result, kw["checkpoint_spacing"],
+                                             max_checkpoints=kw.get("max_checkpoints"))
             self.checkpoints = self.sampler.result
-            self.collision = None if cfg.collision is None else CollisionChecker(
-                self.result, cfg.max_boxes, cfg.collision,
-                sdf_resolution=cfg.sdf_resolution or 128)
-            self.heightfield = None if cfg.heightfield_resolution is None else \
-                HeightFieldBaker(self.result, cfg.heightfield_resolution)
+            coll = kw.get("collision")
+            self.collision = None if coll is None else CollisionChecker(
+                self.result, max_boxes, coll,
+                sdf_resolution=kw.get("sdf_resolution") or 128)
+            hf_res = kw.get("heightfield_resolution")
+            self.heightfield = None if hf_res is None else \
+                HeightFieldBaker(self.result, hf_res)
             self.line = self.localizer = self.posts = None
         else:
-            self.gen = GateGenerator(cfg.gen, self.rng)
+            self.gen = GateGenerator(spec, self.rng)
             self.result = self.gen.program.result
             self.sampler = self.heightfield = None
             self.checkpoints = CheckpointSet.from_gates(self.result)
-            self.line = CourseLine(self.result, cfg.samples_per_gate)
+            self.line = CourseLine(self.result, int(kw.get("samples_per_gate", 8)))
             self.localizer = TrackLocalizer(self.line.centerline,
-                                            warm_window=cfg.localize_window)
+                                            warm_window=kw.get("localize_window"))
             self.posts = self.post_count = None
             self.collision = None
-            if cfg.post_radius > 0.0:
+            post_radius = float(kw.get("post_radius", 0.0))
+            if post_radius > 0.0:
                 G = int(self.result.layout.stride)
                 self.posts = wp.zeros(2 * E * G, dtype=wp.vec3f, device=DEV)
                 self.post_count = wp.zeros(E, dtype=wp.int32, device=DEV)
-                self.collision = DiscChecker(self.posts, cfg.post_radius, cfg.max_boxes,
+                self.collision = DiscChecker(self.posts, post_radius, max_boxes,
                                              count=self.post_count, valid=self.result.valid)
-            elif cfg.frame_collision:
-                self.collision = FrameChecker(self.result, E, cfg.agent_radius,
-                                              cfg.frame_thickness, cfg.frame_depth)
+            elif kw.get("frame_collision"):
+                self.collision = FrameChecker(self.result, E, kw["agent_radius"],
+                                              kw["frame_thickness"], kw["frame_depth"])
         self.progress = ProgressTracker(self.checkpoints)
         self._refresh(full=True)
 
@@ -986,8 +1028,8 @@ def _snap_course(c, sr) -> dict:
                          ids=[f"{m}-{'-'.join(sorted(k)) or 'plain'}" for m, k in
                               _COURSE_CASES])
 def test_course_equals_the_hand_wired_legacy_composition(mode, kw):
-    cfg = CourseConfig(mode=mode, gen=_gen_cfg(mode), seeds=11, **kw)
-    a, b = Course(cfg), _HandWired(cfg)
+    spec = _gen_spec(mode)
+    a, b = _make_course(mode, spec, seeds=11, **kw), _HandWired(mode, spec, seeds=11, **kw)
     B = int(kw.get("max_boxes", 1))
     bufs = []
     for c in (a, b):
@@ -1027,7 +1069,7 @@ def test_course_equals_the_hand_wired_legacy_composition(mode, kw):
 
 
 def test_step_result_carries_valid():
-    c = Course(CourseConfig(mode="track", gen=_gen_cfg("track"), checkpoint_spacing=0.5))
+    c = Course.track(_gen_spec("track"), checkpoint_spacing=0.5)
     c.bind(position=wp.zeros(E, dtype=wp.vec3f, device=DEV))
     sr = c.step()
     assert sr.valid is c.result.valid and c.step() is sr
@@ -1038,7 +1080,7 @@ def test_step_result_carries_valid():
 
 
 def test_gates_course_posts_get_the_gate_count_and_validity():
-    c = Course(CourseConfig(mode="gates", gen=_gen_cfg("gates"), seeds=7, post_radius=0.03))
+    c = Course.gates(_gen_spec("gates"), seeds=7, collision=0.03)
     G = int(c.result.layout.stride)
     assert c.collision._count is c._components[3].post_count
     assert c.collision._valid is c.result.valid
@@ -1051,7 +1093,7 @@ def test_gates_course_posts_get_the_gate_count_and_validity():
 
 
 def test_course_line_generation_follows_the_gates():
-    c = Course(CourseConfig(mode="gates", gen=_gen_cfg("gates"), seeds=7))
+    c = Course.gates(_gen_spec("gates"), seeds=7)
     line = c.course_line.centerline
     assert line.generation is not None and line.generation is not c.result.generation
     m = _i32([0, 1, 0, 1, 1, 0])
@@ -1063,17 +1105,17 @@ def test_course_line_generation_follows_the_gates():
 
 @pytest.mark.parametrize("cs,want", [(0.5, 70), (0.6, 58), (0.3, 116), (1.0, 35)])
 def test_default_checkpoint_capacity_is_the_plan_bound(cs, want):
-    c = Course(CourseConfig(mode="track", gen=_gen_cfg("track"), checkpoint_spacing=cs))
+    c = Course.track(_gen_spec("track"), checkpoint_spacing=cs)
     assert c.checkpoint_sampler.max_checkpoints == want
     assert c.checkpoints.position.shape == (E * want,)
     assert want == max(3, math.ceil(1.5 * 384 * 0.06 / cs))
 
 
 def test_default_capacity_keeps_every_real_row_of_the_readback_capacity():
-    cfg = dict(mode="track", gen=_gen_cfg("track"), seeds=3, checkpoint_spacing=0.5)
-    new = Course(CourseConfig(**cfg))
+    spec = _gen_spec("track")
+    new = Course.track(spec, seeds=3, checkpoint_spacing=0.5)
     old_m = ckpt_mod._readback_max_checkpoints(new.result, E, 384, 0.5)
-    old = Course(CourseConfig(**cfg, max_checkpoints=old_m))
+    old = Course.track(spec, seeds=3, checkpoint_spacing=0.5, max_checkpoints=old_m)
     assert old_m < 70 and not old.checkpoint_sampler.truncated.numpy().any()
     cnt = new.checkpoints.count.numpy()
     np.testing.assert_array_equal(cnt, old.checkpoints.count.numpy())
@@ -1085,12 +1127,13 @@ def test_default_capacity_keeps_every_real_row_of_the_readback_capacity():
 
 
 def test_elevated_default_keeps_the_readback():
-    gen = _gen_cfg("track", z_profile="uniform", z_min=0.0, z_max=2.0)
-    c = Course(CourseConfig(mode="track", gen=gen, seeds=0, checkpoint_spacing=0.5))
+    gen = _gen_spec("track", elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}))
+    c = Course.track(gen, seeds=0, checkpoint_spacing=0.5)
     want = ckpt_mod._readback_max_checkpoints(c.result, E, 384, 0.5)
     assert c.checkpoint_sampler.max_checkpoints == want < 70
-    graded = _gen_cfg("track", z_profile="uniform", z_min=0.0, z_max=2.0, z_valid_grade=3.0)
-    g = Course(CourseConfig(mode="track", gen=graded, seeds=0, checkpoint_spacing=0.5))
+    graded = _gen_spec("track", elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}),
+                       checks=(("default", {"z_valid_grade": 3.0}),))
+    g = Course.track(graded, seeds=0, checkpoint_spacing=0.5)
     assert g.checkpoint_sampler.max_checkpoints == math.ceil(4 * 1.5 * 384 * 0.06 / 0.5)
 
 
@@ -1098,20 +1141,20 @@ def test_a_clipping_default_capacity_warns_once_at_construction(monkeypatch):
     from track_gen.tools import _component
 
     monkeypatch.setattr(_component, "_plan_capacity", lambda prog: {"max_loop_length": 2.0})
-    cfg = dict(mode="track", gen=_gen_cfg("track"), seeds=3, checkpoint_spacing=0.5)
+    spec = _gen_spec("track")
     with pytest.warns(UserWarning, match=r"^Course: the default max_checkpoints=4 \(the "
                                          r"plan bound .*\) clips the checkpoint ring of "
                                          r"\d+ valid env\(s\)") as rec:
-        Course(CourseConfig(**cfg))
+        Course.track(spec, seeds=3, checkpoint_spacing=0.5)
     hits = [w for w in rec if "clips the checkpoint ring" in str(w.message)]
     assert len(hits) == 1 and hits[0].filename == __file__
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        Course(CourseConfig(**cfg, max_checkpoints=4))         # explicit: silent
+        Course.track(spec, seeds=3, checkpoint_spacing=0.5, max_checkpoints=4)  # explicit: silent
 
 
 def test_course_components_are_driven_in_the_legacy_order():
-    c = Course(CourseConfig(mode="gates", gen=_gen_cfg("gates"), post_radius=0.03))
+    c = Course.gates(_gen_spec("gates"), collision=0.03)
     assert [type(x).__name__ for x in c._components] == [
         "GateCheckpoints", "CenterlineFromGates", "Progress", "DiscCollision", "Localizer"]
     c.bind(position=wp.zeros(E, dtype=wp.vec3f, device=DEV), orientation=_boxes(E)[0],
@@ -1220,7 +1263,7 @@ def test_reseeds_and_aba_follow_the_epoch():
     np.testing.assert_array_equal(t.generation.numpy(), np.ones(E))
     assert (run(52, 1) >= p1).all()
     # Course.generate(seeds=) after advances zeroes the epochs: a generation change.
-    c = Course(CourseConfig(mode="track", gen=_gen_cfg("track"), checkpoint_spacing=0.5))
+    c = Course.track(_gen_spec("track"), checkpoint_spacing=0.5)
     c.regenerate(advance=True)
     assert (_host(c.checkpoints.generation) == 1).all()
     c.generate(seeds=5)
@@ -1246,7 +1289,7 @@ def test_a_set_without_generation_never_self_resets():
 # ---------------------------------------------------------------------------------------
 
 def _kp_track():
-    gen = _track_gen(seeds=13, z_profile="uniform", z_min=0.0, z_max=0.5)
+    gen = _track_gen(seeds=13, elevation=("uniform", {"z_min": 0.0, "z_max": 0.5}))
     return _keep_and_poison(gen.program.result, _FAIL)
 
 
@@ -1478,7 +1521,7 @@ def test_the_grid_resolution_warning(make, bpt):
 # ---------------------------------------------------------------------------------------
 
 def _sources():
-    t = _track_gen(z_profile="uniform", z_min=0.0, z_max=0.5).program.result
+    t = _track_gen(elevation=("uniform", {"z_min": 0.0, "z_max": 0.5})).program.result
     K, _ = _keep_and_poison(t, _FAIL)
     line = CourseLine(_gate_gen().program.result, 4)
     line.refresh()
@@ -1671,8 +1714,7 @@ def test_rebind_after_a_recorded_update_warns_once_at_the_callers_line():
 
 
 def test_course_and_component_rebind_warn_once_and_a_cpu_capture_arms_them():
-    c = Course(CourseConfig(mode="track", gen=_gen_cfg("track"), collision="segments",
-                            checkpoint_spacing=0.5))
+    c = Course.track(_gen_spec("track"), collision="segments", checkpoint_spacing=0.5)
     pos, pos2 = (wp.zeros(E, dtype=wp.vec3f, device=DEV) for _ in range(2))
     q, he = _boxes(E)
     c.bind(pos, q, he)
@@ -1759,8 +1801,8 @@ def test_checkpoint_set_fields():
 # ---------------------------------------------------------------------------------------
 
 def test_the_rl_loop_gates_on_valid_and_regenerates_invalid_envs():
-    c = Course(CourseConfig(mode="track", gen=_gen_cfg("track"), seeds=21,
-                            collision="segments", checkpoint_spacing=0.5))
+    c = Course.track(_gen_spec("track"), seeds=21, collision="segments",
+                     checkpoint_spacing=0.5)
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
     q, he = _boxes(E)
     c.bind(pos, q, he)

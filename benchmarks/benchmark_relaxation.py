@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse, time
 import torch
 
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import relaxation, geometry, inflation
 from tests._oracle.generators import BezierCenterlineGenerator
 
@@ -39,8 +39,8 @@ def _gen_simple_tracks(E, N, scale, device, seed):
         rng = PerEnvSeededRNG(seeds=wp_seeds, num_envs=B, device=device)
         rng.set_seeds_warp(wp_seeds,
                            ids=wp.array(list(range(B)), dtype=wp.int32, device=device))
-        cfg = TrackGenConfig(device=device, num_envs=B, scale=scale, num_points=N,
-                             max_regen_iters=20, relax_enable=False)
+        cfg = OracleConfig(device=device, num_envs=B, scale=scale, num_points=N,
+                           max_regen_iters=20, relax_enable=False)
         cl = BezierCenterlineGenerator(cfg, rng).generate(torch.arange(B, device=device))
         # Resample to a FIXED N directly (this bake-off wants constant-N tracks); the pipeline's
         # constant_spacing output_mode would NaN-pad to N_max, which this harness isn't built for.
@@ -97,9 +97,9 @@ def run_benchmark(E=8192, N=256, half_width=0.03, scale=1.0, device="cuda",
     center0 = _gen_simple_tracks(E, N, scale, device, seed)
     rows = []
     for solver in solvers:
-        cfg = TrackGenConfig(device=device, num_envs=E, num_points=N, half_width=half_width,
-                             relax_solver=solver, relax_chunk_size=chunk, relax_iters=relax_iters,
-                             energy_steps=energy_steps, tp_iters=tp_iters, smooth_finish=smooth)
+        cfg = OracleConfig(device=device, num_envs=E, num_points=N, half_width=half_width,
+                           relax_solver=solver, relax_chunk_size=chunk, relax_iters=relax_iters,
+                           energy_steps=energy_steps, tp_iters=tp_iters, smooth_finish=smooth)
         if device == "cuda":
             torch.cuda.synchronize(); torch.cuda.reset_peak_memory_stats()
         t0 = time.time()

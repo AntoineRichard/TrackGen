@@ -62,13 +62,13 @@ def render_utilities_overview(output_dir: Path = Path("docs/assets")) -> Path:
     """Render the four-panel utilities figure; returns the written path."""
     import warp as wp
 
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.collision import CollisionChecker
     from track_gen.props import PropSampler
 
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     track = gen.generate()
     valid = track.valid.numpy()
     e = int(np.argmax(valid))
@@ -207,12 +207,12 @@ def render_utilities_overview(output_dir: Path = Path("docs/assets")) -> Path:
 
 def render_boundary_props(output_dir: Path = Path("docs/assets")) -> Path:
     """Dedicated props figure: cones (points mode) beside walls (segments mode)."""
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.props import PropSampler
 
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     track = gen.generate()
     e = int(np.argmax(track.valid.numpy()))
     n_max = track.outer.shape[0] // E
@@ -272,13 +272,13 @@ def render_oob_collision(output_dir: Path = Path("docs/assets")) -> Path:
     signed clearance."""
     import warp as wp
 
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.collision import CollisionChecker
 
     E = 4
     B = 10
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     track = gen.generate()
     e = int(np.argmax(track.valid.numpy()))
     n_max = track.outer.shape[0] // E
@@ -342,13 +342,12 @@ def render_oob_collision(output_dir: Path = Path("docs/assets")) -> Path:
 
 def render_checkpoints_overview(output_dir: Path = Path("docs/assets")) -> Path:
     """Track-sourced checkpoints (virtual gates) beside gate-sourced ones."""
-    from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG,
-                           TrackGenConfig, TrackGenerator)
+    from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.checkpoints import CheckpointSampler, CheckpointSet
 
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     track = gen.generate()
     e = int(np.argmax(track.valid.numpy()))
     n_max = track.outer.shape[0] // E
@@ -366,8 +365,8 @@ def render_checkpoints_overview(output_dir: Path = Path("docs/assets")) -> Path:
     right = cps.right.numpy().reshape(-1, 3)[sl, :2]
     tang = cps.tangent.numpy().reshape(-1, 3)[sl, :2]
 
-    gcfg = GateGenConfig(num_envs=E, device="cpu", gate_width=0.08)
-    ggen = GateGenerator(gcfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    gspec = presets.gates(num_envs=E, device="cpu", gate_width=0.08)
+    ggen = GateGenerator(gspec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     seq = ggen.generate()
     gset = CheckpointSet.from_gates(seq)
     ge = int(np.argmax(seq.valid.numpy()))
@@ -419,13 +418,13 @@ def render_progress_tracking(output_dir: Path = Path("docs/assets")) -> Path:
     """Scripted agent threading track checkpoints; dist_to_next sawtooth lower panel."""
     import warp as wp
 
-    from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+    from track_gen import PerEnvSeededRNG, TrackGenerator, presets
     from track_gen.checkpoints import CheckpointSampler
     from track_gen.progress import ProgressTracker
 
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.track(num_envs=E, device="cpu")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     track = gen.generate()
     e = int(np.argmax(track.valid.numpy()))
     n_max = track.outer.shape[0] // E
@@ -490,13 +489,13 @@ def render_disc_collision(output_dir: Path = Path("docs/assets")) -> Path:
     import warp as wp
     from matplotlib.patches import Circle
 
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
     from track_gen.collision import DiscChecker
 
     E = 4
     RADIUS = 0.03
-    cfg = GateGenConfig(num_envs=E, device="cpu", gate_width=0.08)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
+    spec = presets.gates(num_envs=E, device="cpu", gate_width=0.08)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=GEN_SEED, num_envs=E, device="cpu"))
     seq = gen.generate()
     e = int(np.argmax(seq.valid.numpy()))
     G = seq.position.shape[0] // E

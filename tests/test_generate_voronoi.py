@@ -17,9 +17,10 @@ pytest.importorskip("warp")
 
 import warp as wp  # noqa: E402
 
-from track_gen import PerEnvSeededRNG  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, Track, TrackGenerator, presets  # noqa: E402
 from track_gen._kernels import warp_generate_voronoi  # noqa: E402
-from track_gen._facades.track_generator import Track, TrackGenConfig, TrackGenerator  # noqa: E402
+from track_gen.plugin import registry  # noqa: E402
 from tests._warp_compare import self_intersections, to_t  # noqa: E402
 
 from tests.conftest import DEVS  # noqa: E402
@@ -39,26 +40,26 @@ def _compactness(pts: np.ndarray) -> np.ndarray:
 
 
 def test_voronoi_config_defaults_are_available():
-    cfg = TrackGenConfig(generator="voronoi")
+    p = registry.get("generator", "voronoi").Params()
 
-    assert cfg.voronoi_num_sites >= cfg.voronoi_control_points
-    assert cfg.voronoi_site_layout in {"ring", "void_ring", "clustered", "mixed"}
-    assert cfg.voronoi_control_points >= 6
-    assert cfg.voronoi_radial_variation > 0.0
+    assert p.voronoi_num_sites >= p.voronoi_control_points
+    assert p.voronoi_site_layout in {"ring", "void_ring", "clustered", "mixed"}
+    assert p.voronoi_control_points >= 6
+    assert p.voronoi_radial_variation > 0.0
 
 
 @pytest.mark.parametrize("dev", DEVS)
 def test_voronoi_end_to_end(dev):
     E, n_max = 64, 256
-    cfg = TrackGenConfig(
+    spec = presets.track(
         generator="voronoi",
         num_envs=E,
         num_points=128,
-        N_max=n_max,
+        n_max=n_max,
         half_width=0.1,
         device=dev,
     )
-    gen = TrackGenerator(cfg, _make_rng(E, device=dev))
+    gen = TrackGenerator(spec, _make_rng(E, device=dev))
 
     track = gen.generate(E)
 
@@ -69,7 +70,7 @@ def test_voronoi_end_to_end(dev):
 @pytest.mark.parametrize("dev", DEVS)
 def test_voronoi_generation_outputs_simple_finite_centerlines(dev):
     E = 128
-    cfg = TrackGenConfig(
+    cfg = OracleConfig(
         generator="voronoi",
         num_envs=E,
         num_points=128,
@@ -99,12 +100,12 @@ def test_voronoi_cell_count_changes_tracks_cpu():
     # (Determinism at a given site count is the conformance kit's determinism check,
     # run on this 64-site config too in tests/test_conformance.py.)
     E = 32
-    base = dict(generator="voronoi", num_envs=E, num_points=96, N_max=192, device="cpu")
-    cfg_a = TrackGenConfig(**base, voronoi_num_sites=64)
-    cfg_b = TrackGenConfig(**base, voronoi_num_sites=256)
+    base = dict(generator="voronoi", num_envs=E, num_points=96, n_max=192, device="cpu")
+    spec_a = presets.track(**base, generator_params={"voronoi_num_sites": 64})
+    spec_b = presets.track(**base, generator_params={"voronoi_num_sites": 256})
 
-    gen_a = TrackGenerator(cfg_a, _make_rng(E, seed=7, device="cpu"))
-    gen_b = TrackGenerator(cfg_b, _make_rng(E, seed=7, device="cpu"))
+    gen_a = TrackGenerator(spec_a, _make_rng(E, seed=7, device="cpu"))
+    gen_b = TrackGenerator(spec_b, _make_rng(E, seed=7, device="cpu"))
 
     a1 = to_t(gen_a.generate(E).center).clone()
     b = to_t(gen_b.generate(E).center).clone()
@@ -117,15 +118,15 @@ def test_voronoi_cell_count_changes_tracks_cpu():
 
 def test_voronoi_default_centerlines_are_not_round_blobs_cpu():
     E = 64
-    cfg = TrackGenConfig(
+    spec = presets.track(
         generator="voronoi",
         num_envs=E,
         num_points=128,
         device="cpu",
     )
-    gen = TrackGenerator(cfg, _make_rng(E, device="cpu"))
+    gen = TrackGenerator(spec, _make_rng(E, device="cpu"))
     gen.generate(E)
-    centerline = wp.to_torch(gen._scratch.gen_centerline).cpu().numpy().reshape(E, cfg.num_points, 2)
+    centerline = wp.to_torch(gen.program.tap("raw.xy")).cpu().numpy().reshape(E, 128, 2)
 
     compactness = _compactness(centerline)
 

@@ -36,10 +36,13 @@ def test_video_prefix_capture_is_real_and_has_separate_tail_phases():
                                            "Taubin", "Taubin", "polish", "polish"]
     assert metadata["on_invalid"] == "keep"
     assert metadata["prefix_verified"] is True
-    assert states[4]["config"]["relax_smooth_spacing_iters"] == 0
-    assert states[5]["config"]["relax_smooth_passes"] == 2
-    assert states[6]["config"]["relax_smooth_passes"] == 2
-    assert states[6]["config"]["relax_smooth_spacing_iters"] == 1
+    def _relax_params(state):
+        return next(s["params"] for s in state["config"]["stages"] if s["kind"] == "relax")
+
+    assert _relax_params(states[4])["relax_smooth_spacing_iters"] == 0
+    assert _relax_params(states[5])["relax_smooth_passes"] == 2
+    assert _relax_params(states[6])["relax_smooth_passes"] == 2
+    assert _relax_params(states[6])["relax_smooth_spacing_iters"] == 1
     assert not np.array_equal(states[0]["center"], states[3]["center"], equal_nan=True)
     assert all(np.isfinite(s["center"][e, :s["count"][e]]).all()
                for s in states for e in range(2))

@@ -3,13 +3,13 @@ import torch
 
 pytest.importorskip("warp")
 
-from track_gen._types import GateGenConfig
+from track_gen import Layout
 from track_gen._kernels import warp_gate
 from tests._warp_compare import to_t
 
 
 def _manual_sequence(E=1, G=4):
-    return warp_gate.alloc_gate_sequence(GateGenConfig(num_envs=E, max_gates=G))
+    return warp_gate.alloc_gate_sequence(Layout(E, G, "cpu"))
 
 
 def _staging(E=1, G=4):
@@ -32,8 +32,7 @@ def test_finalize_computes_frames_and_endpoints():
     tan[0, 1] = torch.tensor([1.0, 0.0, 0.0])
     count[0] = 2
 
-    cfg = GateGenConfig(max_gates=4, gate_width=2.0, gate_radius=0.0, min_gates=2)
-    warp_gate.finalize_gate_sequence(gates, cfg)
+    warp_gate.finalize_gate_sequence(gates, gate_width=2.0, gate_radius=0.0, min_gates=2)
 
     left = to_t(gates.left).view(1, 4, 3)
     right = to_t(gates.right).view(1, 4, 3)
@@ -63,13 +62,12 @@ def test_finalize_invalidates_nonfinite_endpoints():
     tan[0, 1] = torch.tensor([1.0, 0.0, 0.0])
     count[0] = 2
 
-    cfg = GateGenConfig(
-        max_gates=4,
+    warp_gate.finalize_gate_sequence(
+        gates,
         gate_width=float("nan"),
         gate_radius=0.0,
         min_gates=2,
     )
-    warp_gate.finalize_gate_sequence(gates, cfg)
 
     assert to_t(gates.valid).bool().tolist() == [False]
 
@@ -84,8 +82,7 @@ def test_finalize_invalidates_zero_tangent_even_without_gate_radius():
     tan[0, :2] = torch.zeros(2, 3)
     count[0] = 2
 
-    cfg = GateGenConfig(max_gates=4, gate_width=0.0, gate_radius=0.0, min_gates=2)
-    warp_gate.finalize_gate_sequence(gates, cfg)
+    warp_gate.finalize_gate_sequence(gates, gate_width=0.0, gate_radius=0.0, min_gates=2)
 
     assert to_t(gates.valid).bool().tolist() == [False]
 
@@ -100,8 +97,7 @@ def test_finalize_invalidates_too_close_gate_centres():
     tan[0, :2] = torch.tensor([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
     count[0] = 2
 
-    cfg = GateGenConfig(max_gates=4, min_gates=2, gate_radius=0.025)
-    warp_gate.finalize_gate_sequence(gates, cfg)
+    warp_gate.finalize_gate_sequence(gates, min_gates=2, gate_radius=0.025)
 
     assert to_t(gates.valid).bool().tolist() == [False]
 
@@ -116,12 +112,11 @@ def test_finalize_uses_gate_radius_as_sphere_distance():
     tan[0, :2] = torch.tensor([[1.0, 0.0, 0.0], [1.0, 0.0, 0.0]])
     count[0] = 2
 
-    cfg = GateGenConfig(
-        max_gates=4,
+    warp_gate.finalize_gate_sequence(
+        gates,
         min_gates=2,
         gate_radius=0.1,
     )
-    warp_gate.finalize_gate_sequence(gates, cfg)
 
     assert to_t(gates.valid).bool().tolist() == [False]
 
@@ -137,8 +132,7 @@ def test_finalize_invalidates_crossing_gate_segments():
     tan[0, 1] = torch.tensor([0.0, 1.0, 0.0])
     count[0] = 2
 
-    cfg = GateGenConfig(max_gates=4, min_gates=2, gate_width=2.0, gate_radius=0.0)
-    warp_gate.finalize_gate_sequence(gates, cfg)
+    warp_gate.finalize_gate_sequence(gates, min_gates=2, gate_width=2.0, gate_radius=0.0)
 
     assert to_t(gates.valid).bool().tolist() == [False]
 
@@ -310,8 +304,7 @@ def test_two_gate_tangents_are_nonzero_and_finalize_valid():
     count[0] = 2
 
     warp_gate.tangents_from_positions(gates.position, gates.tangent, 4, gates.count)
-    cfg = GateGenConfig(max_gates=4, gate_width=2.0, gate_radius=0.0, min_gates=2)
-    warp_gate.finalize_gate_sequence(gates, cfg)
+    warp_gate.finalize_gate_sequence(gates, gate_width=2.0, gate_radius=0.0, min_gates=2)
 
     tangent = to_t(gates.tangent).view(1, 4, 3)
     left = to_t(gates.left).view(1, 4, 3)
@@ -328,7 +321,6 @@ def test_two_gate_tangents_are_nonzero_and_finalize_valid():
 def test_order_points_raw_ccw_and_random_pairs_are_deterministic():
     import warp as wp
 
-    cfg = GateGenConfig(num_envs=1, max_gates=4)
     count = wp.array([4], dtype=wp.int32, device="cpu")
     seeds = wp.array([123], dtype=wp.int32, device="cpu")
     src = wp.array(
@@ -363,8 +355,6 @@ def test_finalize_with_persistent_buffers_allocates_nothing(monkeypatch):
         pos[e, 1] = torch.tensor([2.0, 0.0, 0.0])
         tan[e, :2] = torch.tensor([1.0, 0.0, 0.0])
     to_t(gates.count)[:] = torch.tensor([2, 1], dtype=torch.int32)
-    cfg = GateGenConfig(num_envs=2, max_gates=4, gate_width=0.5, gate_radius=0.0,
-                        min_gates=2)
     fallbacks = wp.zeros(2, dtype=wp.int32, device="cpu")
     assert gates.fail_mask is not None
 
@@ -374,6 +364,7 @@ def test_finalize_with_persistent_buffers_allocates_nothing(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(wp, "empty", no_alloc)
         m.setattr(wp, "zeros", no_alloc)
-        warp_gate.finalize_gate_sequence(gates, cfg, fallbacks=fallbacks)
+        warp_gate.finalize_gate_sequence(gates, gate_width=0.5, gate_radius=0.0,
+                                         min_gates=2, fallbacks=fallbacks)
     assert gates.fail_mask.numpy().tolist() == [0, 1]          # env 1: the count bit
     np.testing.assert_array_equal(gates.valid.numpy(), gates.fail_mask.numpy() == 0)

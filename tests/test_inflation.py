@@ -5,7 +5,7 @@ import torch
 
 from tests._oracle.generators import Centerline
 from track_gen.results import Track
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import inflation
 from tests._oracle import geometry
 
@@ -22,7 +22,7 @@ def make_circle_centerline(radius=2.0, m=200, e=1, center=(0.0, 0.0), device="cp
 
 
 def circle_cs_config(radius, n_max=128, device="cpu", **overrides):
-    """A constant_spacing TrackGenConfig tuned so a circle of ``radius`` resamples to
+    """A constant_spacing OracleConfig tuned so a circle of ``radius`` resamples to
     EXACTLY ``n_max`` real points (count == n_max, no NaN padding).
 
     constant_spacing is the only output mode (constant point COUNT is unsupported).
@@ -42,7 +42,7 @@ def circle_cs_config(radius, n_max=128, device="cpu", **overrides):
         N_max=n_max,
     )
     kwargs.update(overrides)
-    return TrackGenConfig(**kwargs)
+    return OracleConfig(**kwargs)
 
 
 def test_resample_stage_circle_is_arc_uniform_and_on_circle():
@@ -142,7 +142,7 @@ def figure_eight_cs_config(cl, n_max=256, device="cpu", **overrides):
         N_max=n_max,
     )
     kwargs.update(overrides)
-    return TrackGenConfig(**kwargs)
+    return OracleConfig(**kwargs)
 
 
 def _run_to_width(cl, cfg):
@@ -226,7 +226,7 @@ def test_inflate_constant_spacing_mode_padding_and_wrap_length():
     radius = 3.0
     cl = make_circle_centerline(radius=radius, m=300, e=1)
     # Circumference ~ 18.85; spacing 0.5 -> ~38 real points, padded to N_max=128.
-    cfg = TrackGenConfig(
+    cfg = OracleConfig(
         device="cpu", num_envs=1,
         spacing=0.5, N_max=128,
         half_width=0.3,

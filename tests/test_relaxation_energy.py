@@ -1,6 +1,6 @@
 import math
 import torch
-from tests._oracle.config import OracleConfig as TrackGenConfig
+from tests._oracle.config import OracleConfig
 from tests._oracle import relaxation, geometry
 
 
@@ -12,7 +12,7 @@ def _star(n=256, r0=1.0, amp=0.5, k=6):
 
 def test_energy_backend_raises_thickness():
     c0 = _star().unsqueeze(0)
-    cfg = TrackGenConfig(device="cpu", num_envs=1, num_points=256, relax_solver="energy",
+    cfg = OracleConfig(device="cpu", num_envs=1, num_points=256, relax_solver="energy",
                          half_width=0.05, energy_steps=400)
     out = relaxation.relax(c0, cfg)
     band = relaxation._band(c0, cfg)
@@ -23,7 +23,7 @@ def test_energy_backend_raises_thickness():
 
 def test_energy_backend_deterministic():
     c0 = _star().unsqueeze(0)
-    cfg = TrackGenConfig(device="cpu", num_envs=1, num_points=256, relax_solver="energy",
+    cfg = OracleConfig(device="cpu", num_envs=1, num_points=256, relax_solver="energy",
                          half_width=0.05, energy_steps=100)
     torch.manual_seed(0); a = relaxation.relax(c0, cfg)
     torch.manual_seed(0); b = relaxation.relax(c0, cfg)

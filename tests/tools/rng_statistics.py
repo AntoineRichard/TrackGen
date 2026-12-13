@@ -24,7 +24,6 @@ This is a distribution regression guard, not another byte fingerprint.
 from __future__ import annotations
 
 import argparse
-import dataclasses
 import json
 import math
 
@@ -121,9 +120,75 @@ def compare_summaries(expected, observed, *, yield_sigma=4.0,
         raise AssertionError("distribution drift:\n" + "\n".join(failures))
 
 
+def _pick_fields(params_cls, config: dict, *, exclude=()) -> dict:
+    """Subset of ``config`` matching fields declared on ``params_cls``."""
+    fields = getattr(params_cls, "__dataclass_fields__", {})
+    return {k: config[k] for k in fields if k in config and k not in exclude}
+
+
+def _spec_from_rc1_config(config: dict, *, gates: bool):
+    """Translate a committed rc1 flat config dict into a ``PipelineSpec``."""
+    from track_gen import presets
+    from track_gen.plugin import registry
+
+    name = config["generator"]
+    gen_cls = registry.get("gate_generator" if gates else "generator", name)
+    gen_params = _pick_fields(getattr(gen_cls, "Params", None), config, exclude=("size",))
+    if isinstance(config.get("generator_params"), dict):
+        gen_params.update(config["generator_params"])
+    z_profile = config.get("z_profile", "flat")
+    if z_profile == "flat":
+        elevation = "flat"
+        z_base = config.get("z_base", 0.0)
+    else:
+        elev_cls = registry.get("elevation", z_profile)
+        elevation = (z_profile, _pick_fields(getattr(elev_cls, "Params", None), config))
+        z_base = 0.0
+    common = dict(
+        num_envs=config["num_envs"],
+        device=config["device"],
+        generator=name,
+        generator_params=gen_params or None,
+        elevation=elevation,
+        z_base=z_base,
+        scale=config.get("scale", 1.0),
+        size=config.get("size", 1.0),
+        on_invalid=config.get("on_invalid", "poison"),
+    )
+    if gates:
+        return presets.gates(
+            **common,
+            max_gates=config.get("max_gates"),
+            min_gates=config.get("min_gates", 4),
+            order=config.get("gate_ordering"),
+            gate_radius=config.get("gate_radius", 0.025),
+            gate_solve_iters=config.get("gate_solve_iters", 8),
+            gate_width=config.get("gate_width", 0.0),
+            gate_align=config.get("gate_align", "yaw_only"),
+            z_valid_grade=config.get("z_valid_grade", 0.0),
+        )
+    if not config.get("relax_enable", True):
+        relax = None
+    else:
+        solver = config.get("relax_solver", "xpbd")
+        relax_cls = registry.get("relax", solver)
+        relax = (solver, _pick_fields(getattr(relax_cls, "Params", None), config))
+    val_cls = registry.get("validity", "default")
+    checks = (("default", _pick_fields(getattr(val_cls, "Params", None), config)),)
+    return presets.track(
+        **common,
+        n_max=config.get("N_max", config.get("n_max", 384)),
+        num_points=config.get("num_points", 256),
+        half_width=config.get("half_width", 0.1),
+        spacing=config.get("spacing"),
+        relax=relax,
+        checks=checks,
+    )
+
+
 def reference_cases() -> list[dict]:
-    """Full configs for the bounded default-lane sample; seeds include zero."""
-    from track_gen import GateGenConfig, TrackGenConfig
+    """Full specs for the bounded default-lane sample; seeds include zero."""
+    from track_gen import presets
 
     cases = []
     for gates, names in ((False, ("bezier", "hull", "polar", "voronoi", "checkpoint", "repulsive")),
@@ -133,38 +198,42 @@ def reference_cases() -> list[dict]:
             # O(N²) growth needs a smaller batch and mesh, but remains in CI.
             n = 64 if name == "repulsive" else 1024
             if name == "repulsive":
-                options = dict(num_points=64, repulsive_stages=(16, 32, 64))
-            cfg = (GateGenConfig if gates else TrackGenConfig)(
+                options = dict(num_points=64, generator_params=dict(repulsive_stages=(16, 32, 64)))
+            spec = (presets.gates if gates else presets.track)(
                 generator=name, device="cpu", num_envs=n, **options)
             case = f"{'gates' if gates else 'track'}/{name}/flat/default"
             cases.append(dict(name=case, gates=gates, seeds=dict(start=0, step=1, count=n),
-                              config=dataclasses.asdict(cfg)))
-    cfg = TrackGenConfig(device="cpu", num_envs=1024, generator="bezier", z_profile="noise",
-                         z_min=-0.4, z_max=0.4, z_noise_amplitude=0.2)
+                              spec=spec.to_dict()))
+    spec = presets.track(device="cpu", num_envs=1024, generator="bezier",
+                         elevation=("noise", dict(z_min=-0.4, z_max=0.4,
+                                                  z_noise_amplitude=0.2)))
     cases.append(dict(name="track/bezier/noise/default", gates=False,
-                      seeds=dict(start=0, step=1, count=1024), config=dataclasses.asdict(cfg)))
-    cfg = GateGenConfig(device="cpu", num_envs=1024, generator="bezier", gate_ordering="random_pairs")
+                      seeds=dict(start=0, step=1, count=1024), spec=spec.to_dict()))
+    spec = presets.gates(device="cpu", num_envs=1024, generator="bezier", order="random_pairs")
     cases.append(dict(name="gates/bezier/flat/random_pairs", gates=True,
-                      seeds=dict(start=0, step=1, count=1024), config=dataclasses.asdict(cfg)))
+                      seeds=dict(start=0, step=1, count=1024), spec=spec.to_dict()))
     return cases
 
 
 def sample_cases(cases) -> dict[str, np.ndarray]:
     """Run the recorded CPU configurations with their explicit per-env seeds."""
     import warp as wp
-    from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG,
-                           TrackGenConfig, TrackGenerator)
+    from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator
+    from track_gen.pipeline import PipelineSpec
 
     out = {}
     for case in cases:
-        gates, config, block = case["gates"], case["config"], case["seeds"]
-        if config["device"] != "cpu" or block["count"] != config["num_envs"]:
+        gates, block = case["gates"], case["seeds"]
+        if "spec" in case:
+            spec = PipelineSpec.from_dict(case["spec"])
+        else:
+            spec = _spec_from_rc1_config(case["config"], gates=gates)
+        if spec.batch.device != "cpu" or block["count"] != spec.batch.num_envs:
             raise AssertionError("reference samples require matching CPU config and seed count")
         values = block["start"] + block["step"] * np.arange(block["count"], dtype=np.int32)
         seeds = wp.array(values, dtype=wp.int32, device="cpu")
         rng = PerEnvSeededRNG(seeds=seeds, num_envs=len(values), device="cpu")
-        cfg = (GateGenConfig if gates else TrackGenConfig)(**config)
-        gen = (GateGenerator if gates else TrackGenerator)(cfg, rng)
+        gen = (GateGenerator if gates else TrackGenerator)(spec, rng)
         result = gen.generate()
         for metric, array in metrics(result, gates=gates).items():
             out[f"{case['name']}/{metric}"] = array
@@ -191,37 +260,39 @@ def write_reference(path: str, *, source_revision: str) -> None:
 
 def capture(path: str, *, device: str, samples: int, blocks: int) -> None:
     import warp as wp
-    from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG,
-                           TrackGenConfig, TrackGenerator)
+    from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
 
     wp.config.quiet = True
     wp.init()
-    cases = [(False, name, {}) for name in
+    cases = [(False, name, "flat", "default", {}) for name in
              ("bezier", "hull", "polar", "voronoi", "checkpoint", "repulsive")]
-    cases += [(True, name, {}) for name in ("bezier", "hull", "polar", "voronoi", "checkpoint")]
+    cases += [(True, name, "flat", "default", {}) for name in
+              ("bezier", "hull", "polar", "voronoi", "checkpoint")]
     # Exercise every elevation RNG and the independent gate ordering stream.
     for gates in (False, True):
         for profile in ("uniform", "random_walk", "noise"):
-            cases.append((gates, "bezier", dict(z_profile=profile, z_min=-0.2, z_max=0.4,
-                                              z_max_step=0.1, z_noise_amplitude=0.2)))
+            elev_params = dict(z_min=-0.2, z_max=0.4)
+            if profile == "random_walk":
+                elev_params["z_max_step"] = 0.1
+            elif profile == "noise":
+                elev_params["z_noise_amplitude"] = 0.2
+            cases.append((gates, "bezier", profile, "default",
+                          dict(elevation=(profile, elev_params))))
     for name in ("bezier", "hull"):
-        cases.append((True, name, dict(gate_ordering="random_pairs")))
+        cases.append((True, name, "flat", "random_pairs", dict(order="random_pairs")))
     out = {}
-    for gates, name, options in cases:
-        case = "/".join(("gates" if gates else "track", name,
-                         options.get("z_profile", "flat"), options.get("gate_ordering", "default")))
-        cfg_type, facade = (GateGenConfig, GateGenerator) if gates else (TrackGenConfig, TrackGenerator)
-        kw = dict(options)
-        if "on_invalid" in {f.name for f in dataclasses.fields(cfg_type)}:
-            kw["on_invalid"] = "keep"
+    for gates, name, profile, ordering, options in cases:
+        case = "/".join(("gates" if gates else "track", name, profile, ordering))
+        preset_fn, facade = (presets.gates, GateGenerator) if gates else (presets.track, TrackGenerator)
         collected = {}
         for block in range(blocks):
             # Include seed zero and a far-away block, without int32 overflow.
             values = np.arange(samples, dtype=np.int32) + block * 1_000_003
             seeds = wp.array(values, dtype=wp.int32, device=device)
             rng = PerEnvSeededRNG(seeds=seeds, num_envs=samples, device=device)
-            cfg = cfg_type(generator=name, device=device, num_envs=samples, **kw)
-            gen = facade(cfg, rng)
+            spec = preset_fn(generator=name, device=device, num_envs=samples,
+                             on_invalid="keep", **options)
+            gen = facade(spec, rng)
             result = gen.generate()
             for metric, array in metrics(result, gates=gates).items():
                 collected.setdefault(metric, []).append(array)
