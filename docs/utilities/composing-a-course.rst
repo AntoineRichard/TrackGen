@@ -84,8 +84,8 @@ append ``extra``:
      - ``checkpoints``: ``tools.GateCheckpoints()``; ``centerline``:
        ``tools.CenterlineFromGates(samples_per_gate)``; ``progress``: ``tools.Progress()``;
        ``collision`` when ``collision`` is given: ``tools.DiscCollision(r)`` for a post
-       radius ``r > 0``, or the component you pass (``tools.GateCollision(shape, r)``, which also passes its ``shape`` to the preset's
-       ``tools.Progress``);
+       radius ``r > 0``, or the component you pass (``tools.GateCollision(shape, r)``,
+       which also passes its ``shape`` to the preset's ``tools.Progress``);
        ``localizer``: ``tools.Localizer(warm_window=localize_window,
        source="centerline")``; then ``extra``.
 

@@ -177,9 +177,10 @@ Discs and gate shapes
 ---------------------
 
 .. figure:: ../assets/racing/geometry-obstacles.svg
-   :alt: Planar disc examples show no hit, a grazing hit with zero depth and a
-         penetrating hit. A front view of a 3D gate shows a clear opening and hits
-         against a post and bar, with actual depths.
+   :alt: Three panels. Planar discs against box footprints show no hit, a grazing hit
+         with zero depth and a penetrating hit. Front views of a SquareFrame and a
+         RoundFrame show probe spheres that are clear in the opening or hit the frame,
+         each hit with its contact normal arrow and signed clearance.
 
    Different collision models: a disc is tested against a planar solid box; a gate is
    an analytic 3D signed distance function (here ``SquareFrame`` and ``RoundFrame``)

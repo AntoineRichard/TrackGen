@@ -13,7 +13,9 @@ breaking release: the old frame API is removed with no shims.
   y left, z up) and an `opening` (signed 2D distance in the gate plane, negative inside
   the opening) plus up to four float `params()`, with an optional `validate()`. The
   library ships `SquareFrame(border=0.3, depth=0.05)` and `RoundFrame(border=0.3,
-  depth=0.05)`; `gate_width=0.9` with `SquareFrame()` is the standard 1.5 m racing gate.
+  depth=0.05)`; `gate_width=0.9` with `SquareFrame()` is the standard 1.5 m racing gate,
+  which needs a course `scale` that fits it (e.g. `scale=6.0`): at the default scale
+  such gate courses come out invalid.
   A user shape needs no library edit; its `sdf` compiles one kernel, cached per function,
   and new parameter values never recompile.
 - **`GateSDFChecker` and `GateContact`.** A sphere-versus-gate-shape checker with the

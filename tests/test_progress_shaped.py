@@ -1,4 +1,6 @@
 """Shape-aware gate pass detection (``ProgressTracker(..., shape=)``)."""
+from dataclasses import dataclass
+
 import numpy as np
 import pytest
 import warp as wp
@@ -7,7 +9,8 @@ from track_gen._src import progress as prog_mod
 from track_gen._src.checkpoints import CheckpointSet
 from track_gen._src.progress import _shaped_progress_kernel
 from track_gen._src.types import GateSequence, Layout
-from track_gen.collision import GateShape, RoundFrame, SquareFrame
+from track_gen.collision import GateSDFChecker, GateShape, RoundFrame, SquareFrame
+from track_gen.ops import funcs
 from track_gen.progress import ProgressTracker
 from track_gen.testing import trace_launches
 
@@ -203,3 +206,117 @@ def test_shaped_dist_and_reset_match_shapeless_layout():
     tr.reset(wp.ones(1, dtype=wp.int32, device=DEV))
     ev = tr.update(_vec3([[0.2, 0.0, 1.0]]))
     assert ev.next_checkpoint.numpy()[0] == 0 and ev.passed.numpy()[0] == 0
+
+
+# -- the opening mapping (y = -u, z = v) on posed gates ------------------------------
+
+@wp.func
+def _ul_opening(y: float, z: float, hs: float, prm: wp.vec4f) -> float:
+    # Open only for 0 <= y <= hs (left) and 0 <= z <= hs / 2 (upper): asymmetric in
+    # y, in z, and under the y <-> z swap.
+    return funcs.sd_box2(y - 0.5 * hs, z - 0.25 * hs, 0.5 * hs, 0.25 * hs)
+
+
+@wp.func
+def _ul_sdf(p: wp.vec3f, hs: float, prm: wp.vec4f) -> float:
+    plate = funcs.sd_box2(p[1], p[2], hs + prm[0], hs + prm[0])
+    return funcs.sd_extrude(funcs.op_subtract(plate, _ul_opening(p[1], p[2], hs, prm)),
+                            p[0], 0.5 * prm[1])
+
+
+@dataclass(frozen=True)
+class UpperLeftWindow(GateShape):
+    """A plate whose only opening is a window in the upper-left of the gate square."""
+
+    border: float = 0.3
+    depth: float = 0.05
+    sdf = _ul_sdf
+    opening = _ul_opening
+
+    def params(self):
+        return (self.border, self.depth)
+
+
+def _rot(q, v):
+    """Rotate ``v [..., 3]`` by (x, y, z, w) quaternions ``q [..., 4]``."""
+    u, w = q[..., :3], q[..., 3:4]
+    t = 2.0 * np.cross(u, v)
+    return v + w * t + np.cross(u, t)
+
+
+def _qmul(a, b):
+    (ax, ay, az, aw), (bx, by, bz, bw) = a, b
+    return np.array([aw * bx + ax * bw + ay * bz - az * by,
+                     aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw,
+                     aw * bw - ax * bx - ay * by - az * bz])
+
+
+_S = np.sqrt(0.5)
+_YAW90 = np.array([0.0, 0.0, _S, _S])                       # forward = +y world
+_POSES = np.stack([
+    _YAW90,
+    _qmul(_YAW90, np.array([_S, 0.0, 0.0, _S])),            # + roll 90 about forward
+    np.array([0.3, -0.5, 0.4, 0.7]) / np.linalg.norm([0.3, -0.5, 0.4, 0.7]),
+])
+
+
+def _posed_seq(hs=0.45):
+    """One env per pose in ``_POSES``: gate 0 at (1, 2, 3), gate 1 5 m ahead of it;
+    ``left``/``right``/``forward`` consistent with each gate's orientation."""
+    E, G = len(_POSES), 2
+    q = np.repeat(_POSES[:, None], G, axis=1)
+    fwd = _rot(q, np.array([1.0, 0.0, 0.0]))
+    lat = hs * _rot(q, np.array([0.0, 1.0, 0.0]))
+    centers = np.array([1.0, 2.0, 3.0]) + np.arange(G)[None, :, None] * 5.0 * fwd
+    n = E * G
+
+    def v3(a):
+        return wp.array(np.asarray(a, np.float32).reshape(n, 3), dtype=wp.vec3f,
+                        device=DEV)
+
+    return GateSequence(
+        layout=Layout(E, G, DEV), position=v3(centers), tangent=v3(fwd),
+        forward=v3(fwd), orientation=wp.array(q.reshape(n, 4).astype(np.float32),
+                                              dtype=wp.quatf, device=DEV),
+        half_size=wp.full(n, hs, dtype=wp.float32, device=DEV),
+        left=v3(centers + lat), right=v3(centers - lat),
+        valid=wp.ones(E, dtype=wp.int32, device=DEV),
+        count=wp.full(E, G, dtype=wp.int32, device=DEV),
+        generation=wp.zeros(E, dtype=wp.int32, device=DEV),
+        fail_mask=wp.zeros(E, dtype=wp.int32, device=DEV))
+
+
+@pytest.mark.parametrize("yz, opening_side", [
+    ((0.3, 0.1), True),        # (a) upper-left window: a pass, no contact
+    ((-0.3, 0.1), False),      # (b) the right mirror is solid: a contact, no pass
+    ((0.3, -0.1), False),      # (c) below the window (lower-left): no pass
+])
+def test_shaped_pass_mapping_on_posed_gates(yz, opening_side):
+    """Gate-local (y, z) maps to the opening's (y, z) on yawed, rolled and generally
+    posed gates; ProgressTracker and GateSDFChecker agree at the same points. Point
+    (a) fails under a y flip, a z flip or a y <-> z swap of the mapping."""
+    seq = _posed_seq()
+    E = seq.layout.num_envs
+    q = _POSES
+    c0 = seq.position.numpy().reshape(E, 2, 3)[:, 0]
+    y, z = yz
+
+    def world(x):
+        return c0 + _rot(q, np.array([x, y, z]))
+
+    ev = _run(CheckpointSet.from_gates(seq), [world(-0.2), world(0.2)], UpperLeftWindow())
+    chk = GateSDFChecker(seq, E, UpperLeftWindow(), radius=0.05)
+    chk.bind_inputs(_vec3(world(0.0)))
+    chk.bind_window(wp.zeros(E, dtype=wp.int32, device=DEV))
+    hit = chk.query().hit.numpy()
+    sq = _run(CheckpointSet.from_gates(seq), [world(-0.2), world(0.2)], SquareFrame())
+    np.testing.assert_array_equal(sq["passed"], np.ones(E))    # inside the square
+    if opening_side:
+        np.testing.assert_array_equal(ev["passed"], np.ones(E))
+        np.testing.assert_array_equal(ev["next_checkpoint"], np.ones(E))
+        np.testing.assert_array_equal(hit, np.zeros(E))
+    else:
+        np.testing.assert_array_equal(ev["passed"], np.zeros(E))
+        np.testing.assert_array_equal(ev["next_checkpoint"], np.zeros(E))
+        np.testing.assert_array_equal(hit, np.ones(E))

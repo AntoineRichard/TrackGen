@@ -406,8 +406,9 @@ class ProgressTracker:
             shape: optional :class:`~track_gen.collision.GateShape` (validated, and its
                 parameters packed, here). A crossing then counts (as a pass, a
                 wrong-way crossing or a wrong checkpoint) only when the crossing point
-                lies inside the shape's ``opening`` at the checkpoint's half-width
-                (``|right - left| / 2``, the gate's ``half_size``), instead of the
+                lies inside the shape's ``opening`` at the checkpoint's half-width:
+                with a shape the opening half-size comes from ``0.5 * |right - left|``
+                (equal to the gate's ``half_size`` up to float rounding), instead of the
                 ``|u| <= half-width``, ``|v| <= up_half`` rectangle. ``None`` (track
                 mode, gates without a shape) keeps the rectangle and the 0.3 kernel.
         """

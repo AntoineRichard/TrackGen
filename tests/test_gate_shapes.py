@@ -79,6 +79,21 @@ def test_shape_validate_and_padding():
     assert RoundFrame(border=0.2, depth=0.1).params() == (0.2, 0.1)
 
 
+@pytest.mark.parametrize("bad", [float("nan"), float("inf"), float("-inf")])
+def test_packed_rejects_non_finite(bad):
+    class Custom(GateShape):
+        def params(self):
+            return (0.3, bad)
+
+    with pytest.raises(ValueError, match="finite"):
+        Custom().packed()
+    # validate() accepts an infinite border (inf > 0); packed() still rejects it.
+    if bad > 0:
+        SquareFrame(border=bad).validate()
+    with pytest.raises(ValueError, match="finite"):
+        SquareFrame(border=bad).packed()
+
+
 def test_ops_funcs_exported():
     for name in ("sd_box", "sd_box2", "sd_circle", "sd_extrude", "op_union",
                  "op_subtract", "op_intersect"):

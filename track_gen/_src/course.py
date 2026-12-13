@@ -318,7 +318,7 @@ class CourseConfig:
                     "max_boxes > 1 is a collision-query stride but this course "
                     "has no box/disc collision checker (track: set collision; "
                     "gates: set post_radius > 0 — gate_shape uses "
-                    "sphere binding and ignore max_boxes), got "
+                    "sphere binding and ignores max_boxes), got "
                     f"max_boxes={self.max_boxes!r}")
 
 

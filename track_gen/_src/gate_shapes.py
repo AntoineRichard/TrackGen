@@ -13,6 +13,7 @@ Subclass it, set both attributes and override :meth:`~GateShape.params` to add a
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import warp as wp
@@ -62,10 +63,13 @@ class GateShape:
         """Raise ``ValueError`` on bad parameter values."""
 
     def packed(self) -> wp.vec4f:
-        """:meth:`params` zero-padded to a ``vec4f``; ``ValueError`` if more than 4."""
+        """:meth:`params` zero-padded to a ``vec4f``; ``ValueError`` if more than 4 or
+        any is not finite."""
         prm = tuple(float(v) for v in self.params())
         if len(prm) > 4:
             raise ValueError(f"a gate shape has at most 4 params, got {len(prm)}")
+        if not all(math.isfinite(v) for v in prm):
+            raise ValueError(f"gate shape params must be finite, got {prm}")
         return wp.vec4f(*prm, *([0.0] * (4 - len(prm))))
 
 
@@ -100,7 +104,11 @@ def _validate_frame(shape) -> None:
 
 @dataclass(frozen=True)
 class SquareFrame(GateShape):
-    """Square frame: a ``border``-wide ring around the square opening, ``depth`` thick."""
+    """Square frame: a ``border``-wide ring around the square opening, ``depth`` thick.
+
+    ``gate_width=0.9`` with the default ``SquareFrame()`` is the standard 1.5 m racing
+    gate; it needs a course ``scale`` that fits it (e.g. ``scale=6.0``), since at the
+    default scale such gate courses come out invalid."""
 
     border: float = 0.3
     depth: float = 0.05

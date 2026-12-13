@@ -257,10 +257,9 @@ stable buffers; each step reads them in place.
    import numpy as np
    import warp as wp
    from track_gen import tools
+   from track_gen.collision import SquareFrame
    from track_gen.course import Course
    from track_gen.pipeline import presets
-
-   from track_gen.collision import SquareFrame
 
    E, device = 4, "cpu"
    course = Course.gates(presets.gates(

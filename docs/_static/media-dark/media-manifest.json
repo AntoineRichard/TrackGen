@@ -595,7 +595,7 @@
       "producer": "collision"
     },
     "geometry-obstacles.svg": {
-      "capture_commit": "0da98417b18b9064250c6014f9fb5254ca825fdb",
+      "capture_commit": "5658428b8941f4a01ce949f829ee6944d428209a",
       "dark": "_static/media-dark/geometry-obstacles.svg",
       "dark_sha256": "0a39175d982e70de9003ec32bfbca53420cb0c64c591d5a7de110a9f8a0f49f1",
       "kind": "image",

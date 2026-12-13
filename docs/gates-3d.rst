@@ -199,11 +199,13 @@ Gate collision (SDF shapes)
 ---------------------------
 
 .. figure:: assets/racing/geometry-obstacles.svg
-   :alt: Front views of a square and a round gate frame with a 0.9 opening and a
-         0.3 border. Probe spheres show a clear centre, hits on the inner edge and the
-         outer edge with push-out normals, and a corner probe that hits the square frame
-         but clears the round one.
+   :alt: Three panels. On the left, planar discs against box footprints (no hit, a
+         grazing hit, a penetrating hit). Then front views of a square and a round gate
+         frame with a 0.9 opening and a 0.3 border: probe spheres show a clear centre,
+         hits on the inner edge and the outer edge with push-out normals, and a corner
+         probe that hits the square frame but clears the round one.
 
+   Left: the planar disc model from :doc:`/utilities/collision`, for comparison. Right:
    ``SquareFrame`` and ``RoundFrame`` seen from the front, drawn from the shapes
    themselves. Spheres are green when clear and red on a hit; the arrow is the contact
    ``normal`` (the push-out direction) and ``d`` is the signed clearance
@@ -240,7 +242,9 @@ depth values for every gate in the batch.
 
 .. snippet: after
 
-   assert valid.any() and np.isfinite(hit).all()
+   # Every valid env reports its nearest gate; the start point clears the frames.
+   assert valid.any() and (res.contacts.gate.numpy()[valid] >= 0).all()
+   assert (res.contacts.distance.numpy()[valid] > 0).all() and not hit.any()
 
 The ``scale`` matters: a 0.9 m gate with a 0.3 m border needs a course large enough for
 the gate spacing and validity checks, and at the default course scale no env of this
@@ -275,9 +279,10 @@ The checker scans a fixed window of gates starting one gate before ``next_checkp
 gate. The agent is a sphere, and ``radius`` is its radius.
 
 **Passes follow the shape.** A gate pass counts only when the crossing point lies
-inside *that shape's* opening, so a round gate's opening is round: a crossing through
-the corner of the square that bounds a ``RoundFrame`` lands on the ring, so it scores a
-hit and no pass: there is no pass-plus-hit double count from that point.
+inside *that shape's* opening, so a round gate's opening is round: a crossing inside
+the square opening's corner but outside the disc of a ``RoundFrame`` scores no pass, and
+with the default border (any border of at least ``0.414 * hs``) it lands on the ring,
+so it scores a hit: there is no pass-plus-hit double count from that point.
 ``Course.gates(collision=tools.GateCollision(...))`` and ``CourseConfig(gate_shape=...)``
 give the shape to the progress component for you.
 The test stays a centre-point test: a drone that clips the frame while its centre is
