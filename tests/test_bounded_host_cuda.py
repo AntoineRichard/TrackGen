@@ -678,7 +678,7 @@ def test_repulsive_self_graph_node_counts():
 def _frozen(gen) -> np.ndarray:
     """Per env: whether repulsive froze it (its ``frozen`` scratch, after the run; the
     generator Stage's private scratch, as tests/test_generate_repulsive.py reads it)."""
-    scratch = gen._scratch.gen.scratch
+    scratch = gen.program._gen_scratch.scratch
     names = [k for k in scratch if str(k).rsplit("/", 1)[-1] == "frozen"]
     assert len(names) == 1, sorted(scratch)
     return scratch[names[0]].numpy().astype(bool)

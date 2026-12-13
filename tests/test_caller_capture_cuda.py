@@ -482,7 +482,7 @@ def test_course_with_non_capturable_generator_refuses_caller_capture():
     res = course.generate(seeds=3)
     assert len(calls) == n + 1
     assert course.graph is None, "a non-capturable course never self-graphs"
-    _assert_same(res, Course(cfg("toy.circle", 3)).result, "course over toy.host, seeds=3")
+    _assert_same(res, make_course("toy.circle", 3).result, "course over toy.host, seeds=3")
 
 
 def _torch_cuda():
@@ -716,7 +716,7 @@ def test_course_generate_with_seeds_records_into_caller_capture(variant, seed_ki
         wp.synchronize()
         _replay(cap.graph, s)
         np.testing.assert_array_equal(course.rng.seeds_warp.numpy(), expected + np.arange(E))
-        fresh = Course(_course_cfg(variant, expected))
+        fresh = _make_course(variant, expected)
         wp.synchronize()
         _assert_course_same(got, _course_arrays(fresh),
                             f"{variant}/{seed_kind}: replay with seeds {expected}")
@@ -779,7 +779,7 @@ def test_caller_graph_keeps_recorded_producer_alive(target):
             arrays = _arrays(producer.generate(stream=s))
     else:
         producer, _ = _bound_course("track-segments", seeds=5)
-        ref = Course(_course_cfg("track-segments", 5)).result
+        ref = _make_course("track-segments", 5).result
         wp.synchronize()
         with _recording(s) as cap:
             arrays = _arrays(producer.regenerate(stream=s))
