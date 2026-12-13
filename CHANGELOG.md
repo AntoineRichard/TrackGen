@@ -6,6 +6,10 @@ TrackGen 0.4 replaces the hard-coded square frame collision with extensible
 signed-distance gate shapes, and makes gate passes follow the shape's opening. It is a
 breaking release: the old frame API is removed with no shims.
 
+This section is partial: it covers the gate-shape work only. The 0.4 layered-DAG
+refactor (`track_gen._src` removed, `CourseConfig` and the flat configs replaced by
+`PipelineSpec` presets) still needs its own entries.
+
 ### Added
 
 - **Gate shapes.** `track_gen.collision.GateShape` is the base class of a gate shape: a

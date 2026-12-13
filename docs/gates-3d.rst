@@ -343,7 +343,8 @@ twice as high as it is wide:
    assert tall.name == "collision"
 
 Pass it anywhere a built-in shape goes (``tools.GateCollision(TallFrame(), 0.1)``,
-``tools.Progress(shape=TallFrame())``, ``GateSDFChecker(seq, E, TallFrame(), 0.1)``). The parameters travel as a
+``tools.Progress(shape=TallFrame())``, ``GateSDFChecker(seq, E, TallFrame(), 0.1)``).
+The parameters travel as a
 kernel argument, so a new ``border`` or ``depth`` never recompiles; one kernel is built
 and cached per SDF function, at construction and never inside a CUDA graph capture. A
 shape may define ``validate()`` to raise ``ValueError`` on bad parameters.

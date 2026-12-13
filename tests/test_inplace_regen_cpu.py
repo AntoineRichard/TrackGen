@@ -515,7 +515,8 @@ _COURSES = {
     "track-sdf": ("track", lambda: dict(collision=tools.BandCollision("sdf", sdf_resolution=16),
                                         checkpoint_spacing=0.4)),
     "gates-posts": ("gates", lambda: dict(collision=0.02, localize_window=4)),
-    "gates-gate_sdf": ("gates", lambda: dict(collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05))),
+    "gates-gate_sdf": ("gates", lambda: dict(
+        collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05))),
 }
 
 
