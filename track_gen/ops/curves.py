@@ -29,11 +29,8 @@ __all__ = ["closed_catmull_rom", "closed_polyline"]
 
 
 # ---------------------------------------------------------------------------------------
-# Kernels (track_gen/_src at 1077b18: warp_generate_voronoi._catmull_rom_dense_k /
-# _assemble_polygon_selected_k and warp_generate_hull._catmull_rom_k /
-# _assemble_polygon_selected_k, with the per-segment parameter divisor made
-# `per_seg - ep`, the env mask made optional (`masked`) and the count clamped to the
-# stride; none of these touches the float arithmetic).
+# Kernels: closed Catmull-Rom / polyline assembly with optional env masking and
+# per-env count clamped to stride.
 # ---------------------------------------------------------------------------------------
 
 @wp.func

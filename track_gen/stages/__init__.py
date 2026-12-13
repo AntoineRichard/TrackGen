@@ -1,7 +1,6 @@
-"""TrackGen's built-in track and gate stages and the channel catalogue (roadmap
-PR10a/PR10b/PR11).
+"""TrackGen's built-in track and gate stages and the channel catalogue.
 
-Roadmap PR13b: the ``randomize`` kind (:data:`PARAM_WRITER_KINDS`; ``randomize.uniform``)
+The ``randomize`` kind (:data:`PARAM_WRITER_KINDS`; ``randomize.uniform``)
 writes another stage's dynamic params; built-in only in 0.x, in the private catalogue.
 
 The stages of the kinds open to plugins (:data:`OPEN_KINDS`: ``relax``, ``width``,

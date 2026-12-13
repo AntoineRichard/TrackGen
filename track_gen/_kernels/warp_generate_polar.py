@@ -63,7 +63,7 @@ def _polar_controls_dyn_k(
     base_radius: float,
     controls: wp.array(dtype=wp.vec2f),
 ):
-    # _polar_controls_k with the jitters read per env (roadmap PR13c): each loaded once and
+    # _polar_controls_k with the jitters read per env: each loaded once and
     # clamped to its declared bounds by comparisons (== polar_jitters()'s host clamp after
     # float32 rounding; NaN passes like Python's min(max(nan, lo), hi)), then the scalar
     # kernel's body verbatim.
@@ -107,7 +107,7 @@ def _polar_spline_dense_k(
     # the values are bitwise equal on CPU, but on CUDA (fuse_fp) the loop structure decides
     # which multiply-adds the compiler contracts into FMAs (loop-invariant terms are
     # hoisted out of the inner loop), so the per-sample kernel is not guaranteed to round
-    # the same. The merge is deferred to roadmap PR16.
+    # the same. Kept separate to preserve CUDA FMA rounding parity.
     e = wp.tid()
     cb = e * K
     M = K * samples_per_segment
@@ -184,7 +184,7 @@ def sample_polar_controls_per_env(ctx: "LaunchContext", seeds: wp.array, K: int,
                [seeds, int(K), radial_jitter, angular_jitter, float(base_radius), out])
 
 
-#: The dynamic fields of the Polar Stage (roadmap PR13c), in Params order.
+#: The dynamic fields of the Polar Stage, in Params order.
 _DYNAMIC = ("polar_radial_jitter", "polar_angular_jitter", "size")
 
 

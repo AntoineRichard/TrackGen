@@ -511,7 +511,7 @@ class GraphRunner:
             # not fall back to the torch-capture heuristic (unconditional() still wins).
             key = _compat.registered_stream(s)
             _compat.set_conditional_allowed(key, True)
-            # The library's own capture: a course's default-stream guard (roadmap PR15)
+            # The library's own capture: a course's default-stream guard
             # never mistakes it for a caller's capture of Warp's current stream.
             _compat.mark_library_capture(key)
             enqueue(ctx)

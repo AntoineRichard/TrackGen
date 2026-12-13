@@ -35,7 +35,7 @@ _P_NOISE = 0xD8AEA614
 _TWO_PI = 6.2831853071795864
 # The declared lower bound of z_max_step / z_noise_amplitude (stages.params; float32).
 _ZERO = wp.constant(wp.float32(0.0))
-#: The dynamic fields of each profile's elevation stage (roadmap PR13c).
+#: The dynamic fields of each profile's elevation stage.
 _DYNAMIC = {"flat": (), "uniform": ("z_min", "z_max"),
             "random_walk": ("z_min", "z_max", "z_max_step"),
             "noise": ("z_min", "z_max", "z_noise_amplitude")}
@@ -94,7 +94,7 @@ def _z_uniform_dyn_k(seeds: wp.array(dtype=wp.int32),
                      count: wp.array(dtype=wp.int32), max_gates: int,
                      zmin_e: wp.array(dtype=wp.float32), zmax_e: wp.array(dtype=wp.float32),
                      z: wp.array(dtype=wp.float32)):
-    # _z_uniform_k with z_min / z_max read per env (roadmap PR13c; no declared bounds).
+    # _z_uniform_k with z_min / z_max read per env (no declared bounds).
     t = wp.tid()
     e = t // max_gates
     i = t - e * max_gates
@@ -115,7 +115,7 @@ def _z_walk_dyn_k(seeds: wp.array(dtype=wp.int32),
                   z_base: float, zmin_e: wp.array(dtype=wp.float32),
                   zmax_e: wp.array(dtype=wp.float32), step_e: wp.array(dtype=wp.float32),
                   z: wp.array(dtype=wp.float32)):
-    # _z_walk_k with z_min / z_max / the grade cap read per env (roadmap PR13c): loaded
+    # _z_walk_k with z_min / z_max / the grade cap read per env: loaded
     # once; the grade clamped to its declared lo = 0 by a comparison.
     e = wp.tid()
     z_min = zmin_e[e]
@@ -156,7 +156,7 @@ def _z_noise_dyn_k(seeds: wp.array(dtype=wp.int32),
                    zmax_e: wp.array(dtype=wp.float32),
                    amp_e: wp.array(dtype=wp.float32), harmonics: int,
                    z: wp.array(dtype=wp.float32)):
-    # _z_noise_k with z_min / z_max / the amplitude read per env (roadmap PR13c): loaded
+    # _z_noise_k with z_min / z_max / the amplitude read per env: loaded
     # once; the amplitude clamped to its declared lo = 0 by a comparison.
     t = wp.tid()
     e = t // max_gates

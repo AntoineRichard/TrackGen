@@ -51,7 +51,7 @@ def _track_aabb_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     if m < 3:
         lo[e] = wp.vec2f(-1.0, -1.0)
         hi[e] = wp.vec2f(1.0, 1.0)
@@ -100,7 +100,7 @@ def _sdf_bake_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     if m < 3:
         phi[t] = wp.nan
         bid[t] = wp.int8(-1)

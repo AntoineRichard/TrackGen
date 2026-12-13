@@ -349,8 +349,8 @@ def test_other_rules_of_the_new_kinds():
 
     W = type("W", (Stage,), dict(kind="width", name="acme.w", preferred={"order": "raw"},
                                  writes={"w": "cl.half_width"}, build=build))
-    with pytest.raises(ValueError, match=r"Stage W.preferred is read for gate generators "
-                                         r"only \(roadmap PR11\)"):
+    with pytest.raises(ValueError, match=r"Stage W\.preferred is read for gate generators "
+                                         r"and centerline generators"):
         registry.add(W)
     O = type("O", (Stage,), dict(kind="order", name="acme.o", build=build,
                                  reads={"a": "anchors.xy"}, writes={"xy": "gates.xy"}))

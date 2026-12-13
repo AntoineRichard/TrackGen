@@ -120,7 +120,7 @@ def _box_query_discs_k(
         nd = d_max
     if has_valid != 0:
         if disc_valid[e] == 0:
-            nd = 0   # an invalid env has no discs (roadmap PR14)
+            nd = 0   # an invalid env has no discs
     base = e * d_max
 
     best = int(-1)

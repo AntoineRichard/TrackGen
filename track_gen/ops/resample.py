@@ -33,8 +33,7 @@ __all__ = ["ArcScratch", "ResampleTables", "arc_resample", "resample_channels",
 
 
 # ---------------------------------------------------------------------------------------
-# Kernels (moved from track_gen/_src/warp_pipeline.py at 1077b18; the only edits are the
-# count clamps of the uniform resample, which change nothing for a count <= stride).
+# Kernels for uniform and constant-spacing polyline resampling (counts clamped to stride).
 # ---------------------------------------------------------------------------------------
 
 @wp.kernel
@@ -160,7 +159,7 @@ def _cs_lookup_k(c: wp.array(dtype=wp.vec2f), seg: wp.array(dtype=wp.float32),
     out[t] = p0 + frac * (p1 - p0)
 
 
-# Table-writing variants of the two lookups (roadmap PR13a): the same body (``out`` is
+# Table-writing variants of the two lookups: the same body (``out`` is
 # byte-equal to the plain kernels') plus three stores, the GLOBAL source indices of the
 # segment ends and the clamped fraction. Every exit path writes the sentinel
 # (i0 = i1 = -1, frac = NaN): a carry branches on i0 < 0.
@@ -766,8 +765,7 @@ def _check_scratch(scratch, E: int, M: int, device, *, compact: bool) -> None:
 
 
 # ---------------------------------------------------------------------------------------
-# Private launchers (no validation). The legacy warp_pipeline wrappers call these, so
-# their historical shape tolerance is unchanged.
+# Private launchers (no validation; internal _kernels wrappers call these).
 # ---------------------------------------------------------------------------------------
 
 def _arc_resample_launch(ctx, src, M, num, scratch, out, count_out, E, active=None) -> None:

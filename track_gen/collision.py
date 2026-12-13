@@ -134,7 +134,7 @@ def _box_query_segments_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     if m < 3:
         # Degenerate/invalid track: conservative OOB, NaN geometry.
         out_oob[t] = 1

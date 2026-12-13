@@ -695,7 +695,7 @@ def _elevation_variation(ref, params, base: float) -> "float | None":
     return min(cands) if cands else None
 
 
-#: The stage slots whose ``size`` field is the course size (roadmap PR13d): the track
+#: The stage slots whose ``size`` field is the course size: the track
 #: and bezier / hull gate generators' ``generator.size``, the ring gate pipelines'
 #: ``normalize.size``.
 _SIZE_SLOTS = ("generator", "normalize")

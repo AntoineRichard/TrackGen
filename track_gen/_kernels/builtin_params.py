@@ -1,6 +1,6 @@
 """Params classes of the built-in track and gate generators.
 
-Roadmap PR13d: every built-in track generator and the ``bezier`` / ``hull`` gate
+Every built-in track generator and the ``bezier`` / ``hull`` gate
 generators declare a dynamic ``size`` (float32 in :data:`track_gen.ops.constants.
 SIZE_BOUNDS`, default 1.0, the LAST field), applied where the generator applies
 ``scale``; bezier / hull's ``min_num_points`` is a dynamic ``int32`` (clamped to
@@ -8,7 +8,7 @@ SIZE_BOUNDS`, default 1.0, the LAST field), applied where the generator applies
 ``_instance_bounds()``). A dynamic ``int32`` field's non-bool value is coerced with
 ``int()`` at construction (e.g. a YAML ``9.0``, a ``numpy.int64``, ``"9"``).
 
-Roadmap PR13c: the knobs that shape the output and are read only inside kernels are
+The knobs that shape the output and are read only inside kernels are
 DYNAMIC (per-env ``[E]`` float32 arrays with declared ``lo`` / ``hi``): bezier ``rad``
 / ``handle_clamp_frac``, ``hull_displacement``, the polar jitters, the voronoi radial
 variation / angular jitter and the checkpoint radius / angle jitter / turn rate (the
@@ -81,8 +81,7 @@ def _dynamic_i32(cls) -> "tuple[str, ...]":
     return names
 
 
-#: Roadmap PR13d hints (appended to the errors of a per-env use, or an unknown
-#: ``params`` key, of a field the Params class has not as a dynamic one).
+#: Hints appended to errors for per-env use or unknown ``params`` keys on static fields.
 _SCALE_HINT = ("the core scale is static (BatchSpec.scale); the "
                "per-env multiplier is size")
 _RENORMALIZED_SIZE_HINT = ("this gate generator is re-normalized by normalize.extent: use "
@@ -98,7 +97,7 @@ def _corner_factor(p) -> float:
 
 
 #: The longest raw loop at ``size = 1``, ``scale = 1`` and the default shape knobs, per
-#: built-in (roadmap PR13d; the tuning guide's table, its "truncates from" column is
+#: built-in (the tuning guide's "truncates from" column is
 #: ``22.98 / L``): the maximum over 8192 envs on CPU (seeds ``0..4095`` and ``7919 * e +
 #: 13`` for ``e < 4096``), rounded up. A larger batch can have a longer one.
 _LONGEST_LOOP = {"bezier": 8.68, "hull": 8.30, "polar": 6.24, "voronoi": 5.01,
@@ -344,17 +343,15 @@ class PolarParams(_BuiltinParams):
 
 
 def _check_polar_jitters(p) -> None:
-    """The polar jitters' bounds, with the 0.2.0.dev4 migration in the message (it
-    clamped a value outside to the bound rejects it). Compared in
-    float32, like the generic bound check that follows; a bool or a non-number is left
-    to it."""
+    """Validate polar jitter bounds in float32; bools and non-numbers are left
+    to the generic bound check that follows."""
     for name, hi in (("polar_radial_jitter", 0.85), ("polar_angular_jitter", 0.45)):
         v = getattr(p, name)
         if _is_real(v) and _out_of_range(v, 0.0, hi, True):
             near = 0.0 if _f32(v) < 0.0 else hi
             raise ValueError(
-                f"{name} must be in [0, {hi}], got {v!r} (0.2.0.dev4 clamped it to that "
-                f"range: set {name}={near} for the same output)")
+                f"{name} must be in [0, {hi}], got {v!r} "
+                f"(set {name}={near} to clamp to the valid range)")
 
 
 def _check_voronoi_layout(p) -> None:
@@ -625,8 +622,7 @@ class PointGateParams(_BuiltinParams):
                                                  "sampling (> 0).")
     size: float = _size_field()
 
-    #: Appended to the KeyError / PlanError of a per-env read of a static field
-    #: (roadmap PR13d).
+    #: Appended to the KeyError / PlanError of a per-env read of a static field.
     _field_hints = {"min_num_points": "on gate generators it is the gate count capacity "
                                       "(min_gates): not per env in 0.x",
                     "scale": _SCALE_HINT}

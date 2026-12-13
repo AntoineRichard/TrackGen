@@ -25,11 +25,8 @@ __all__ = ["angle_sort", "normalize_extent", "self_intersections", "thickness",
 
 
 # ---------------------------------------------------------------------------------------
-# Device functions and kernels (moved from track_gen/_src at 1077b18: warp_pipeline.py
-# for crossings/thickness/turning, warp_generate_polar.py for the dense extent
-# normalisation, warp_gate.py for the counted normalisation and the angle sort). The only
-# edits are the count clamps of the three per-env polygon kernels, a no-op for every
-# count <= stride.
+# Device functions and kernels for crossings, thickness, turning, extent
+# normalisation, and angle sort (per-env counts clamped to stride).
 # ---------------------------------------------------------------------------------------
 
 @wp.func
@@ -285,7 +282,7 @@ def _normalize_extent_sized_k(
     target_extent: float,
     size_e: wp.array(dtype=wp.float32),
 ):
-    # Roadmap PR13d: _normalize_extent_k to the extent target_extent * size[e] (the
+    # _normalize_extent_k scaled to target_extent * size[e] (the
     # per-env size, clamped to SIZE_BOUNDS by comparisons, folded into the finite scalar
     # target before the division; the per-point arithmetic is the scalar kernel's
     # verbatim, so size 1 is bit-exact and no FMA contraction changes).
@@ -375,7 +372,7 @@ def _angle_sort_k(
 
 
 # ---------------------------------------------------------------------------------------
-# Private launchers (no validation; the legacy _src wrappers call these).
+# Private launchers (no validation; internal _kernels wrappers call these).
 # ---------------------------------------------------------------------------------------
 
 def _self_intersections_launch(ctx, poly, count, stride, out) -> None:
@@ -401,7 +398,7 @@ def _normalize_extent_launch(ctx, pts, stride, target_extent, E, count=None) -> 
 
 
 def _normalize_extent_sized_launch(ctx, pts, stride, target_extent, E, size) -> None:
-    # Roadmap PR13d: the per-env size twin (no count variant: no built-in needs one).
+    # Per-env size variant (no count variant: no built-in needs one).
     ctx.launch(_normalize_extent_sized_k, E, [pts, stride, float(target_extent), size])
 
 

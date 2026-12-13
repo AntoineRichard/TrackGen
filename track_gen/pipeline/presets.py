@@ -468,7 +468,7 @@ def track(*, num_envs: int, device: str, n_max: int = 384, scale: float = 1.0,
 
 
 # ---------------------------------------------------------------------------------------
-# The gate pipeline (roadmap PR11)
+# The gate pipeline
 # ---------------------------------------------------------------------------------------
 
 _GATE_ALIGNS = ("yaw_only", "full_tangent")
@@ -477,8 +477,7 @@ _SOURCES = ("auto", "anchors", "stations", "relaxed_stations")
 
 
 def _relax_on(gate_radius, gate_solve_iters) -> bool:
-    """Whether the sphere solve runs: iterations and a float32 ``2 * r`` > 0 (the
-    0.2.0.dev3 kernel returned at once otherwise)."""
+    """Whether the sphere solve runs: iterations > 0 and float32 ``2 * r`` > 0."""
 
     return int(gate_solve_iters) > 0 and float(np.float32(2.0 * float(gate_radius))) > 0.0
 
@@ -541,7 +540,7 @@ _CENTERLINE_READS = {"anchors": (), "stations": ("n_max", "num_points"),
 def _check_centerline_args(src: str, name: str, given: dict) -> None:
     """A centerline argument set (not its default) for a source that does not read it
     raises. ``relax="xpbd"`` counts as a default too (what ``"auto"`` resolves to for
-    every built-in generator; the default before 0.2.0.dev5)."""
+    every built-in generator)."""
     for k, default in _CENTERLINE_ARGS:
         if k in _CENTERLINE_READS[src] or given[k] == default or \
                 (k == "relax" and given[k] == "xpbd"):
@@ -825,7 +824,7 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
         G = n_st if max_gates is None else max_gates
         stage = True
         spec_cls = None
-        # A centerline generator's provided attributes (roadmap PR13a) and raw plugin
+        # A centerline generator's provided attributes and raw plugin
         # attributes: z on the loop is carried by the stations to the gates (carry.z),
         # the attributes by carry.attributes.
         gen_name = gen_in.name if gen_in is not None else name
@@ -1018,7 +1017,7 @@ def gates(*, num_envs: int, device: str, generator: "str | StageRef" = "bezier",
     vfill = {"min_gates": min_gates, "gate_radius": gate_radius,
              "z_valid_grade": z_valid_grade}
     validity_ref = _with_gate_validity(check_refs[0], vfill)
-    # The per-env size (roadmap PR13d): a gate generator re-normalized by
+    # The per-env size: a gate generator re-normalized by
     # normalize.extent has it there (the normalization erases a size of its own, declared
     # or not); any other gate generator holds it (no alias: one key per array).
     normalize_size = 1.0

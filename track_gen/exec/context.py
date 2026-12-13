@@ -677,7 +677,7 @@ def _call_context(device, stream=None, ctx: "LaunchContext | None" = None
     return ctx
 
 
-# -- the rebind-after-capture warning (roadmap PR14, a documented G1 exception) ----------
+# -- the rebind-after-capture warning (documented graph-capture exception) ----------
 #
 # A utility with bound inputs keeps ``_recorded`` (False until one of its hot methods that
 # reads them ran while ``_host_blocked(ctx)``: the stream was capturing, or a CPU graph

@@ -210,7 +210,7 @@ def _fields(cls) -> "tuple[_Field, ...]":
 
 
 def _declares_size(cls) -> bool:
-    """Roadmap PR13d: whether a Params class follows the per-env ``size`` convention (a
+    """Whether a Params class follows the per-env ``size`` convention (a
     dynamic ``float`` field ``size``, ``plugin.dynamic(1.0, lo=SIZE_BOUNDS[0],
     hi=SIZE_BOUNDS[1])``). A static or ``int`` field named ``size`` is the plugin's own
     (e.g. an arena cell count): the flat ``size`` and ``presets.track / gates(size=)``
@@ -417,8 +417,8 @@ def _check_values(params) -> None:
 
 
 class _DynamicField:
-    """What a built-in stage's static view binds to each DYNAMIC field name (roadmap
-    PR13c): any host read of it raises ``TypeError`` (``float()``, ``int()``, ``bool()``,
+    """What a built-in stage's static view binds to each DYNAMIC field name:
+    any host read of it raises ``TypeError`` (``float()``, ``int()``, ``bool()``,
     comparisons, ``==`` / ``!=`` (hence ``in``), ``hash()`` (hence a dict lookup),
     arithmetic), including through ``getattr(view, name, default)``, which the plugin
     view's ``AttributeError`` would let through to the default; passed as a kernel
@@ -584,7 +584,7 @@ def _schema(cls) -> dict:
             prop["x-dtype"] = "float32" if fld.dtype is wp.float32 else "int32"
             if fld.dtype is wp.float32 and (fld.lo is not None or fld.hi is not None):
                 # minimum / maximum compare in float32 (f32(lo) <= f32(v) <= f32(hi),
-                # roadmap PR13c): a read-back float32 value at a bound is in range.
+                # bounds): a read-back float32 value at a bound is in range.
                 prop["x-bounds"] = "float32"
         else:
             prop["x-static"] = True
@@ -647,14 +647,14 @@ class StageParams(_MappingABC):
         self._default_stream = default_stream
         self._drawn = dict(drawn or {})   # field -> the randomizer stage's id
         # field -> (lo, hi, reason): bounds narrower than the field's own (a randomizer's
-        # lo / hi take the declared range of the field it draws; roadmap PR13d: bezier /
+        # lo / hi take the declared range of the field it draws; bezier /
         # hull's min_num_points is at most max_num_points), checked by set() on a scalar.
         self._bounds = dict(bounds or {})
-        # field -> the array the stage READS during a generation (roadmap PR13d): the
+        # field -> the array the stage READS during a generation: the
         # latched working copy, or the drawn array itself (in_effect).
         self._effective = dict(effective or {})
-        # field -> a hint appended to the KeyError of a static / unknown field (roadmap
-        # PR13d: e.g. external has no size).
+        # field -> a hint appended to the KeyError of a static / unknown field
+        # (e.g. external has no size).
         self._hints = dict(hints or {})
 
     def _narrow(self, field: str, lo, hi, reason: str) -> None:
@@ -924,8 +924,8 @@ def _instance_bounds(params) -> "dict[str, tuple]":
 
 def _field_hints(params) -> "dict[str, str]":
     """``field -> hint`` a Params class appends to the errors of a per-env read of one of
-    its static or missing fields (the private class attribute ``_field_hints``, roadmap
-    PR13d: external has no ``size``; a point gate generator's ``min_num_points`` is its
+    its static or missing fields (the private class attribute ``_field_hints``;
+    e.g. external has no ``size`` and a point gate generator's ``min_num_points`` is its
     gate count capacity); empty without one."""
     hints = getattr(type(params), "_field_hints", None) if params is not None else None
     return dict(hints) if isinstance(hints, _MappingABC) else {}

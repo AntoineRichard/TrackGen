@@ -295,8 +295,8 @@ def no_alloc(monkeypatch):
      r"earlier stage writes it"),
     (lambda s: s.replace("relax", StageRef("relax", "xpbd",
                                            params={"half_width": 0.2})),
-     r"stage 'relax' \(relax.xpbd\): half_width is no longer a relax.xpbd param "
-     r"\(0.2.0.dev4\): the half-width is cl.half_width, written by the width stage"),
+     r"stage 'relax' \(relax.xpbd\): half_width is not a relax.xpbd param"
+     r": the half-width is cl.half_width, written by the width stage"),
     (lambda s: s.replace("offset", dataclasses.replace(s.stages[6], ports={"nope": "cl.xy"})),
      r"ports \['nope'\] are not ports of the stage"),
     (lambda s: s.replace("offset", dataclasses.replace(s.stages[6],

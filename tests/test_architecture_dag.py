@@ -23,6 +23,7 @@ from __future__ import annotations
 import ast
 from collections import defaultdict
 from pathlib import Path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 PKG_ROOT = ROOT / "track_gen"
@@ -502,6 +503,56 @@ def test_dynamic_imports_stay_allowlisted():
         "Unallowlisted dynamic import(s) could bypass the AST layer gate:\n"
         + "\n".join(offenders)
     )
+
+
+def test_code_quality_and_compat_purge_gates():
+    """Enforce the v0.4 dead-code, compat-shim, and archaeology purge gates."""
+    from track_gen import PerEnvSeededRNG
+
+    # 1. Deleted files / directories stay gone.
+    assert not (PKG_ROOT / "_kernels" / "rng_kernels.py").exists()
+    assert not (PKG_ROOT / "_experimental").exists()
+
+    # 2. Slim PerEnvSeededRNG contract.
+    assert not hasattr(PerEnvSeededRNG, "states_warp")
+    assert not hasattr(PerEnvSeededRNG, "to_tuple")
+    for kind in ("uniform", "sign", "integer", "normal", "poisson", "quaternion"):
+        assert not hasattr(PerEnvSeededRNG, f"sample_{kind}_warp")
+
+    # 3-5. Source-level hygiene across track_gen/**/*.py.
+    archaeology_re = re.compile(r"(?:roadmap\s+PR\d+|0\.2\.0\.dev\d+)", re.IGNORECASE)
+    sync_reexport_re = re.compile(r"#\s*noqa:\s*F401.*_sync")
+    banned_defs = frozenset({
+        "RelaxScratch",
+        "InflateScratch",
+        "_finalize_frame_k",
+        "_finalize_validity_k",
+    })
+
+    archaeology_hits: list[str] = []
+    sync_hits: list[str] = []
+    def_hits: list[str] = []
+
+    for path in sorted(PKG_ROOT.rglob("*.py")):
+        rel = path.relative_to(ROOT).as_posix()
+        text = path.read_text(encoding="utf-8")
+        for lineno, line in enumerate(text.splitlines(), 1):
+            if archaeology_re.search(line):
+                archaeology_hits.append(f"{rel}:{lineno}: {line.strip()}")
+            if sync_reexport_re.search(line):
+                sync_hits.append(f"{rel}:{lineno}: {line.strip()}")
+        tree = ast.parse(text, filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name in banned_defs:
+                def_hits.append(f"{rel}:{node.lineno}: {type(node).__name__}({node.name})")
+
+    assert not archaeology_hits, (
+        "Found historical roadmap PR / 0.2.0.dev archaeology in track_gen/:\n"
+        + "\n".join(archaeology_hits[:20])
+        + (f"\n... ({len(archaeology_hits)} total)" if len(archaeology_hits) > 20 else "")
+    )
+    assert not sync_hits, "Found legacy _sync F401 re-exports:\n" + "\n".join(sync_hits)
+    assert not def_hits, "Found deleted scratch/gate kernel definitions:\n" + "\n".join(def_hits)
 
 
 # ---------------------------------------------------------------------------------------

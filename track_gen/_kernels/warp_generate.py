@@ -287,7 +287,7 @@ def _or_update_k(accept: wp.array(dtype=wp.int32), valid: wp.array(dtype=wp.int3
 
 
 
-#: The dynamic fields of the Bezier Stage (roadmap PR13c / PR13d), in Params order.
+#: The dynamic fields of the Bezier Stage, in Params order.
 _DYNAMIC = ("min_num_points", "rad", "handle_clamp_frac", "size")
 _RAD_BOUNDS = _declared_bounds(BezierParams, "rad")
 _CLAMP_BOUNDS = _declared_bounds(BezierParams, "handle_clamp_frac")
@@ -473,7 +473,7 @@ class Bezier(Stage):
     """``"bezier"``: the corner-sampled cubic-Bezier track generator
     as a ``kind="generator"`` Stage.
     ``rad`` / ``handle_clamp_frac`` are dynamic: per-env arrays read by
-    :func:`_assemble_dyn_k`, clamped to their declared bounds at use. Roadmap PR13d:
+    :func:`_assemble_dyn_k`, clamped to their declared bounds at use;
     ``min_num_points`` (int32) and ``size`` are dynamic too."""
 
     kind = "generator"

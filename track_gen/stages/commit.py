@@ -278,7 +278,7 @@ def _gate_commit_k(mask: wp.array(dtype=wp.int32), use_mask: int, poison: int, S
 
 
 # ---------------------------------------------------------------------------------------
-# Exported attributes (roadmap PR13a): one hold / commit per attribute, for float32 /
+# Exported attributes: one hold / commit per attribute, for float32 /
 # int32 / vec2f / vec3f (padding NaN / -1).
 # ---------------------------------------------------------------------------------------
 
@@ -519,7 +519,7 @@ class _GateCommit(_Commit):
 
 
 # ---------------------------------------------------------------------------------------
-# Failing envs after the fact (roadmap PR14; private: the component kit's
+# Failing envs after the fact (private: the component kit's
 # invalid.sentinel check and the library's tests)
 # ---------------------------------------------------------------------------------------
 

@@ -1,5 +1,4 @@
-"""The channel catalogue of the track and gate pipelines (channels v1, roadmap
-PR10a/PR10b/PR11/PR13a).
+"""The channel catalogue of the track and gate pipelines (channels v1).
 
 A channel is a named per-env buffer the stages of a :mod:`track_gen.pipeline` program
 read and write. ``per`` sizes it: ``"env"`` is ``[E]``, ``"raw"`` is ``[E * raw]`` (the
@@ -134,7 +133,7 @@ CHANNELS: Mapping[str, Channel] = MappingProxyType({
     "track.inner": _c("cl", wp.vec3f, "Track.inner (lifted)."),
     "track.tangent": _c("cl", wp.vec3f, "Track.tangent (lifted)."),
     "track.normal": _c("cl", wp.vec3f, "Track.normal (lifted)."),
-    # -- the gate pipeline (roadmap PR11) ------------------------------------------------
+    # -- the gate pipeline ---------------------------------------------------------------
     "anchors.xy": _c("anchors", wp.vec2f, "Gate anchors (a gate generator's or the "
                                           "stations'), unordered or generator-ordered."),
     "anchors.count": _c("env", wp.int32, "Real anchors per env."),

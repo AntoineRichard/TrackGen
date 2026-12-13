@@ -34,10 +34,7 @@ from ..results import GateSequence
 _ORDER_SALT = 0x977A7D68
 
 
-# Device helpers and fills now live in track_gen.ops (PR7); the historical names are
-# kept as aliases for legacy importers (the validity kernel below still calls
-# _proper_segment_intersection). Fill kernels _fill_vec2_k, _fill_vec3_k, _fill_quat_k,
-# _fill_f32_k, _fill_i32_k are imported above; this module fills through ops.fill.
+# Device helpers live in track_gen.ops; local aliases for the validity kernel below.
 _cross2 = _funcs.cross2
 _proper_segment_intersection = _funcs.segments_cross
 

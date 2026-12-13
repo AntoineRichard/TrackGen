@@ -864,7 +864,7 @@ def _first_check(stage_starts, stall_window: int) -> int:
 
 
 # ===========================================================================
-# The sized output copy (roadmap PR13d)
+# The sized output copy
 # ===========================================================================
 
 _C_SIZE_LO = wp.constant(wp.float32(SIZE_BOUNDS[0]))
@@ -885,7 +885,7 @@ def _copy_sized_k(src: wp.array(dtype=wp.vec2f), n: int,
     # out = src * size[e] (size clamped to SIZE_BOUNDS by comparisons), and EXACTLY src
     # at size 1 or for a non-finite point (any bit pattern: NaN payloads included). The
     # multiplied operand w is the finite-gated value, never the selected v: no select
-    # fold can turn the size-1 copy into a multiply of a NaN (design PR13d section 1.3).
+    # fold can turn the size-1 copy into a multiply of a NaN.
     t = wp.tid()
     e = t // n
     size = size_e[e]
@@ -1073,7 +1073,7 @@ def _generate_repulsive(seeds_wp, config, out_centerline, out_valid_wp, scratch,
 class Repulsive(Stage):
     """``"repulsive"``: the repulsive-growth track generator
     as a ``kind="generator"`` Stage of capture class ``BOUNDED`` (its growth loop is a
-    ``ctx.bounded_loop`` with an absorbing per-env freeze). Roadmap PR13d: its dynamic
+    ``ctx.bounded_loop`` with an absorbing per-env freeze). Its dynamic
     ``size`` scales the domain and sampled circles, while the road width remains
     absolute. Growth reserves that width in the unscaled solver coordinates."""
 

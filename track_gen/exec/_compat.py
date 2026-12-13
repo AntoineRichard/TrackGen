@@ -38,7 +38,7 @@ __all__ = ["registered_graph", "anchor", "capture_stream", "registered_stream",
 
 _OWNERS_ATTR = "_track_gen_owners"
 # Set on the wp.Graph of a capture the library opened itself (GraphRunner's self-captures,
-# roadmap PR15): a course's default-stream guard does not count it as the caller's.
+# TrackGen's internal graph captures: a course's default-stream guard does not count it as the caller's.
 _SELF_ATTR = "_track_gen_self"
 # Set on the wp.Graph of a registration whose conditional nodes were decided explicitly:
 # False must not receive any (track_gen.interop.torch.registered() without

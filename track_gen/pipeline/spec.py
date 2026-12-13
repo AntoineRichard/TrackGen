@@ -15,7 +15,7 @@ from typing import Any, Mapping
 __all__ = ["BatchSpec", "PipelineSpec", "StageRef"]
 
 FORMAT = "track_gen.pipeline/2"
-#: The stage kinds that write another stage's dynamic params (roadmap PR13b): listed
+#: The stage kinds that write another stage's dynamic params: listed
 #: before their target; only the generator's may precede the generator. Kept here (this
 #: module imports nothing from track_gen) and equal to
 #: ``track_gen.stages.PARAM_WRITER_KINDS`` (a test pins it).
@@ -424,7 +424,7 @@ def _draw_target(ref: StageRef) -> "tuple":
 
 
 def _normalize_size_hint(spec: PipelineSpec) -> str:
-    """Roadmap PR13d: the hint of a ``normalize.size`` randomizer on a pipeline without a
+    """Hint for a ``normalize.size`` randomizer on a pipeline without a
     normalize stage: a gate generator that is not re-normalized holds its size; a
     centerline generator's per-env size is its own ``generator.size`` (``external`` has
     none: no hint)."""

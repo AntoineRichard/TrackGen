@@ -86,8 +86,7 @@ ENTRY_POINT_GROUP = "track_gen.plugins"
 POLICY_ENV = "TRACK_GEN_PLUGINS"
 _POLICIES = ("warn", "strict", "off")
 
-# Kinds that always exist: their per-kind dicts back the GENERATORS / GATE_GENERATORS
-# views of the deprecated _src shims, so they are never dropped.
+# Kinds that always exist so per-kind registry dicts are always initialized.
 _DEFAULT_KINDS = ("generator", "gate_generator")
 
 

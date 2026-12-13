@@ -11,14 +11,13 @@ in :data:`track_gen.plugin.registry` (:func:`track_gen.stages.register_builtins`
 resample / frames / offset / lift stages (:data:`CATALOGUE_STAGES`) stay in the private
 catalogue (:func:`track_gen.stages.register`).
 
-Roadmap PR13a: the width runs before relax and ``cl.half_width`` is the one per-point
+The width stage runs before relax and ``cl.half_width`` is the one per-point
 half-width ``relax.xpbd``, ``offset.default`` and ``validity.default`` read. A constant
-version (``width.constant``, allocated filled at build, no launch) selects the original
-scalar-argument kernels with that value (byte-identical); any other width runs the
+version (``width.constant``, allocated filled at build, no launch) selects the
+scalar-argument kernels with that value; any other width runs the
 per-point kernels of :mod:`track_gen._kernels.warp_width`. The two resamples are the
 carriers of the per-point channels (``raw.*`` attributes -> ``cl.*``, then every ``cl``
-family re-interpolated onto the uniform points; a constant family is re-filled, which is
-0.2.0.dev3's width fill at its old trace position).
+family re-interpolated onto the uniform points; a constant family is re-filled).
 """
 from __future__ import annotations
 
@@ -68,9 +67,8 @@ TRACK_EXPORTS = types.MappingProxyType({
 
 
 def _with_half_width(p, hw: float):
-    """``p``'s fields plus ``half_width = hw`` (the config namespace the original
-    scalar-argument wrappers read: ``float(config.half_width)`` is the same Python float
-    0.2.0.dev3's Params held)."""
+    """``p``'s fields plus ``half_width = hw`` (the config namespace the
+    scalar-argument wrappers read as ``float(config.half_width)``)."""
     fields = {f.name: getattr(p, f.name) for f in dataclasses.fields(p)}
     return types.SimpleNamespace(**fields, half_width=hw)
 
@@ -109,7 +107,7 @@ class ConstantSpacing(_Builtin):
     """``resample.constant_spacing``: ``raw.xy`` -> ``cl.xy`` (constant arc step,
     NaN-padded to ``N_max``), ``cl.count``, ``cl.truncated``. It carries every raw
     attribute of the generator (``raw.<attr>`` -> ``cl.<attr>``, implicit ports) through
-    its lookup's tables; without any it runs the plain lookup (0.2.0.dev3's trace)."""
+    its lookup's tables; without any it runs the plain lookup."""
 
     kind = "resample"
     name = "constant_spacing"
@@ -221,8 +219,8 @@ class Uniform(_Builtin):
     """``resample.uniform``: arc-length-uniform resample of ``cl.xy`` (in place). It
     re-interpolates every carried centerline family (``cl.half_width``, ``cl.z`` and the
     images of the generator's raw attributes) onto its points: a constant family (the
-    ``width.constant`` half-width) is re-filled (``_fill_f32_k``, 0.2.0.dev3's width fill
-    at its old trace position), any other is carried through the lookup's tables."""
+    ``width.constant`` half-width) is re-filled (``_fill_f32_k``),
+    any other is carried through the lookup's tables."""
 
     kind = "resample"
     name = "uniform"
@@ -428,7 +426,7 @@ class ElevationFlat(_Builtin):
 class _ElevationKnots(_Builtin):
     """Knot-based profiles: K arc-spaced knots, then a periodic monotone cubic. On a
     gate pipeline (ports rewired to ``gates.*``) the profile is drawn per gate instead
-    (the gates are already sparse, knot-like anchors), as 0.2.0.dev3 did. The
+    (the gates are already sparse, knot-like anchors). The
     profile's ``z_*`` window / grade are dynamic (per-env arrays, the
     ``warp_zprofile`` twins)."""
 

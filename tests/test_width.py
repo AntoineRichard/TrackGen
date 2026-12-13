@@ -519,19 +519,18 @@ def test_dev3_specs_get_targeted_messages():
     for slot, kind, name in (("relax", "relax", "xpbd"), ("offset", "offset", "default"),
                              ("validity", "validity", "default")):
         spec = _track().replace(slot, StageRef(kind, name, params={"half_width": 0.1}))
-        with pytest.raises(PlanError, match=rf"half_width is no longer a {kind}.{name} "
-                                            rf"param \(0.2.0.dev4\)"):
+        with pytest.raises(PlanError, match=rf"half_width is not a {kind}.{name} "
+                                            rf"param: the half-width is cl.half_width"):
             build(spec, seeds=1)
-    # The dev3 order (width after the uniform resample) with relax.xpbd: the read error
-    # names the new order.
+    # Width placed after uniform resample with relax.xpbd: the read error names the order.
     spec = _track()
     stages = [r for r in spec.stages if r.slot_id != "width"]
     stages.insert(4, spec.stages[2])
     old = PipelineSpec(spec.batch, tuple(stages))
     assert old.ids[3:5] == ("uniform", "width")
     with pytest.raises(PlanError, match=r"reads 'cl.half_width' \(port 'half_width'\), but "
-                                        r"no earlier stage writes it; the width stage runs "
-                                        r"before relax since 0.2.0.dev4"):
+                                        r"no earlier stage writes it; the width stage must "
+                                        r"run before relax"):
         build(old, seeds=1)
     # A relax-less dev3 order still plans: the same bytes, one launch fewer.
     nr = _track(relax=None)

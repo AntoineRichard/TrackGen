@@ -1183,7 +1183,7 @@ class _DeviceRun:
         assert not foreign, (f"{len(foreign)} pointer(s) outside the component / upstream / "
                              f"source / inputs, e.g. {foreign[0][0].kernel} argument "
                              f"{foreign[0][1]}")
-        # Roadmap PR15: the regeneration-body methods read no bound input.
+        # Regeneration-body methods read no bound input.
         for label, t in traces:
             if label.startswith("step"):
                 continue

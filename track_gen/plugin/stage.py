@@ -151,13 +151,13 @@ class _PostValidityContract:
     locked_read_ports: Mapping[str, str] = MappingProxyType({})
     frozen_channels_after: frozenset = frozenset()
     required_lift_sources: Mapping[str, tuple[str, str]] = MappingProxyType({})
-# The catalogue attributes a centerline generator may provide (roadmap PR13a): channel ->
+# The catalogue attributes a centerline generator may provide: channel ->
 # the ``provides`` name. Carried to cl.<attr> by the constant-spacing resample.
 _RAW_PROVIDABLE = {"raw.z": "z", "raw.half_width": "half_width"}
 _STAGE_ID = "generator"
 _BUILDER_TOKEN = object()
 # The key of the generator slot's attribute resolver in a PR8 adapter builder's outputs:
-# ``resolve(channel, dtype, interp, export) -> wp.array`` (roadmap PR13a).
+# ``resolve(channel, dtype, interp, export) -> wp.array``.
 _FAMILY_RESOLVER = "<raw attributes>"
 
 
@@ -167,12 +167,12 @@ def _is_raw_attribute(channel) -> bool:
     return channel in _RAW_PROVIDABLE or (is_plugin_channel(channel)
                                           and channel_domain(channel) == "raw")
 
-# The pipeline kinds third parties may register (roadmap PR10b; order / stations: PR11),
+# The pipeline kinds third parties may register (including gate order/stations),
 # and the catalogue channels each may write (besides its own plugin channels
 # cl.<pkg>.<name> / gates.<pkg>.<name>; a stations stage: anchors.<pkg>.<name>). An
 # elevation writes cl.z, or gates.z once the planner rewired it.
 _OPEN_KINDS = ("relax", "width", "elevation", "validity", "order", "stations")
-# The stage kinds that write another stage's dynamic params (roadmap PR13b; built-in
+# The stage kinds that write another stage's dynamic params (built-in
 # only in 0.x): re-exported as track_gen.stages.PARAM_WRITER_KINDS. Equal to
 # track_gen.pipeline.spec.PARAM_WRITER_KINDS (kept there import-free; a test pins it).
 _PARAM_WRITER_KINDS = ("randomize",)
@@ -492,7 +492,7 @@ class StageBuilder:
         self._inputs: dict = {}                       # name -> (live, work)
         self._raw_inputs: dict = {}                   # name -> array (per="raw", unlatched)
         self._reserved_inputs = frozenset(reserved_inputs)
-        # Roadmap PR13b: a randomizer's target (array, field lo, field hi), set by the
+        # A randomizer's target (array, field lo, field hi), set by the
         # planner; the generator's declared writes (Stage.declare) on the adapter path.
         self._drawn = None
         self._declared_writes: "Mapping[str, str] | None" = None
@@ -1134,9 +1134,8 @@ def _check_stage(cls, *, kind: "str | None" = None, api_version: int = 1,
                          f"in 0.x")
     if declared not in ("gate_generator", "generator") and \
             dict(getattr(cls, "preferred", {}) or {}):
-        raise ValueError(f"Stage {label}.preferred is read for gate generators only "
-                         f"(roadmap PR11) and centerline generators ('relax', roadmap "
-                         f"PR13b)")
+        raise ValueError(f"Stage {label}.preferred is read for gate generators and "
+                         f"centerline generators ('relax') only")
     if declared == "relax" and getattr(cls, "name", None) == "auto":
         raise ValueError(f"Stage {label}: the relax name 'auto' is reserved "
                          f"(presets.track(relax='auto') picks the generator's preferred "

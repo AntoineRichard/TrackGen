@@ -32,7 +32,7 @@ class _Plan:
         self.anchors = int(anchors)
         self.final = {ch: ids[-1] for ch, ids in writers.items()}
         self.bound = dict(bound)              # exported channel -> result array
-        # Roadmap PR13b: out.attributes, bound lazily (at the final write of their
+        # out.attributes, bound lazily (at the final write of their
         # result-domain channel, iff the family is exported).
         self.bound_attrs: dict = {}           # result-domain channel -> caller array
         self.bound_used: set = set()          # the result-domain channels bound
@@ -43,7 +43,7 @@ class _Plan:
         self.fail_bits: dict = {}             # bit name -> bit index (assignment order)
         self.fail_owner: dict = {}            # bit name -> stage id
         self.bits_of: dict = {}               # stage id -> [bit names]
-        # Roadmap PR13a: the carried families (key -> _Family, fixed by the first
+        # Carried families (key -> _Family, fixed by the first
         # writer), the constant versions (id(array) -> value) and the cl resamplers'
         # slot indices (the stale-read rule).
         self.families: dict = {}
@@ -365,7 +365,7 @@ def _seed_state(seeds, E: int, dev, stream):
 
 
 # ---------------------------------------------------------------------------------------
-# The out= overlap registry (roadmap PR13b): the result storage of every live Program,
+# The out= overlap registry: the result storage of every live Program,
 # keyed by the root allocation of its ``count`` array (weak: no state outlives arrays).
 # ---------------------------------------------------------------------------------------
 

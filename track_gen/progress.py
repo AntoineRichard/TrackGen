@@ -139,7 +139,7 @@ def _progress_update_k(
     if has_gen != 0:
         gen = generation[e]
         if seen[e] != gen:
-            # The env got a new course since this state was built (roadmap PR14):
+            # The env got a new course since this state was built:
             # exactly _progress_reset_k's writes, before the state is read.
             seen[e] = gen
             prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
@@ -148,7 +148,7 @@ def _progress_update_k(
             progress[e] = 0
     if has_valid != 0:
         if valid[e] == 0:
-            # Invalid env: frozen (roadmap PR14), prev_pos re-armed (no spurious event
+            # Invalid env: frozen, prev_pos re-armed (no spurious event
             # when it becomes valid again).
             prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
             out_passed[e] = 0
@@ -302,7 +302,7 @@ class ProgressTracker:
             raise ValueError(
                 f"checkpoints.count must be a [{E}] int32 wp.array on "
                 f"{checkpoints.position.device}")
-        # The optional members (roadmap PR14), checked against the set's count / device
+        # The optional members, checked against the set's count / device
         # with the required-member messages; read once.
         _, opt = _check_and_bind(checkpoints, (HasCheckpoints, HasValidity, HasGeneration),
                                  consumer="ProgressTracker", topology="any",

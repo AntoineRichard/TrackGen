@@ -91,7 +91,7 @@ def _offset_assign_k(
     # One thread per point t.  Recompute a[t], b[t] (cheap), then assign
     # outer/inner based on which candidate has the larger |signed area|.
     # Padding threads (i >= count[e]) write NaN to outer/inner and return.
-    # hw_out (roadmap PR13a, Track.half_width): stored only when it is non-empty (a null
+    # hw_out (Track.half_width): stored only when it is non-empty (a null
     # array, passed as None, stores nothing): half_width on real points, NaN padding.
     t = wp.tid()
     e = t // n_max

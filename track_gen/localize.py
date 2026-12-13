@@ -137,7 +137,7 @@ def _localize_k(
     if has_gen != 0:
         gen = generation[e]
         if seen[e] != gen:
-            # A new course since the warm memory was built (roadmap PR14): exactly
+            # A new course since the warm memory was built: exactly
             # _localize_reset_k's write.
             seen[e] = gen
             last_seg[e] = -1
@@ -151,7 +151,7 @@ def _localize_k(
             invalid = int(1)
     if _is_nan3(p) == 1 or m < 3 or invalid == 1:
         # NaN position pauses the env; degenerate track has no frame; an invalid env
-        # reads like a poisoned one (roadmap PR14). All drop the warm-start memory so
+        # reads like a poisoned one. All drop the warm-start memory so
         # the next real query does a full scan.
         out_s[e] = wp.nan
         out_n[e] = wp.nan
@@ -461,7 +461,7 @@ def _curvature_raw_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     if m < 3 or i >= m:
         out_kappa[tid] = wp.nan
         return
@@ -501,7 +501,7 @@ def _smooth_wrap_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     if m < 3 or i >= m:
         out[tid] = wp.nan
         return
@@ -669,7 +669,7 @@ def _speed_profile_k(
         m = n_max
     if has_valid != 0:
         if valid[e] == 0:
-            m = 0   # an invalid env reads like a poisoned one (roadmap PR14)
+            m = 0   # an invalid env reads like a poisoned one
     base = e * n_max
     if m < 3:
         for i in range(n_max):

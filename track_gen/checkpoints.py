@@ -184,7 +184,7 @@ def _place_checkpoints_k(
     k = tid - e * max_cp
 
     if k == 0:
-        # The set's own valid / generation (roadmap PR14): the ring's, written with it.
+        # The set's own valid / generation: the ring's, written with it.
         out_valid[e] = valid[e]
         if has_gen != 0:
             out_generation[e] = generation[e]

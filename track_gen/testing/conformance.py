@@ -217,7 +217,7 @@ __all__ = [
     "check_stage",
 ]
 
-# The BOUNDED / HOST checks (roadmap PR12): not applicable to most units (skipped).
+# The BOUNDED / HOST checks: not applicable to most units (skipped).
 _TIERS = ("bounded.absorbing", "bounded.lowering", "host.require_caller_capturable")
 _COMMON = ("determinism", "diversity", "batch_independence", "statelessness",
            "params.per_env") + _TIERS + (
@@ -510,8 +510,8 @@ class _Snapshot:
 
 
 def _attribute_buffers(kind: str, gen) -> list:
-    """``(channel, array)`` of a generator's per-point attribute buffers (roadmap
-    PR13a): a centerline generator's ``raw.z`` / ``raw.half_width`` /
+    """``(channel, array)`` of a generator's per-point attribute buffers:
+    a centerline generator's ``raw.z`` / ``raw.half_width`` /
     ``raw.<pkg>.<name>``, a gate generator's ``anchors.<pkg>.<name>`` (its writes, in
     declaration order); ``[]`` for a stage's pipeline or a legacy spec."""
     from ..plugin.stage import _is_raw_attribute, _is_stage  # noqa: PLC0415
@@ -1099,7 +1099,7 @@ class _DeviceRun:
                         {"valid_fraction": frac}))
         return out
 
-    # -- attributes (roadmap PR13a) -------------------------------------------------------
+    # -- attributes -----------------------------------------------------------------------
     def output_view(self, gen):
         """``output.view``: the unit's pipeline built with ``out=`` the middle view
         ``big.view(1, E + 1)`` of a byte-poisoned result of ``E + 2`` envs (explicit
@@ -1530,7 +1530,7 @@ class _DeviceRun:
         msg = ("hidden state carried between calls: " + _list_text(bad)) if bad else ""
         return ("statelessness", not bad, msg, {})
 
-    # -- 6a. per-env dynamic params (roadmap PR13c) ----------------------------------------
+    # -- 6a. per-env dynamic params --------------------------------------------------------
     def params_per_env(self, gen):
         name = "params.per_env"
         sid = self.unit_id()

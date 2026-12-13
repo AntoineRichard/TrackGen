@@ -85,8 +85,8 @@ def test_half_width_reaches_the_width_stage_only():
                       ("validity", StageRef("validity", "default",
                                             params={"half_width": 0.2}))):
         with pytest.raises(PlanError, match=rf"stage '{slot}' \({ref.kind}.{ref.name}\): "
-                                            rf"half_width is no longer a "
-                                            rf"{ref.kind}.{ref.name} param \(0.2.0.dev4\)"):
+                                            rf"half_width is not a "
+                                            rf"{ref.kind}.{ref.name} param"):
             build(_spec().replace(slot, ref), seeds=1)
     with pytest.raises(ValueError, match=r"width: width.constant sets half_width=0.2 but "
                                          r"half_width=0.1; pass half_width=0.2"):

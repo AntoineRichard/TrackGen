@@ -33,7 +33,7 @@ angle sort, closed Catmull-Rom, arc resample, self-intersections, straight-polyl
 fallback, fill); the angle sort runs the ``ops.angle_sort`` kernel with the legacy
 one-point count floor.
 
-Roadmap PR13c: the registered ``"hull"`` generator is the :class:`Hull` Stage, whose
+The registered ``"hull"`` generator is the :class:`Hull` Stage, whose
 ``hull_displacement`` is dynamic (a per-env array, :func:`_midpoint_displace_dyn_k`);
 the private :func:`_enqueue_hull` core launches its per-env array-reading kernel.
 """
@@ -77,7 +77,7 @@ def _midpoint_displace_dyn_k(
     out_aug: wp.array(dtype=wp.vec2f),
     out_count: wp.array(dtype=wp.int32),
 ):
-    # _midpoint_displace_k with the displacement read per env (roadmap PR13c): loaded once,
+    # _midpoint_displace_k with the displacement read per env: loaded once,
     # clamped to the declared [0, 1] by comparisons (NaN and every in-range value, signed
     # zeros included, pass bit for bit), then the scalar kernel's body verbatim.
     e = wp.tid()
@@ -166,7 +166,7 @@ class HullScratch:
         self.arc_co = arc_co
 
 
-#: The dynamic fields of the Hull Stage (roadmap PR13c).
+#: The dynamic fields of the Hull Stage.
 _DYNAMIC = ("min_num_points", "hull_displacement", "size")
 
 
@@ -266,8 +266,8 @@ class Hull(Stage):
     """``"hull"``: the convex-hull + midpoint-displacement track generator
     as a ``kind="generator"`` Stage.
     ``hull_displacement`` is dynamic: a per-env array read by
-    :func:`_midpoint_displace_dyn_k`, clamped to ``[0, 1]`` at use. Roadmap PR13d:
-    ``min_num_points`` (int32) and ``size`` too."""
+    :func:`_midpoint_displace_dyn_k`, clamped to ``[0, 1]`` at use;
+    ``min_num_points`` (int32) and ``size`` are dynamic too."""
 
     kind = "generator"
     name = "hull"

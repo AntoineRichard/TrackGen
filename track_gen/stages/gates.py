@@ -6,17 +6,14 @@ A gate :class:`~track_gen.pipeline.Program` (``BatchSpec.max_gates`` set, e.g.
     generator -> order -> [normalize] -> [carry_*] -> gate_relax -> [gate_arclen]
       -> [elevation] -> lift -> [tangents] -> gate_frames -> validity
 
-Roadmap PR13d: ``normalize.extent`` has Params (its dynamic ``size``),
+``normalize.extent`` has Params (its dynamic ``size``),
 ``gate_frames.default``'s ``gate_width`` is dynamic and ``validity.gate_default`` checks
-bar crossings per env (its twins: ``_normalize_extent_to_sized_k``,
-``warp_gate._finalize_frame_dyn_k``, ``warp_gate._finalize_validity_bars_k``; the
-default outputs are byte-identical).
+bar crossings per env (``_normalize_extent_to_sized_k``,
+``warp_gate._finalize_frame_dyn_k``, ``warp_gate._finalize_validity_bars_k``).
 
-Each stage wraps the 0.2.0.dev3 ``warp_gate._run_gate_pipeline`` launches verbatim (the
-same kernels, dims and scalars; three kernels gained trailing input / fail arrays,
-``_finalize_validity_k``'s grade-check wrap is also bounded by ``max_gates`` (the same
-arithmetic for every count <= max_gates), and the extent normalization runs the same arithmetic out of place,
-``_normalize_extent_to_k``), so the default Program is byte-identical to it. The generator is an ``anchors`` Stage
+Each stage wraps the ``warp_gate`` kernels (with grade-check wrap bounded by
+``max_gates`` and out-of-place extent normalization ``_normalize_extent_to_k``).
+The generator is an ``anchors`` Stage
 (``kind="gate_generator"``, ``output="anchors"``: ``anchors.xy`` / ``anchors.count``,
 unordered or generator-ordered), or a centerline generator followed by ``stations``.
 
@@ -82,7 +79,7 @@ def _supported_orderings(registry, name: str) -> "list[str]":
 
 
 # ---------------------------------------------------------------------------------------
-# order: anchors -> gate slots (registry kind; the 0.2.0.dev3 kernels verbatim)
+# order: anchors -> gate slots (registry kind)
 # ---------------------------------------------------------------------------------------
 
 _ORDER_READS = {"anchors": "anchors.xy", "anchor_count": "anchors.count"}
@@ -215,7 +212,7 @@ def _normalize_extent_to_sized_k(
     dst: wp.array(dtype=wp.vec2f),
     size_e: wp.array(dtype=wp.float32),
 ):
-    # Roadmap PR13d: _normalize_extent_to_k to the extent target_extent * size[e] (the
+    # _normalize_extent_to_k scaled to target_extent * size[e] (the
     # per-env size, clamped to SIZE_BOUNDS by comparisons, folded into the finite scalar
     # target before the division; the per-gate arithmetic verbatim).
     e = wp.tid()
@@ -260,8 +257,8 @@ class NormalizeExtent(_Builtin):
     """``normalize.extent``: centre each env's gates and scale them to the extent
     ``BatchSpec.scale * TARGET_EXTENT * size[e]`` (a rewrite of ``gates.xy``, one
     out-of-place launch); the gate preset adds it after the order of a generator whose
-    ``preferred["normalize"]`` is ``"extent"`` (polar, checkpoint, voronoi). Roadmap
-    PR13d: its dynamic ``size`` (``normalize.size``, default 1: unchanged bytes) is the
+    ``preferred["normalize"]`` is ``"extent"`` (polar, checkpoint, voronoi). Its
+    dynamic ``size`` (``normalize.size``, default 1: unchanged bytes) is the
     course size of those gate generators."""
 
     kind = "normalize"
@@ -574,7 +571,7 @@ class GateFramesDefault(_Frames):
     """``gate_frames.default``: unit tangent, pose forward, orientation (yaw only or
     full tangent), ``half_size = 0.5 * gate_width`` and the bar endpoints; NaN padding
     (rewrites ``gates.position`` / ``gates.tangent``). Counts frame fallbacks per env
-    into the ``fallbacks`` scratch (``GateGenerator.frame_fallbacks``). Roadmap PR13d:
+    into the ``fallbacks`` scratch (``GateGenerator.frame_fallbacks``).
     ``gate_width`` is dynamic (per env, clamped to ``>= 0`` at use:
     ``_finalize_frame_dyn_k``)."""
 
@@ -627,10 +624,10 @@ class GateValidityDefault(_Builtin):
     (``GATE_FAIL_BITS``: count, finite, tangent, spacing, crossing, grade). It starts
     ``valid.fail``, so it comes before any plugin check.
 
-    Roadmap PR13d: the bar-crossing check runs per env, for every env with a real gate of
+    The bar-crossing check runs per env, for every env with a real gate of
     non-zero ``half_size`` (``_finalize_validity_bars_k``: the bars of a run-time
-    ``gate_frames.gate_width`` and posed gates alike), deciding exactly as the PR11
-    kernel with the crossing check on (a zero-width bar never crosses)."""
+    ``gate_frames.gate_width`` and posed gates alike), checking bar crossings when
+    enabled (a zero-width bar never crosses)."""
 
     kind = "validity"
     name = "gate_default"
@@ -735,7 +732,7 @@ def _stations_ex_k(xy: wp.array(dtype=wp.vec2f), z: wp.array(dtype=wp.float32),
                    out: wp.array(dtype=wp.vec2f), out_count: wp.array(dtype=wp.int32),
                    i0: wp.array(dtype=wp.int32), i1: wp.array(dtype=wp.int32),
                    frac: wp.array(dtype=wp.float32)):
-    # _stations_k (roadmap PR13a) that also writes the station tables (the GLOBAL source
+    # _stations_k variant that also writes the station tables (the GLOBAL source
     # indices of the segment ends and the fraction along it) for the carries. use_z == 0
     # is _stations_k's plan-view code verbatim (byte-equal anchors); use_z != 0 spaces
     # the stations in 3D arc length (segment length sqrt(dx^2 + dy^2 + dz^2), the

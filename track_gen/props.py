@@ -111,7 +111,7 @@ def _scan_boundary_k(
     out_step: wp.array(dtype=wp.float32),
     out_truncated: wp.array(dtype=wp.int32),
 ):
-    """Also launched by ``_src/checkpoints.py`` (CheckpointSampler) — keep the
+    """Also launched by ``track_gen/checkpoints.py`` (CheckpointSampler) — keep the
     signature and snap semantics in sync. Arc lengths are the true 3D segment
     lengths of the (possibly lifted) polyline; on the flat z = 0 pipeline this
     is identical to the xy length (z contributes 0 to every sum). An invalid env

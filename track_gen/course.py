@@ -1002,7 +1002,7 @@ class Course:
             sub = {k: v for k, v in given.items() if k in routes}
             _route(c, sub)                      # validate every route before binding
             plan.append((c, routes, sub))
-        # The rebind-after-capture probes (roadmap PR14) of every component and its
+        # The rebind-after-capture probes of every component and its
         # utility: a rebind clears them; a refused bind restores them with the arrays.
         armed = [(o, o._recorded) for c, _, _ in plan
                  for o in (c, getattr(c, "utility", None))

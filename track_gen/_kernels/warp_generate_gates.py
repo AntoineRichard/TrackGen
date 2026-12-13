@@ -6,7 +6,7 @@ corner/point draw for the same seed. Both are ``gate_generator`` Stages
 (``output="anchors"``): they write an UNORDERED anchor cloud
 (``anchors.xy``, ``max_num_points`` rows per env, and ``anchors.count``); the gate
 pipeline orders it (``order.ccw`` by default; ``order.raw`` is excluded: a cloud has no
-loop order). Roadmap PR13d: their dynamic ``size`` multiplies the anchor grid after
+loop order). Their dynamic ``size`` multiplies the anchor grid after
 ``scale`` (``ops.sample_grid_points(..., size=)``); ``min_num_points`` stays static (it is
 the gate count capacity, ``min_gates``).
 """

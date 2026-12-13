@@ -376,7 +376,7 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
                 f"not open to plugins)")
         # A gate Program's stage before a later anchors producer (a stations stage)
         # runs on the centerline; without any anchors producer every stage is a gate
-        # one (the PR11 rewiring, and its hints).
+        # one (gate-pipeline rewiring and its hints).
         centerline = gate and not anchored and any(
             r.kind == "stations" for r in spec.stages[i + 1:])
         ports = _effective_ports(cls, ref, gate and not centerline)
@@ -385,8 +385,8 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
         if cls in (Xpbd, OffsetDefault, ValidityDefault) and \
                 isinstance(ref.params, _MappingABC) and "half_width" in ref.params:
             raise PlanError(
-                f"{_label(ref)}: half_width is no longer a {ref.kind}.{ref.name} param "
-                f"(0.2.0.dev4): the half-width is cl.half_width, written by the width "
+                f"{_label(ref)}: half_width is not a {ref.kind}.{ref.name} param: "
+                f"the half-width is cl.half_width, written by the width "
                 f"stage (presets.track(half_width=...) / width.constant)")
         params = _coerce(cls.Params, ref.params, what=_label(ref), label="params")
         params.validate(slot_layout)
@@ -475,7 +475,7 @@ def _check_gate_plan(spec, slots, registry) -> int:
                 raise PlanError(f"{_label(s.ref)} carries {what} by anchor "
                                 f"index, which needs order.raw; stage {o.id!r} is "
                                 f"{o.ref.kind}.{o.ref.name} (it permutes the anchors)")
-    # Roadmap PR13d: validity.gate_default checks the bars of every env that has one
+    # validity.gate_default checks the bars of every env that has one
     # using the actual per-gate half sizes.
     return A
 
@@ -589,7 +589,7 @@ def _slot_info(s, cap, binding, dev):
 def _missing_hint(ch: str, s: _Slot, slots, gate: bool) -> str:
     """A hint for the common mistakes behind a read nobody wrote."""
     if ch == "cl.half_width":
-        return ("; the width stage runs before relax since 0.2.0.dev4 (generator, "
+        return ("; the width stage must run before relax (generator, "
                 "resample, width, relax, uniform, ...): move it, or insert "
                 "StageRef('width', 'constant') before 'relax'")
     if ch in ("gates.cum", "gates.perim"):
@@ -1191,7 +1191,7 @@ def _stage_bounds(slot, drawn_for) -> dict:
     return {**_instance_bounds(slot.params), **(_draw_bounds(slot, drawn_for) or {})}
 
 
-#: Roadmap PR13d: the hint of ``generator.size`` on a gate generator whose gates a
+#: Hint for ``generator.size`` on a gate generator whose gates a
 #: ``normalize.extent`` stage re-normalizes (its size is the normalize stage's).
 _RENORMALIZED_HINT = ("this gate generator is re-normalized by normalize.extent: use "
                       "normalize.size")
@@ -1212,7 +1212,7 @@ def _stage_hints(slot, slots) -> dict:
 
 
 def _check_renormalized_size(slots, draws) -> None:
-    """Roadmap PR13d: one build-time ``UserWarning`` when a gate generator that declares
+    """Emit one build-time ``UserWarning`` when a gate generator that declares
     ``size`` but whose gates ``normalize.extent`` re-normalizes gets a ``generator.size``
     randomizer or a construction value other than 1: the normalization rescales its
     gates to ``normalize.size``, so its own size has no effect (beyond rounding). A
@@ -1239,7 +1239,7 @@ def _check_renormalized_size(slots, draws) -> None:
 
 
 def _check_size_truncation(spec, slots, draws) -> None:
-    """Roadmap PR13d: one build-time ``UserWarning`` when the centerline generator's
+    """Emit one build-time ``UserWarning`` when the centerline generator's
     ``size`` (a randomizer's ``hi``, else a construction value other than 1) exceeds
     ``(n_max - 1) * spacing / L_nom``, ``L_nom`` the generator's nominal maximum raw
     perimeter at size 1 (the built-ins' private ``_nominal_perimeter(scale, drawn)``:

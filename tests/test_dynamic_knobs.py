@@ -1080,16 +1080,16 @@ def test_repulsive_and_the_default_gates_gain_exactly_the_pr13d_latches():
      r"BezierParams\.handle_clamp_frac must be in \[0\.0, inf\], got -0\.5"),
     (dict(generator="hull", hull_displacement=1.5),
      r"HullParams\.hull_displacement must be in \[0\.0, 1\.0\], got 1\.5"),
-    # The polar break names the 0.2.0.dev4 clamp and the value giving its output.
+    # The polar bounds hint at the nearest valid boundary value.
     (dict(generator="polar", polar_radial_jitter=0.9),
-     r"^polar_radial_jitter must be in \[0, 0\.85\], got 0\.9 \(0\.2\.0\.dev4 clamped it "
-     r"to that range: set polar_radial_jitter=0\.85 for the same output\)$"),
+     r"^polar_radial_jitter must be in \[0, 0\.85\], got 0\.9 \(set "
+     r"polar_radial_jitter=0\.85 to clamp to the valid range\)$"),
     (dict(generator="polar", polar_angular_jitter=0.5),
-     r"^polar_angular_jitter must be in \[0, 0\.45\], got 0\.5 \(0\.2\.0\.dev4 clamped "
-     r"it to that range: set polar_angular_jitter=0\.45 for the same output\)$"),
+     r"^polar_angular_jitter must be in \[0, 0\.45\], got 0\.5 \(set "
+     r"polar_angular_jitter=0\.45 to clamp to the valid range\)$"),
     (dict(generator="polar", polar_radial_jitter=-0.1),
      r"^polar_radial_jitter must be in \[0, 0\.85\], got -0\.1 \(.*set "
-     r"polar_radial_jitter=0\.0 for the same output\)$"),
+     r"polar_radial_jitter=0\.0 to clamp to the valid range\)$"),
     (dict(generator="polar", polar_radial_jitter=True),
      r"PolarParams\.polar_radial_jitter is dynamic and must be a real number, got True"),
     (dict(generator="voronoi", voronoi_radial_variation=0.9),
@@ -1118,8 +1118,7 @@ def test_newly_rejected_values_raise_at_construction(kw, match):
 
 def test_gate_bounds_and_elevation_bounds():
     with pytest.raises(ValueError, match=r"^polar_radial_jitter must be in \[0, 0\.85\], "
-                                         r"got 0\.95 \(0\.2\.0\.dev4 clamped it to that "
-                                         r"range: set polar_radial_jitter=0\.85"):
+                                         r"got 0\.95 \(set polar_radial_jitter=0\.85"):
         GateGenerator(_gspec(generator="polar", polar_radial_jitter=0.95), _rng())
     # ... and the dev4 clamp value itself gives the same gates as before.
     GateGenerator(_gspec(generator="polar", polar_angular_jitter=0.45), _rng())

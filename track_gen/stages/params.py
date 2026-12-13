@@ -321,7 +321,7 @@ class LiftFlatParams(_BuiltinParams):
 
 
 # ---------------------------------------------------------------------------------------
-# The gate pipeline (roadmap PR11)
+# The gate pipeline
 # ---------------------------------------------------------------------------------------
 
 def _f32_distance(gate_radius) -> float:

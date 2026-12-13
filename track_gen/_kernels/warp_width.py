@@ -2,8 +2,7 @@
 
 The track pipeline's per-point half-width is the channel ``cl.half_width``. At constant
 width (``width.constant``, whose version the planner records constant) the consumers run
-TrackGen's original kernels with the value as a host scalar, byte-identical to
-0.2.0.dev3 (an in-kernel float32 XPBD target is not bit-exact against the host-double
+TrackGen's scalar-width kernels with the value as a host scalar (an in-kernel float32 XPBD target is not bit-exact against the host-double
 scalars those kernels take, so the choice is made at plan time). Any other width runs
 the kernels here, which read the channel per point:
 

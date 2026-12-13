@@ -140,7 +140,7 @@ def _select_anchor_sites_dyn_k(
     used: wp.array(dtype=wp.int32),
 ):
     # _select_anchor_sites_k with the radial variation / angular jitter read per env
-    # (roadmap PR13c): each loaded once and clamped to its declared bounds by comparisons
+    # Per-env dynamic jitters: each loaded once and clamped to its declared bounds by comparisons
     # (NaN and every in-range value pass bit for bit), then the scalar kernel's body.
     e = wp.tid()
     radial_variation = rv_e[e]
@@ -315,7 +315,7 @@ def select_voronoi_anchors_per_env(ctx: "LaunchContext", seeds: wp.array,
     ])
 
 
-#: The dynamic fields of the Voronoi Stage (roadmap PR13c), in Params order.
+#: The dynamic fields of the Voronoi Stage, in Params order.
 _DYNAMIC = ("voronoi_radial_variation", "voronoi_angular_jitter", "size")
 
 

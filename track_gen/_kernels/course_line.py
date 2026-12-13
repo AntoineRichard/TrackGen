@@ -55,7 +55,7 @@ def _sample_line_k(
     e = tid // n_max
     j = tid - e * n_max
     if j == 0:
-        # The line's own generation (roadmap PR14): the gates' it was built from.
+        # The line's own generation: the gates' it was built from.
         if has_gen != 0:
             generation[e] = gate_generation[e]
         else:

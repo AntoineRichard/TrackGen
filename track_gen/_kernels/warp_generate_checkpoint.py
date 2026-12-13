@@ -93,8 +93,8 @@ def _sample_checkpoints_dyn_k(
     base_radius: float,
     checkpoints: wp.array(dtype=wp.vec2f),
 ):
-    # _sample_checkpoints_k with the radius fraction / angle jitter read per env (roadmap
-    # PR13c): each loaded once and clamped to its declared [0, 1] by comparisons (NaN and
+    # _sample_checkpoints_k with the radius fraction / angle jitter read per env:
+    # each loaded once and clamped to its declared [0, 1] by comparisons (NaN and
     # every in-range value pass bit for bit), then the scalar kernel's body verbatim.
     slot_id = wp.tid()
     e = slot_id // K
@@ -129,7 +129,7 @@ def _steer_dyn_k(
     lookahead: float,
     path: wp.array(dtype=wp.vec2f),
 ):
-    # _steer_k with the turn rate read per env (roadmap PR13c; the env of slot e*K + k is
+    # _steer_k with the turn rate read per env (the env of slot e*K + k is
     # slot // K): loaded once and clamped to its declared [0, pi] by comparisons, then the
     # scalar kernel's body verbatim (the steering gain and lookahead stay host scalars).
     slot_id = wp.tid()
@@ -484,7 +484,7 @@ def sample_checkpoint_rings_per_env(ctx: "LaunchContext", seeds: wp.array, K: in
                [seeds, K, int(C), radius_min_frac, angle_jitter, float(base_radius), out])
 
 
-#: The dynamic fields of the Checkpoint Stage (roadmap PR13c), in Params order.
+#: The dynamic fields of the Checkpoint Stage, in Params order.
 _DYNAMIC = ("checkpoint_radius_min_frac", "checkpoint_angle_jitter", "checkpoint_turn_rate",
             "size")
 

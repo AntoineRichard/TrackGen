@@ -34,7 +34,7 @@ def register(reg) -> None:
     warp_generate_voronoi.register(reg)      # "voronoi"
     warp_generate_checkpoint.register(reg)   # "checkpoint"
     warp_generate_repulsive.register(reg)    # "repulsive"
-    # Roadmap PR13b: ingestion of caller-provided centerlines, built from the public
+    # Ingestion of caller-provided centerlines, built from the public
     # plugin surface only (the same register(reg) a third party writes).
     external.register(reg)                   # "external"
 
@@ -45,5 +45,5 @@ def register(reg) -> None:
     warp_generate_checkpoint_gates.register(reg)   # "checkpoint"
 
     # The track-pipeline stages open to plugins (kinds "relax", "width", "elevation",
-    # "validity", "order", "stations"; roadmap PR10b/PR11).
+    # "validity", "order", "stations").
     register_builtins(reg)

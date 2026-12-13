@@ -115,7 +115,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
         arr = getattr(result, field, None)
         if ch is not None and arr is not None:
             bound[ch] = arr
-    # out.attributes (roadmap PR13b): a key is bound iff this Program exports its family
+    # out.attributes: a key is bound iff this Program exports its family
     # (decided at the final write of its result-domain channel, where the export is
     # fixed); every other key is filled once with its padding below and never written.
     out_attrs = dict(getattr(out, "attributes", None) or {}) if out is not None else {}
@@ -229,7 +229,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
         scratch[s.id] = {k[len(prefix):] if k.startswith(prefix) else k: v
                          for k, v in b._scratch.items()}
 
-    # -- 7b: the exported attributes (roadmap PR13a) ------------------------------------
+    # -- 7b: the exported attributes ----------------------------------------------------
     attributes, attribute_info = _result_attributes(plan, kind)
     if out is None and hasattr(result, "attributes"):
         result.attributes = types.MappingProxyType(dict(attributes))
@@ -237,7 +237,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
     # current stream, which the warm-up waits on), never written again. Only on a VIEW
     # of a larger result (a mixed batch, where another generator may export the key):
     # on the whole of its allocation nobody else writes it, so an unexported key is
-    # refused as in 0.2.0.dev4 (a typo must not silently NaN-fill the caller's buffer).
+    # refused on whole results (a typo must not silently NaN-fill the caller's buffer).
     unbound = sorted(k for k in out_attrs if f"{kind.domain}.{k}" not in plan.bound_used)
     if unbound and not _is_partial(out):
         raise ValueError(f"out.attributes[{unbound[0]!r}]: this pipeline does not export "
