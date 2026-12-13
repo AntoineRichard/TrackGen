@@ -211,7 +211,7 @@ def test_types_module_has_no_intra_package_imports():
 
     src = open(t.__file__).read()
     for forbidden in ("from .track_generator", "from .warp_pipeline",
-                      "from .warp_relax", "from .rng_utils", "from .rng_kernels"):
+                      "from .warp_relax", "from .rng_utils"):
         assert forbidden not in src, f"types.py must not contain '{forbidden}'"
 
 

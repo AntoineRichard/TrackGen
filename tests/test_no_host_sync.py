@@ -36,7 +36,6 @@ from tests._reference_generators import _legacy_inflate
 from track_gen import Layout, localize, presets, tools
 from track_gen._types import runtime
 from track_gen._kernels import (
-    rng_kernels,
     warp_gate,
     warp_generate,
     warp_generate_checkpoint,
@@ -436,41 +435,15 @@ def _seed_state():
     return hot
 
 
-def _rng_sample_out():
-    # Every sampler (scalar and tensorized bounds, 1-D/2-D/3-D outputs, all and
-    # partial ids) into preallocated out= buffers, plus both reseed forms.
+def _rng_set_seeds():
+    # Both full and partial-ids in-place reseed forms.
     rng = _rng()
     ids = _i32([1])
-    f32 = lambda n: wp.array(np.full(n, 0.5, np.float32), dtype=wp.float32, device=DEV)  # noqa: E731
-    i32 = lambda n, v: wp.array(np.full(n, v, np.int32), dtype=wp.int32, device=DEV)  # noqa: E731
-    calls = []
-    for shape in ((1,), (3,), (2, 3)):
-        for sel in (None, ids):
-            n = E if sel is None else 1
-            kshape = (n,) if shape[0] == 1 else (n,) + shape
-
-            def buf(dtype, _k=kshape):
-                return wp.empty(_k, dtype=dtype, device=DEV)
-            calls += [
-                (rng.sample_uniform_warp, (0.0, 1.0, shape), sel, buf(wp.float32)),
-                (rng.sample_uniform_warp, (f32(n), f32(n), shape), sel, buf(wp.float32)),
-                (rng.sample_sign_warp, ("int", shape), sel, buf(wp.int32)),
-                (rng.sample_sign_warp, ("float", shape), sel, buf(wp.float32)),
-                (rng.sample_integer_warp, (0, 5, shape), sel, buf(wp.int32)),
-                (rng.sample_integer_warp, (i32(n, 0), i32(n, 5), shape), sel, buf(wp.int32)),
-                (rng.sample_normal_warp, (0.0, 1.0, shape), sel, buf(wp.float32)),
-                (rng.sample_normal_warp, (f32(n), f32(n), shape), sel, buf(wp.float32)),
-                (rng.sample_poisson_warp, (2.0, shape), sel, buf(wp.int32)),
-                (rng.sample_poisson_warp, (f32(n), shape), sel, buf(wp.int32)),
-                (rng.sample_quaternion_warp, (shape,), sel, buf(wp.quatf)),
-            ]
     seeds, sub = _i32([5, 6]), _i32([8])
 
     def hot():
         rng.set_seeds_warp(seeds, None)
         rng.set_seeds_warp(sub, ids)
-        for fn, args, sel, out in calls:
-            assert fn(*args, ids=sel, out=out) is out
     return hot
 
 
@@ -940,7 +913,7 @@ DRIVERS = {
                                                       frame_thickness=0.02,
                                                       frame_depth=0.02),
     "seed_state": _seed_state,
-    "rng[sample_out]": _rng_sample_out,
+    "rng[set_seeds]": _rng_set_seeds,
     "wrappers[geometry]": _geometry_wrappers,
     "wrappers[inflate_fixed_n]": _inflate_fixed_n,
     "wrappers[legacy_pipeline]": _legacy_pipeline_wrappers,
@@ -982,8 +955,8 @@ _PIPELINE_MODULES = (
     warp_generate_repulsive, warp_generate_voronoi, warp_generate_gates,
     warp_generate_checkpoint_gates, warp_generate_polar_gates,
     warp_generate_voronoi_gates,
-    # not pipeline stages, but hot paths with module-level wrappers too (PR4)
-    rng_kernels, seeds_mod, reduce_mod,
+    # not pipeline stages, but hot paths with module-level wrappers too
+    seeds_mod, reduce_mod,
     # the public track_gen.ops primitives (PR7); ops.fill is shadowed by the function
     *(importlib.import_module(f"track_gen.ops.{m}")
       for m in ("check", "resample", "geometry", "sampling", "curves", "fill")),

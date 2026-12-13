@@ -6,13 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 import torch
-import warp as wp
 from scipy.special import binom
-
-
-def _ids_to_warp(ids: torch.Tensor) -> wp.array:
-    """Convert a torch ids tensor to a wp.array of int32, usable by the _warp samplers."""
-    return wp.from_torch(ids.to(torch.int32), dtype=wp.int32)
 
 from .geometry import arc_length_resample, ccw_sort_count, safe_normalize, self_intersections, turning_number
 
@@ -61,6 +55,7 @@ class BezierCenterlineGenerator(CenterlineGenerator):
         self.config = config
         self.rng = rng
         self.device = config.device
+        self._env_rngs: dict[int, tuple[int, np.random.Generator]] = {}
 
         # p maps edginess into [0, 1]; it weights the outgoing vs incoming edge direction.
         # This is the vertex_tangents blend weight, NOT the Fourier decay exponent.
@@ -75,18 +70,42 @@ class BezierCenterlineGenerator(CenterlineGenerator):
         self.bernstein_2 = torch.tensor(bernstein(3, 2, t), device=self.device, dtype=torch.float32)
         self.bernstein_3 = torch.tensor(bernstein(3, 3, t), device=self.device, dtype=torch.float32)
 
+    def _rng_for_env(self, env_id: int, seeds_np: np.ndarray) -> np.random.Generator:
+        seed = int(seeds_np[env_id])
+        cached = self._env_rngs.get(env_id)
+        if cached is None or cached[0] != seed:
+            gen = np.random.default_rng(seed & 0xFFFFFFFF)
+            self._env_rngs[env_id] = (seed, gen)
+            return gen
+        return cached[1]
+
+    def _draw_uniform(self, low: float, high: float, shape: tuple[int, ...], ids: torch.Tensor) -> torch.Tensor:
+        seeds_np = self.rng.seeds_warp.numpy()
+        id_list = [int(i) for i in ids.detach().cpu().tolist()]
+        draws = [
+            self._rng_for_env(i, seeds_np).uniform(low, high, size=shape).astype(np.float32)
+            for i in id_list
+        ]
+        arr = np.stack(draws, axis=0) if draws else np.empty((0, *shape), dtype=np.float32)
+        return torch.from_numpy(arr).to(device=self.device, dtype=torch.float32)
+
+    def _draw_integers(self, low: int, high: int, ids: torch.Tensor) -> torch.Tensor:
+        seeds_np = self.rng.seeds_warp.numpy()
+        id_list = [int(i) for i in ids.detach().cpu().tolist()]
+        draws = [int(self._rng_for_env(i, seeds_np).integers(low, high)) for i in id_list]
+        return torch.tensor(draws, device=self.device, dtype=torch.long)
+
     def _sample_cell_indices(self, ids: torch.Tensor) -> torch.Tensor:
         """Per-env uniform subset (without replacement) of grid cell indices.
 
         Draws num_cells**2 i.i.d. uniforms per env; the indices of the max_num_points
-        largest are a uniform k-subset without replacement (top-k trick). Device-resident,
-        per-env seeded -- replaces the old numpy rng.choice host-sync path.
+        largest are a uniform k-subset without replacement (top-k trick).
 
         Returns:
             [E, max_num_points] long tensor of cell indices in [0, num_cells**2).
         """
         n = self.num_cells * self.num_cells
-        u = wp.to_torch(self.rng.sample_uniform_warp(0.0, 1.0, (n,), ids=_ids_to_warp(ids)))  # [E, n]
+        u = self._draw_uniform(0.0, 1.0, (n,), ids)  # [E, n]
         cell_idxs = u.topk(self.config.max_num_points, dim=1).indices  # [E, max_num_points]
         return cell_idxs.long()
 
@@ -100,7 +119,7 @@ class BezierCenterlineGenerator(CenterlineGenerator):
         x = (cell_idxs % self.num_cells).float()
         y = (cell_idxs // self.num_cells).float()
         # Per-corner uniform noise in [-0.5, 0.5) makes the discrete grid continuous.
-        noise = wp.to_torch(self.rng.sample_uniform_warp(-0.5, 0.5, (self.config.max_num_points, 2), ids=_ids_to_warp(ids)))
+        noise = self._draw_uniform(-0.5, 0.5, (self.config.max_num_points, 2), ids)
         xy = torch.stack([x, y], dim=2) * (self.config.min_point_distance * 2.0) + noise
         return xy * self.config.scale
 
@@ -122,13 +141,11 @@ class BezierCenterlineGenerator(CenterlineGenerator):
         E, P, _ = points.shape
 
         # Per-env corner count in [min_num_points, max_num_points] (inclusive).
-        # sample_integer_torch samples in [low, high); high = max+1 for an inclusive upper bound.
-        count = wp.to_torch(self.rng.sample_integer_warp(
+        count = self._draw_integers(
             self.config.min_num_points,
             self.config.max_num_points + 1,
-            (1,),
-            ids=_ids_to_warp(ids),
-        )).view(E).long()
+            ids,
+        ).view(E)
         count = count.clamp(max=P)
 
         pruned = ccw_sort_count(points, count)  # sort first `count` about own centroid; NaN tail

@@ -478,7 +478,7 @@ def test_advance_paths_do_not_allocate(monkeypatch):
 
 
 # ---------------------------------------------------------------------------------------
-# PerEnvSeededRNG: the set_seeds_warp mirror fix and out= sampling
+# PerEnvSeededRNG: allocation-free in-place set_seeds_warp (full and partial ids)
 # ---------------------------------------------------------------------------------------
 
 def _forbid_allocation(mp):
@@ -491,89 +491,18 @@ def _forbid_allocation(mp):
         mp.setattr(wp, name, trip(name))
 
 
-def test_reseed_survives_a_later_partial_ids_sample():
+def test_set_seeds_warp_full_and_partial_ids_are_allocation_free():
     rng = _rng(11)
-    rng.sample_uniform_warp(0.0, 1.0, (3,))               # move the states on
-    new = _i32([50, 60, 70, 80])
-    rng.set_seeds_warp(new, None)
-    reseeded = rng.states_warp.numpy().copy()
-    np.testing.assert_array_equal(reseeded, PerEnvSeededRNG(
-        seeds=_i32([50, 60, 70, 80]), num_envs=E, device=DEV).states_warp.numpy())
-    rng.sample_uniform_warp(0.0, 1.0, (1,), ids=_i32([0]))  # touch env 0 only
-    after = rng.states_warp.numpy()
-    np.testing.assert_array_equal(after[1:], reseeded[1:],
-                                  err_msg="a partial-ids sample reverted the reseed")
-    # a partial reseed survives a sample of another env too
-    rng.set_seeds_warp(_i32([99]), _i32([2]))
-    env2 = rng.states_warp.numpy()[2]
-    rng.sample_normal_warp(0.0, 1.0, (1,), ids=_i32([1]))
-    assert rng.states_warp.numpy()[2] == env2
-    np.testing.assert_array_equal(rng.seeds_warp.numpy(), [50, 60, 99, 80])
-
-
-_SAMPLERS = ("uniform", "uniform_t", "sign_int", "sign_float", "integer", "integer_t",
-             "normal", "normal_t", "poisson", "poisson_t", "quaternion")
-
-
-def _sampler_call(name: str, shape: tuple, n: int):
-    """``(method name, positional args)`` of one sampler case; the tensorized bounds
-    (``*_t``) are ``[n]`` arrays, built here (outside any allocation tripwire)."""
-    def f32(v):
-        return wp.array(np.full(n, v, np.float32), dtype=wp.float32, device=DEV)
-
-    def i32(v):
-        return wp.array(np.full(n, v, np.int32), dtype=wp.int32, device=DEV)
-
-    return {
-        "uniform": ("sample_uniform_warp", (-1.0, 2.0, shape)),
-        "uniform_t": ("sample_uniform_warp", (f32(-1.0), f32(2.0), shape)),
-        "sign_int": ("sample_sign_warp", ("int", shape)),
-        "sign_float": ("sample_sign_warp", ("float", shape)),
-        "integer": ("sample_integer_warp", (0, 10, shape)),
-        "integer_t": ("sample_integer_warp", (i32(0), i32(10), shape)),
-        "normal": ("sample_normal_warp", (0.5, 2.0, shape)),
-        "normal_t": ("sample_normal_warp", (f32(0.5), f32(2.0), shape)),
-        "poisson": ("sample_poisson_warp", (3.0, shape)),
-        "poisson_t": ("sample_poisson_warp", (f32(3.0), shape)),
-        "quaternion": ("sample_quaternion_warp", (shape,)),
-    }[name]
-
-
-@pytest.mark.parametrize("ids", [None, [1, 3]], ids=["all", "partial"])
-@pytest.mark.parametrize("shape", [(1,), (3,), (2, 3)], ids=str)
-@pytest.mark.parametrize("name", _SAMPLERS)
-def test_sample_out_equals_the_allocating_call_and_allocates_nothing(name, shape, ids):
-    a, b = _rng(7), _rng(7)
-    sel = None if ids is None else _i32(ids)
-    meth, args = _sampler_call(name, shape, E if ids is None else len(ids))
-    ref = getattr(a, meth)(*args, ids=sel)
-    out = wp.empty(ref.shape, dtype=ref.dtype, device=DEV)
+    ptr = rng.seeds_warp.ptr
+    full = _i32([50, 60, 70, 80])
+    sub = _i32([99])
+    ids = _i32([2])
     with pytest.MonkeyPatch.context() as mp:
         _forbid_allocation(mp)
-        got = getattr(b, meth)(*args, ids=sel, out=out)
-    assert got is out
-    assert out.numpy().tobytes() == ref.numpy().tobytes()
-    np.testing.assert_array_equal(a.states_warp.numpy(), b.states_warp.numpy())
-    # and again: the states moved on identically
-    ref2 = getattr(a, meth)(*args, ids=sel)
-    assert getattr(b, meth)(*args, ids=sel, out=out) is out
-    assert out.numpy().tobytes() == ref2.numpy().tobytes()
-
-
-@pytest.mark.parametrize("name", _SAMPLERS)
-def test_sample_out_is_validated_before_any_launch(name):
-    r = _rng(7)
-    meth, args = _sampler_call(name, (3,), E)
-    ref = getattr(_rng(7), meth)(*args)
-    states = r.states_warp.numpy().copy()
-    other = wp.float32 if ref.dtype is not wp.float32 else wp.int32
-    for bad in (wp.empty((E, 2), dtype=ref.dtype, device=DEV),
-                wp.empty(ref.shape, dtype=other, device=DEV),
-                wp.empty(E * 3, dtype=ref.dtype, device=DEV),
-                np.zeros(ref.shape)):
-        with pytest.raises(ValueError, match="out"):
-            getattr(r, meth)(*args, out=bad)
-    np.testing.assert_array_equal(r.states_warp.numpy(), states)
+        rng.set_seeds_warp(full, None)
+        rng.set_seeds_warp(sub, ids)
+    assert rng.seeds_warp.ptr == ptr
+    np.testing.assert_array_equal(rng.seeds_warp.numpy(), [50, 60, 99, 80])
 
 
 # ---------------------------------------------------------------------------------------
