@@ -276,9 +276,10 @@ gate. The agent is a sphere, and ``radius`` is its radius.
 
 **Passes follow the shape.** A gate pass counts only when the crossing point lies
 inside *that shape's* opening, so a round gate's opening is round: a crossing through
-the corner of the square that bounds a ``RoundFrame`` is not a pass, and it cannot also
-be a frame hit from the same point. ``Course.gates(collision=tools.GateCollision(...))``
-and ``CourseConfig(gate_shape=...)`` give the shape to the progress component for you.
+the corner of the square that bounds a ``RoundFrame`` lands on the ring, so it scores a
+hit and no pass: there is no pass-plus-hit double count from that point.
+``Course.gates(collision=tools.GateCollision(...))`` and ``CourseConfig(gate_shape=...)``
+give the shape to the progress component for you.
 The test stays a centre-point test: a drone that clips the frame while its centre is
 inside the opening scores both a pass and a hit. On a hand-composed course pass
 ``shape=`` to both components yourself (``tools.Progress(shape=shape)``,
