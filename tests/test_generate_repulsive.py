@@ -20,11 +20,10 @@ pytest.importorskip("warp")
 
 import warp as wp  # noqa: E402
 
-from track_gen._types import TrackGenConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets  # noqa: E402
 from track_gen._kernels import warp_generate_repulsive as rep  # noqa: E402
 from track_gen._types import runtime  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen import PerEnvSeededRNG  # noqa: E402
 from track_gen.testing.contract import no_host_sync  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
 
@@ -32,7 +31,12 @@ from tests.conftest import DEVS  # noqa: E402
 
 # A deliberately small config keeps the O(N^2) host-driven optimizer fast enough to run
 # the structural contract on cpu; the default-config yield/compactness bar runs on cuda.
-_SMALL = dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384, half_width=0.1)
+_SMALL_SPEC = dict(generator_params={"repulsive_stages": (16, 32, 64)}, n_max=384, half_width=0.1)
+
+
+def _rep_view(num_envs: int, dev: str, *, scale: float = 1.0, **params):
+    return rep.Repulsive._run_view(
+        rep.RepulsiveParams(**params), num_envs=num_envs, scale=scale, device=dev)
 
 
 def _compactness(pts: np.ndarray) -> np.ndarray:
@@ -60,7 +64,7 @@ def _sample(seeds: np.ndarray, config, dev: str):
 @pytest.mark.parametrize("dev", DEVS)
 def test_obstacle_layout_deterministic(dev):
     E = 32
-    cfg = TrackGenConfig(generator="repulsive", num_envs=E, device=dev)
+    cfg = _rep_view(E, dev)
     seeds_a = np.arange(E) + 7
     seeds_b = np.arange(E) + 1000  # distinct seeds
 
@@ -242,14 +246,20 @@ def test_repulsive_stride_consistent_minimal_budget(dev):
     the first quarter (env-0 reading four envs' data) with the later envs left as stale zeros.
     """
     E = 8
-    cfg = TrackGenConfig(generator="repulsive", num_envs=E, device=dev,
-                         num_points=64, repulsive_stages=(16, 32, 64), N_max=384,
-                         half_width=0.1, repulsive_grow_mult_min=1.1,
-                         repulsive_grow_mult_max=1.3, repulsive_settle_iters=1)
-    N = int(cfg.num_points)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=1, num_envs=E, device=dev))
+    spec = presets.track(
+        generator="repulsive", num_envs=E, device=dev,
+        n_max=384, half_width=0.1,
+        generator_params={
+            "repulsive_stages": (16, 32, 64),
+            "repulsive_grow_mult_min": 1.1,
+            "repulsive_grow_mult_max": 1.3,
+            "repulsive_settle_iters": 1,
+        },
+    )
+    N = 64
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=1, num_envs=E, device=dev))
     gen.generate(E)
-    c = to_t(gen._scratch.gen_centerline).view(E, N, 2)
+    c = to_t(gen.program.tap("raw.xy")).view(E, N, 2)
     assert c.shape == (E, N, 2)
     assert torch.isfinite(c).all()
     steps = (c[:, 1:] - c[:, :-1]).norm(dim=-1)
@@ -272,10 +282,10 @@ def test_repulsive_default_yield_and_shape_cuda():
     intentional algorithm/default changes rather than a frozen numeric oracle.
     """
     E = 64
-    cfg = TrackGenConfig(generator="repulsive", num_envs=E, device="cuda")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device="cuda"))
+    spec = presets.track(generator="repulsive", num_envs=E, device="cuda")
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device="cuda"))
     track = gen.generate(E)
-    assert gen._graph is not None  # captured (fixed-schedule loop, no host readback)
+    assert gen.graph is not None  # captured (fixed-schedule loop, no host readback)
 
     valid = to_t(track.valid).bool()
     yield_frac = float(valid.float().mean())
@@ -286,23 +296,25 @@ def test_repulsive_default_yield_and_shape_cuda():
     # (measured 53/64) AND independently verify every reported-valid road.
     assert int(valid.sum()) >= 48, f"yield {int(valid.sum())}/64 below the 75% regression gate"
     from tests._repulsive_geometry_reference import minimum_band_gaps
-    sc = {key.rsplit("/", 1)[-1]: value for key, value in gen._scratch.gen.scratch.items()}
+    sc = {key.rsplit("/", 1)[-1]: value for key, value in gen.program._gen_scratch.scratch.items()}
     centers = sc["disc_centers"].numpy().reshape(E, -1, 2)
     radii = sc["disc_radii"].numpy().reshape(E, -1)
-    radius = float(np.float32(rep._RepulsiveScalars(cfg).r_dom))
-    outer = track.outer.numpy().reshape(E, cfg.N_max, 3)[..., :2]
-    inner = track.inner.numpy().reshape(E, cfg.N_max, 3)[..., :2]
+    radius = float(np.float32(rep._RepulsiveScalars(_rep_view(E, "cuda")).r_dom))
+    n_max = int(spec.batch.n_max)
+    outer = track.outer.numpy().reshape(E, n_max, 3)[..., :2]
+    inner = track.inner.numpy().reshape(E, n_max, 3)[..., :2]
     counts = track.count.numpy()
     for e in np.flatnonzero(valid.cpu().numpy()):
         n = int(counts[e])
-        assert 3 <= n <= cfg.N_max
+        assert 3 <= n <= n_max
         disc_gap, wall_gap = minimum_band_gaps(outer[e, :n], inner[e, :n],
                                                centers[e], radii[e], radius)
         assert disc_gap > 1e-5, f"reported-valid env {e} overlaps a disc: gap {disc_gap}"
         assert wall_gap > 1e-5 * max(1., radius), f"reported-valid env {e} escapes the wall"
 
-    N = int(cfg.num_points)
-    gen_center = to_t(gen._scratch.gen_centerline).cpu().numpy().reshape(E, N, 2)
+    raw = gen.program.tap("raw.xy")
+    N = raw.shape[0] // E
+    gen_center = to_t(raw).cpu().numpy().reshape(E, N, 2)
     compactness = _compactness(gen_center)
     # Serpentine/foldy band: well below the round-blob gate (0.85).
     assert float(np.median(compactness)) < 0.85, (
@@ -320,10 +332,10 @@ def test_repulsive_generate_has_no_host_sync_or_readback(monkeypatch):
     of the contract, repulsive's loop never even calls the debug sync that every
     ``ctx.sync()`` funnels into (``runtime._sync``)."""
     E = 4
-    cfg = TrackGenConfig(generator="repulsive", num_envs=E, device="cpu", **_SMALL)
+    cfg = _rep_view(E, "cpu", repulsive_stages=(16, 32, 64))
     scratch = rep._alloc_repulsive_scratch(cfg)
     seeds = wp.array(np.arange(E, dtype=np.int32) + 3, dtype=wp.int32, device="cpu")
-    out = wp.empty(E * int(cfg.num_points), dtype=wp.vec2f, device="cpu")
+    out = wp.empty(E * 64, dtype=wp.vec2f, device="cpu")
     valid = wp.empty(E, dtype=wp.int32, device="cpu")
 
     def forbidden(*args, **kwargs):
@@ -346,13 +358,12 @@ def _grow(seeds: list[int], dev: str = "cpu"):
     """Run the generator through the tail for explicit per-env seeds; return
     (gen_centerline [E,N,2], frozen [E], valid [E]) as numpy arrays."""
     E = len(seeds)
-    cfg = TrackGenConfig(generator="repulsive", num_envs=E, device=dev, **_SMALL)
+    spec = presets.track(generator="repulsive", num_envs=E, device=dev, **_SMALL_SPEC)
     seeds_wp = wp.array(np.asarray(seeds, dtype=np.int32), dtype=wp.int32, device=dev)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds_wp, num_envs=E, device=dev))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds_wp, num_envs=E, device=dev))
     track = gen.generate(E)
-    N = int(cfg.num_points)
-    return (gen._scratch.gen_centerline.numpy().reshape(E, N, 2),
-            gen._scratch.gen.scratch["scratch:generator/frozen"].numpy(),
+    return (gen.program.tap("raw.xy").numpy().reshape(E, 64, 2),
+            gen.program._gen_scratch.scratch["scratch:generator/frozen"].numpy(),
             track.valid.numpy())
 
 

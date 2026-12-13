@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator, ops
+from track_gen import PerEnvSeededRNG, TrackGenerator, ops, presets
 from track_gen._kernels import warp_generate_repulsive as rep
 from tests.conftest import DEVS
 from track_gen.exec import LaunchContext
@@ -24,11 +24,13 @@ def _segment_distances(points, center):
 
 
 def _raw_gaps(gen):
-    raw = gen._scratch.gen_centerline.numpy().reshape(gen.num_envs, -1, 2)
-    scratch = gen._scratch.gen.scratch
+    raw = gen.program.tap("raw.xy").numpy().reshape(gen.num_envs, -1, 2)
+    scratch = gen.program._gen_scratch.scratch
     pts = scratch['scratch:generator/obs_pts'].numpy().reshape(gen.num_envs, -1, 2)
     mass = scratch['scratch:generator/obs_mw'].numpy().reshape(gen.num_envs, -1)
-    domain = rep._RepulsiveScalars(gen.config).r_dom
+    view = rep.Repulsive._run_view(rep.RepulsiveParams(), num_envs=gen.num_envs,
+                                   scale=gen.spec.batch.scale, device=gen.device)
+    domain = rep._RepulsiveScalars(view).r_dom
     gaps = []
     for e, p in enumerate(raw):
         row = [domain - np.linalg.norm(p, axis=1).max()]
@@ -43,10 +45,10 @@ def _raw_gaps(gen):
 
 @pytest.mark.parametrize('tau', [.4, .1])
 def test_seed7_raw_never_silently_crosses_analytic_barriers(tau):
-    cfg = TrackGenConfig(generator='repulsive', device='cpu', num_envs=1,
-                         repulsive_tau=tau, on_invalid='keep')
+    spec = presets.track(generator='repulsive', device='cpu', num_envs=1,
+                         generator_params={'repulsive_tau': tau}, on_invalid='keep')
     seeds = wp.array(np.array([7], dtype=np.int32), dtype=wp.int32, device='cpu')
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=1, device='cpu'))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=1, device='cpu'))
     gen.generate()
     assert min(_raw_gaps(gen)[0]) >= -2e-6
 
@@ -67,8 +69,8 @@ def test_sobolev_metric_has_positive_resolution_normalized_modes_and_no_translat
 @pytest.mark.parametrize('beta', [3., 2.])
 def test_obstacle_force_exponent_must_be_repulsive(beta):
     with pytest.raises(ValueError, match='repulsive_beta must be > repulsive_alpha'):
-        TrackGenerator(TrackGenConfig(generator='repulsive', device='cpu', num_envs=1,
-                                      repulsive_beta=beta))
+        TrackGenerator(presets.track(generator='repulsive', device='cpu', num_envs=1,
+                                     generator_params={'repulsive_beta': beta}))
 
 
 @pytest.mark.parametrize('alpha,beta,match', [(1., 3., 'repulsive_alpha must be > 1'),
@@ -76,14 +78,15 @@ def test_obstacle_force_exponent_must_be_repulsive(beta):
                                              (3., 7., 'repulsive_beta must be < 2')])
 def test_energy_exponents_require_the_supported_sobolev_order(alpha, beta, match):
     with pytest.raises(ValueError, match=match):
-        TrackGenerator(TrackGenConfig(generator='repulsive', device='cpu', num_envs=1,
-                                      repulsive_alpha=alpha, repulsive_beta=beta))
+        TrackGenerator(presets.track(generator='repulsive', device='cpu', num_envs=1,
+                                     generator_params={'repulsive_alpha': alpha,
+                                                       'repulsive_beta': beta}))
 
 
 def test_default_seed7_is_a_usable_finished_road():
-    cfg = TrackGenConfig(generator='repulsive', device='cpu', num_envs=1)
+    spec = presets.track(generator='repulsive', device='cpu', num_envs=1)
     seeds = wp.array(np.array([7], dtype=np.int32), dtype=wp.int32, device='cpu')
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=1, device='cpu'))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=1, device='cpu'))
     track = gen.generate()
     assert track.valid.numpy()[0] == 1, track.fail_mask.numpy()
 
@@ -187,12 +190,13 @@ def test_perimeter_reduction_resolves_float32_coordinate_geometry():
 
 
 def test_feasible_target_reaching_unfrozen_budget_result_is_valid():
-    cfg = TrackGenConfig(generator='repulsive', device='cpu', num_envs=3,
-                         repulsive_grow_mult_min=2., repulsive_grow_mult_max=3.)
+    spec = presets.track(generator='repulsive', device='cpu', num_envs=3,
+                         generator_params={'repulsive_grow_mult_min': 2.,
+                                           'repulsive_grow_mult_max': 3.})
     seeds = wp.array(np.array([7, 23, 41], dtype=np.int32), dtype=wp.int32, device='cpu')
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=3, device='cpu'))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=3, device='cpu'))
     track = gen.generate()
-    assert gen._scratch.gen.scratch['scratch:generator/frozen'].numpy().tolist() == [0, 0, 0]
+    assert gen.program._gen_scratch.scratch['scratch:generator/frozen'].numpy().tolist() == [0, 0, 0]
     assert gen.program.tap('gen.valid').numpy().tolist() == [1, 1, 1]
     assert track.valid.numpy().tolist() == [1, 1, 1]
     assert track.fail_mask.numpy().tolist() == [0, 0, 0]
@@ -283,14 +287,19 @@ def test_stationarity_is_independent_of_tau_and_quantized_proposal_motion():
 
 @pytest.mark.parametrize('dev', DEVS)
 def test_near_circle_length_projection_retains_positive_metric(dev):
-    cfg = TrackGenConfig(generator='repulsive', device=dev, num_envs=2,
-                         num_points=64, repulsive_stages=(64,), half_width=.01,
-                         repulsive_domain_init_ratio=1.15,
-                         repulsive_grow_mult_min=1.0001, repulsive_grow_mult_max=1.001)
+    spec = presets.track(
+        generator='repulsive', device=dev, num_envs=2, half_width=.01,
+        generator_params={
+            'repulsive_stages': (64,),
+            'repulsive_domain_init_ratio': 1.15,
+            'repulsive_grow_mult_min': 1.0001,
+            'repulsive_grow_mult_max': 1.001,
+        },
+    )
     seeds = wp.array(np.array([7, 23], np.int32), dtype=wp.int32, device=dev)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=2, device=dev))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=2, device=dev))
     gen.generate()
-    scratch = gen._scratch.gen.scratch
+    scratch = gen.program._gen_scratch.scratch
     assert scratch['scratch:generator/metric_failed'].numpy().tolist() == [0, 0]
     assert np.isfinite(scratch['scratch:generator/stationarity'].numpy()).all()
 
@@ -342,13 +351,16 @@ def test_high_growth_raw_success_does_not_bypass_finished_band_rejection(on_inva
                    [scratch.disc_centers, scratch.disc_radii, scratch.K, scratch.r_dom, size, barriers])
 
     monkeypatch.setattr(rep, '_generate_repulsive', replay)
-    cfg = TrackGenConfig(generator='repulsive', device=dev, num_envs=1,
-                         half_width=width, spacing=.06, N_max=384,
-                         relax_iters=50, relax_smooth_passes=5, relax_smooth_spacing_iters=10,
-                         repulsive_grow_mult_min=3., repulsive_grow_mult_max=3.5,
-                         on_invalid=on_invalid)
+    spec = presets.track(
+        generator='repulsive', device=dev, num_envs=1,
+        half_width=width, spacing=.06, n_max=384,
+        relax=('xpbd', {'relax_iters': 50, 'relax_smooth_passes': 5,
+                        'relax_smooth_spacing_iters': 10}),
+        generator_params={'repulsive_grow_mult_min': 3., 'repulsive_grow_mult_max': 3.5},
+        on_invalid=on_invalid,
+    )
     seeds = wp.array(np.array([7], np.int32), dtype=wp.int32, device=dev)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=1, device=dev))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=1, device=dev))
     track = gen.generate()
     assert gen.program.tap('gen.valid').numpy().tolist() == [1]
     # The private 2D band survives poison. Independently prove the finished

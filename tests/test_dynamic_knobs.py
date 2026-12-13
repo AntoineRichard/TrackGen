@@ -58,11 +58,12 @@ import numpy as np
 import pytest
 import warp as wp
 
+from tests._legacy_gate_pr11 import RefGateConfig
+from tests._oracle.config import OracleConfig
 from tests._pr13d_delta import (ELEVATION_LATCHES, GENERATOR_LATCHES,
                                 assert_latch_block, gate_latches, latch_dtypes,
                                 pr13d_sequence)
-from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
-                       TrackGenerator)
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator
 from track_gen import plugin
 from track_gen._kernels import builtin_params as bp
 from track_gen._kernels import warp_generate as wg_bezier
@@ -73,8 +74,8 @@ from track_gen._kernels import warp_generate_voronoi as wg_voronoi
 from track_gen._kernels import warp_pipeline, warp_zprofile
 from track_gen._kernels.builtin_stage import run_view
 from track_gen.exec import LaunchContext
-from track_gen.pipeline import PlanError, StageRef, build, legacy, presets
-from track_gen.plugin import GeneratorSpec, registry
+from track_gen.pipeline import PlanError, StageRef, build, presets
+from track_gen.plugin import registry
 from track_gen.plugin.params import _DynamicField, _fields, _static_view
 from track_gen.plugin.stage import _is_stage
 from track_gen.stages.track import _zcfg
@@ -222,12 +223,56 @@ def _differs(a: dict, b: dict) -> bool:
     return any(x.tobytes() != b[k].tobytes() for k, x in a.items())
 
 
-def _tcfg(**kw) -> TrackGenConfig:
-    return TrackGenConfig(device=DEV, num_envs=E, **kw)
+_Z_KEYS = frozenset({"z_base", "z_min", "z_max", "z_max_step", "z_control_points",
+                     "z_noise_amplitude", "z_noise_harmonics"})
+_TRACK_CORE_KEYS = frozenset({"generator", "scale", "num_points", "n_max", "half_width",
+                              "on_invalid", "size", "generator_params", "checks"})
+_GATE_CORE_KEYS = frozenset({"generator", "scale", "max_gates", "min_gates", "gate_radius",
+                             "gate_width", "gate_solve_iters", "gate_align", "on_invalid",
+                             "size", "generator_params", "order"})
 
 
-def _gcfg(**kw) -> GateGenConfig:
-    return GateGenConfig(device=DEV, num_envs=E, **kw)
+def _tspec(**kw):
+    kw = dict(kw)
+    if "N_max" in kw:
+        kw["n_max"] = kw.pop("N_max")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    z_valid_grade = kw.pop("z_valid_grade", None)
+    core = {k: kw.pop(k) for k in list(kw) if k in _TRACK_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    if z_valid_grade is not None:
+        core["checks"] = (("default", {"z_valid_grade": z_valid_grade}),)
+    return presets.track(device=DEV, num_envs=E, **core)
+
+
+def _gspec(**kw):
+    kw = dict(kw)
+    if "gate_ordering" in kw:
+        kw["order"] = kw.pop("gate_ordering")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    core = {k: kw.pop(k) for k in list(kw) if k in _GATE_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    return presets.gates(device=DEV, num_envs=E, **core)
+
+
+def _tcfg(**kw) -> OracleConfig:
+    return OracleConfig(device=DEV, num_envs=E, **kw)
+
+
+def _gcfg(**kw) -> RefGateConfig:
+    return RefGateConfig(device=DEV, num_envs=E, **kw)
 
 
 def _set_all(table, sid: str, sets: dict) -> list:
@@ -528,7 +573,7 @@ def test_generator_per_env_knobs_equal_scalar_runs(name, statics):
     base = dict(generator=name, **(GEN_STATIC[name] if statics == "non_defaults" else {}))
 
     def make(**scalars):
-        return TrackGenerator(_tcfg(**base, **scalars), _rng())
+        return TrackGenerator(_tspec(**base, **scalars), _rng())
 
     _check_per_env(make, "generator", GEN_KNOBS[name], f"{name}/{statics}")
 
@@ -541,12 +586,12 @@ _ALL_KNOBS = [("generator", g, f, v[-1]) for g, kn in GEN_KNOBS.items() for f, v
 def test_each_generator_knob_moves_the_batch(sid, name, field, value):
     """Non-vacuity, one knob at a time: a ``set`` of the knob changes the batch, and
     the run equals one constructed with that value."""
-    gen = TrackGenerator(_tcfg(generator=name), _rng())
+    gen = TrackGenerator(_tspec(generator=name), _rng())
     default = _snap(gen.generate())
     gen.params[sid].set(field, value)
     moved = _snap(gen.generate())
     assert _differs(moved, default), f"{name}.{field}={value} does not move the batch"
-    built = _snap(TrackGenerator(_tcfg(generator=name, **{field: value}), _rng()).generate())
+    built = _snap(TrackGenerator(_tspec(generator=name, **{field: value}), _rng()).generate())
     assert not _differs(moved, built)
 
 
@@ -558,7 +603,7 @@ def test_stage_raw_output_equals_the_frozen_legacy_function(name, variant):
         kw.update(GEN_STATIC[name])
         kw.update({f: v[2] for f, v in GEN_KNOBS[name].items()})
     cfg = _tcfg(**kw)
-    gen = TrackGenerator(cfg, _rng())
+    gen = TrackGenerator(_tspec(**kw), _rng())
     gen.generate()
     raw = gen.program.tap("raw.xy").numpy().tobytes()
     valid = gen.program.tap("gen.valid").numpy().tobytes()
@@ -578,7 +623,7 @@ def test_stage_raw_output_equals_the_frozen_legacy_function(name, variant):
 @pytest.mark.parametrize("name", sorted(GATE_KNOBS))
 def test_gate_generator_per_env_knobs_equal_scalar_runs(name, ordering):
     def make(**scalars):
-        return GateGenerator(_gcfg(generator=name, gate_ordering=ordering, **scalars),
+        return GateGenerator(_gspec(generator=name, gate_ordering=ordering, **scalars),
                              _rng())
 
     _check_per_env(make, "generator", GATE_KNOBS[name], f"gates {name}/{ordering}")
@@ -591,14 +636,14 @@ def test_elevation_per_env_knobs_equal_scalar_runs(profile, where):
 
     if where == "track":
         def make(**scalars):
-            return TrackGenerator(_tcfg(z_profile=profile, **dict(params, **scalars)),
+            return TrackGenerator(_tspec(z_profile=profile, **dict(params, **scalars)),
                                   _rng())
     elif where == "gates":
         gate_params = {k: v for k, v in params.items() if k != "z_control_points"}
 
         def make(**scalars):
-            return GateGenerator(_gcfg(z_profile=profile, gate_width=0.04,
-                                       **dict(gate_params, **scalars)), _rng())
+            return GateGenerator(_gspec(z_profile=profile, gate_width=0.04,
+                                        **dict(gate_params, **scalars)), _rng())
     else:
         def make(**scalars):
             return GateGenerator(presets.gates(
@@ -739,9 +784,8 @@ def test_with_randomize_is_the_presets_insertion():
         base.with_randomize({"nope.x": (0.0, 1.0)})
     with pytest.raises(TypeError, match=r"must be a \(lo, hi\) pair"):
         base.with_randomize({"generator.rad": 0.3})
-    # A config-built pipeline gets randomizers the same way.
-    cfg = _tcfg(generator="polar")
-    spec = legacy.to_pipeline_spec(cfg).with_randomize(
+    # A preset-built pipeline gets randomizers the same way.
+    spec = presets.track(device=DEV, num_envs=E, generator="polar").with_randomize(
         {"generator.polar_radial_jitter": (0.2, 0.8)})
     gen = TrackGenerator(spec, _rng())
     assert gen.params["generator"].drawn == {
@@ -762,13 +806,9 @@ def test_with_randomize_is_the_presets_insertion():
                                      params={"stage": "generator",
                                              "field": "polar_radial_jitter",
                                              "lo": 0.3, "hi": 0.7})))
-    # The gate route: a GateGenConfig's spec (to_pipeline_spec refuses the config).
-    gcfg = _gcfg(generator="polar")
-    with pytest.raises(TypeError, match=r"legacy\.to_pipeline_spec takes a TrackGenConfig; "
-                                        r"use legacy\.to_gate_pipeline_spec"):
-        legacy.to_pipeline_spec(gcfg)
-    gates = GateGenerator(legacy.to_gate_pipeline_spec(gcfg).with_randomize(
-        {"generator.polar_radial_jitter": (0.2, 0.8)}), _rng())
+    gates = GateGenerator(
+        presets.gates(device=DEV, num_envs=E, generator="polar").with_randomize(
+            {"generator.polar_radial_jitter": (0.2, 0.8)}), _rng())
     assert dict(gates.params["generator"].drawn) == {
         "polar_radial_jitter": "randomize.generator.polar_radial_jitter"}
 
@@ -900,7 +940,7 @@ def test_launch_delta_against_the_legacy_composition(case):
     right after the effective seed, before the hold (+3: advance, hold, commit)."""
     kw, head, _pr13c, pr13d = LAUNCH_TABLE[case]
     cfg = _tcfg(on_invalid="keep", **kw)
-    gen = TrackGenerator(cfg, _rng())
+    gen = TrackGenerator(_tspec(on_invalid="keep", **kw), _rng())
     ctx = LaunchContext.for_call(DEV)
     with trace_launches() as program:
         gen.program.enqueue(ctx)
@@ -952,8 +992,8 @@ def test_gate_launch_deltas(case):
            "random_walk": dict(z_profile="random_walk", z_max=1.5, z_max_step=0.3),
            "noise": dict(z_profile="noise", z_base=0.1, z_max=1.5, z_noise_amplitude=0.5,
                          z_noise_harmonics=4)}[z]
-    gen = GateGenerator(_gcfg(generator=name, gate_ordering=ordering,
-                              on_invalid="keep", **zkw), _rng())
+    gen = GateGenerator(_gspec(generator=name, gate_ordering=ordering,
+                               on_invalid="keep", **zkw), _rng())
     with trace_launches() as t:
         gen.generate()
     names = [r.kernel.rsplit(".", 1)[-1] for r in t]
@@ -989,8 +1029,8 @@ def test_gate_launch_counts_match_the_03_golden(case):
     if golden is None:
         pytest.skip(f"no dd181f0 gate-stage launches for {tool.platform_key()}")
     name, z = case.split("/")[0], case.split("/")[2]
-    gen = GateGenerator(GateGenConfig(num_envs=tool.E, device=DEV, on_invalid="keep",
-                                    **tool.CASES[case]),
+    gen = GateGenerator(tool.to_gate_spec(dict(tool.CASES[case], on_invalid="keep"),
+                                          num_envs=tool.E, device=DEV),
                         PerEnvSeededRNG(seeds=_seeds(SEEDS[:tool.E]), num_envs=tool.E,
                                         device=DEV))
     with trace_launches() as t:
@@ -1004,14 +1044,14 @@ def test_repulsive_and_the_default_gates_gain_exactly_the_pr13d_latches():
     """Roadmap PR13d: repulsive latches its size (+1, the final copy is the sized
     copy), the default gates the bezier gate generator's size and gate_frames.gate_width
     (14 -> 16); external gains none (no size)."""
-    gen = TrackGenerator(_tcfg(generator="repulsive", num_points=64,
-                               repulsive_stages=(16, 32, 64)), _rng())
+    gen = TrackGenerator(_tspec(generator="repulsive",
+                                repulsive_stages=(16, 32, 64)), _rng())
     with trace_launches() as t:
         gen.generate()
     names = [r.kernel.rsplit(".", 1)[-1] for r in t]
     assert names[1] == "_latch_all_f32_k" and names.count("_latch_all_f32_k") == 1
     assert names.count("_copy_sized_k") == 1
-    gates = GateGenerator(_gcfg(on_invalid="keep"), _rng())
+    gates = GateGenerator(_gspec(on_invalid="keep"), _rng())
     with trace_launches() as t:
         gates.generate()
     assert len(t) == 16
@@ -1073,16 +1113,16 @@ def test_repulsive_and_the_default_gates_gain_exactly_the_pr13d_latches():
 ])
 def test_newly_rejected_values_raise_at_construction(kw, match):
     with pytest.raises(ValueError, match=match):
-        TrackGenerator(_tcfg(**kw), _rng())
+        TrackGenerator(_tspec(**kw), _rng())
 
 
 def test_gate_bounds_and_elevation_bounds():
     with pytest.raises(ValueError, match=r"^polar_radial_jitter must be in \[0, 0\.85\], "
                                          r"got 0\.95 \(0\.2\.0\.dev4 clamped it to that "
                                          r"range: set polar_radial_jitter=0\.85"):
-        GateGenerator(_gcfg(generator="polar", polar_radial_jitter=0.95), _rng())
+        GateGenerator(_gspec(generator="polar", polar_radial_jitter=0.95), _rng())
     # ... and the dev4 clamp value itself gives the same gates as before.
-    GateGenerator(_gcfg(generator="polar", polar_angular_jitter=0.45), _rng())
+    GateGenerator(_gspec(generator="polar", polar_angular_jitter=0.45), _rng())
     gen = TrackGenerator(presets.track(num_envs=E, device=DEV,
                                        elevation=("noise", ELEVATIONS["noise"][0])), _rng())
     with pytest.raises(ValueError, match=r"ElevationNoiseParams\.z_noise_amplitude must be "
@@ -1092,67 +1132,34 @@ def test_gate_bounds_and_elevation_bounds():
 
 def test_float32_bounds_accept_read_back_values():
     hi = float(np.float32(0.85))
-    gen = TrackGenerator(_tcfg(generator="polar", polar_radial_jitter=hi), _rng())
+    gen = TrackGenerator(_tspec(generator="polar", polar_radial_jitter=hi), _rng())
     gen.params["generator"].set("polar_radial_jitter", hi)
     pi32 = float(np.float32(math.pi))
-    gen = TrackGenerator(_tcfg(generator="checkpoint", checkpoint_turn_rate=pi32), _rng())
+    gen = TrackGenerator(_tspec(generator="checkpoint", checkpoint_turn_rate=pi32), _rng())
     gen.params["generator"].set("checkpoint_turn_rate", pi32)
     with pytest.raises(ValueError, match=r"must be in \[0\.0, 0\.85\]"):
-        TrackGenerator(_tcfg(generator="polar"), _rng()).params["generator"].set(
+        TrackGenerator(_tspec(generator="polar"), _rng()).params["generator"].set(
             "polar_radial_jitter", float(np.nextafter(np.float32(0.85), np.float32(1))))
     # A value within half an ulp above the bound rounds to it: accepted.
-    TrackGenerator(_tcfg(generator="polar", polar_radial_jitter=math.nextafter(0.85, 1.0)),
+    TrackGenerator(_tspec(generator="polar", polar_radial_jitter=math.nextafter(0.85, 1.0)),
                    _rng())
 
 
 def test_float_coercion_keeps_the_legacy_float_acceptance():
-    ref = _snap(TrackGenerator(_tcfg(handle_clamp_frac=1e9), _rng()).generate())
-    got = _snap(TrackGenerator(_tcfg(handle_clamp_frac="1e9"), _rng()).generate())
+    ref = _snap(TrackGenerator(_tspec(handle_clamp_frac=1e9), _rng()).generate())
+    got = _snap(TrackGenerator(_tspec(handle_clamp_frac="1e9"), _rng()).generate())
     assert not _differs(got, ref)
-    as_dict = TrackGenerator(_tcfg(generator_params={"handle_clamp_frac": "1.0e9"}), _rng())
+    as_dict = TrackGenerator(_tspec(generator_params={"handle_clamp_frac": "1.0e9"}), _rng())
     assert as_dict.params["generator"].params.handle_clamp_frac == 1e9
     assert not _differs(_snap(as_dict.generate()), ref)
-    # A flat dynamic value compares with generator_params after the same coercion.
-    both = TrackGenerator(_tcfg(handle_clamp_frac="1e9",
-                                generator_params={"handle_clamp_frac": 1e9}), _rng())
-    assert not _differs(_snap(both.generate()), ref)
-    with pytest.raises(ValueError, match=r"both configure generator 'bezier'"):
-        TrackGenerator(_tcfg(handle_clamp_frac="0.5",
-                             generator_params={"handle_clamp_frac": 1e9}), _rng())
-    ref = _snap(TrackGenerator(_tcfg(rad=0.3), _rng()).generate())
-    gen = TrackGenerator(_tcfg(rad=np.array(0.3)), _rng())
+    ref = _snap(TrackGenerator(_tspec(rad=0.3), _rng()).generate())
+    gen = TrackGenerator(_tspec(rad=np.array(0.3)), _rng())
     assert type(gen.params["generator"].params.rad) is float
     assert not _differs(_snap(gen.generate()), ref)
     torch = pytest.importorskip("torch")
     t = torch.tensor(0.3)
-    ref = _snap(TrackGenerator(_tcfg(rad=float(t)), _rng()).generate())
-    assert not _differs(_snap(TrackGenerator(_tcfg(rad=t), _rng()).generate()), ref)
-
-
-def _torch_scalar(v):
-    torch = pytest.importorskip("torch")
-    return torch.tensor(v)
-
-
-@pytest.mark.parametrize("make", [np.float32, lambda v: np.array(v, np.float32),
-                                  _torch_scalar], ids=["np32", "np32_0d", "torch"])
-def test_a_float32_flat_knob_does_not_conflict_with_generator_params(make):
-    """0.2.0.dev4 compared a flat knob with its default / the generator_params value
-    with ``!=`` (NumPy 2 compares ``np.float32(0.4) != 0.4`` in float32: equal); the
-    comparison is in float32, the value the array holds."""
-    # At the default, with generator_params setting another field.
-    TrackGenerator(_tcfg(rad=make(0.4), generator_params={"max_num_points": 12}), _rng())
-    TrackGenerator(_tcfg(generator="polar", polar_radial_jitter=make(0.6),
-                         generator_params={"polar_num_knots": 9}), _rng())
-    GateGenerator(_gcfg(generator="polar", polar_radial_jitter=make(0.6),
-                        generator_params={"polar_num_knots": 9}), _rng())
-    # Equal to the generator_params value.
-    TrackGenerator(_tcfg(rad=make(0.3), generator_params={"rad": 0.3}), _rng())
-    GateGenerator(_gcfg(generator="polar", polar_angular_jitter=make(0.2),
-                        generator_params={"polar_angular_jitter": 0.2}), _rng())
-    # A real difference still conflicts.
-    with pytest.raises(ValueError, match=r"both configure generator 'bezier'"):
-        TrackGenerator(_tcfg(rad=make(0.3), generator_params={"rad": 0.35}), _rng())
+    ref = _snap(TrackGenerator(_tspec(rad=float(t)), _rng()).generate())
+    assert not _differs(_snap(TrackGenerator(_tspec(rad=t), _rng()).generate()), ref)
 
 
 def _torch_bool(v):
@@ -1165,7 +1172,7 @@ def _torch_bool(v):
 def test_bool_like_values_are_rejected_like_bools(make):
     with pytest.raises(ValueError, match=r"HullParams\.hull_displacement is dynamic and "
                                          r"must be a real number, got"):
-        TrackGenerator(_tcfg(generator="hull", hull_displacement=make(True)), _rng())
+        TrackGenerator(_tspec(generator="hull", hull_displacement=make(True)), _rng())
 
 
 # ---------------------------------------------------------------------------------------
@@ -1397,19 +1404,9 @@ def test_the_pr9_composition_with_the_legacy_spec_equals_the_trackgenerator(name
     cfg = _tcfg(**kw)
     track, scratch = _legacy_track(cfg)
     assert scratch.generator_spec.name == name
-    got = _snap(TrackGenerator(cfg, _rng()).generate())
+    got = _snap(TrackGenerator(_tspec(**kw), _rng()).generate())
     for f in TRACK_FIELDS:
         assert got[f].tobytes() == getattr(track, f).numpy().tobytes(), f
-
-
-def test_a_generator_spec_with_dynamic_params_is_refused():
-    # Roadmap PR13d: its first dynamic field is min_num_points (a base-class field).
-    with pytest.raises(TypeError, match=r"BezierParams\.min_num_points .* is dynamic: "
-                                        r"dynamic fields need a Stage"):
-        registry.add(GeneratorSpec(name="acme.legacy_bezier",
-                                   alloc_scratch=_LEGACY["bezier"][0]._alloc_scratch,
-                                   generate=_LEGACY["bezier"][0]._generate,
-                                   params=bp.BezierParams))
 
 
 # ---------------------------------------------------------------------------------------
@@ -1505,7 +1502,7 @@ def test_the_kit_params_per_env_skips_units_without_dynamic_params():
     # Roadmap PR13d: repulsive has a dynamic size, so params.per_env runs (and passes);
     # a unit without any dynamic field (elevation.flat) skips.
     report = check_generator("repulsive", devices=[DEV], num_envs=2,
-                             config=dict(num_points=64, repulsive_stages=(16, 32, 64)),
+                             preset_kwargs=dict(generator_params={"repulsive_stages": (16, 32, 64)}),
                              skip=("hot_path", "statelessness", "batch_independence",
                                    "determinism", "diversity", "output"))
     per_env = report.result("params.per_env", DEV)

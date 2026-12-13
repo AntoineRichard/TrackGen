@@ -93,7 +93,7 @@ import warp as wp  # noqa: E402
 
 import tests._component_toys as _toys  # noqa: E402
 from tests._component_toys import CurvatureLookahead  # noqa: E402
-from track_gen import GateGenConfig, TrackGenConfig, TrackGenerator, tools  # noqa: E402
+from track_gen import TrackGenerator, presets, tools  # noqa: E402
 from track_gen.course import Course  # noqa: E402
 from track_gen.exec import (CaptureError, LaunchContext,  # noqa: E402
                             RebindAfterCaptureWarning, resolve_stream, unconditional)
@@ -316,7 +316,7 @@ def _torch_cuda():
 def _course(variant: str, **kw) -> Course:
     """The composed courses of the roadmap gate (public API and imports only)."""
     if variant == "track":
-        return Course.track(TrackGenConfig(num_envs=E, device=DEV),
+        return Course.track(presets.track(num_envs=E, device=DEV),
                             checkpoint_spacing=_SPACING, collision="segments",
                             extra=[CurvatureLookahead(6, name=_TOY),
                                    tools.Localizer(warm_window=4)],
@@ -324,7 +324,7 @@ def _course(variant: str, **kw) -> Course:
     assert variant == "gates", variant
     # scale=3.0 keeps 0.2-wide gates valid; the "checkpoint" gate generator gives
     # sequences an agent following the course line laps in a few dozen steps.
-    return Course.gates(GateGenConfig(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
+    return Course.gates(presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
                                       generator="checkpoint"),
                         collision=0.02, localize_window=4, seeds=5, **kw)
 
@@ -929,9 +929,9 @@ def test_a_component_a_conditional_body_cannot_hold_is_refused(offence):
         f"capture.caller must name the conditional body: {cap.message!r}"
     assert report.failed_names == ["capture.caller"], str(report)
 
-    course = Course.track(TrackGenConfig(num_envs=E, device=DEV),
+    course = Course.track(presets.track(num_envs=E, device=DEV),
                           checkpoint_spacing=_SPACING, extra=[toy_cls()], seeds=5)
-    twin = Course.track(TrackGenConfig(num_envs=E, device=DEV),
+    twin = Course.track(presets.track(num_envs=E, device=DEV),
                         checkpoint_spacing=_SPACING, extra=[toy_cls()], seeds=5)
     m = course.inputs["regen_mask"]
     m_t = _zeros_i32()
@@ -975,12 +975,12 @@ def test_a_component_a_conditional_body_cannot_hold_is_refused(offence):
 def _stream_course(front: str, stream) -> Course:
     """A track course whose default stream is ``stream`` (``None``: no default stream),
     through the preset or the generic constructor over a generator built with it."""
-    cfg = TrackGenConfig(num_envs=E, device=DEV)
+    spec = presets.track(num_envs=E, device=DEV)
     if front == "preset":
-        return Course.track(cfg, checkpoint_spacing=_SPACING, collision="segments",
+        return Course.track(spec, checkpoint_spacing=_SPACING, collision="segments",
                             extra=[tools.Localizer(warm_window=4)], seeds=5, stream=stream)
     assert front == "generic", front
-    gen = TrackGenerator(cfg, seeds=5, stream=stream)
+    gen = TrackGenerator(spec, seeds=5, stream=stream)
     return Course(gen, [tools.Checkpoints(_SPACING), tools.Progress(),
                         tools.BandCollision("segments"), tools.Localizer(warm_window=4)])
 
@@ -1214,7 +1214,7 @@ def test_the_cold_attach_phase_runs_on_warps_current_stream():
     _load_test_kernels()
     target = 0.3
     n = _spin_iterations(target)
-    cfg = TrackGenConfig(num_envs=E, device=DEV)
+    cfg = presets.track(num_envs=E, device=DEV)
     s = _side_stream()
 
     def build(stream):
@@ -1276,7 +1276,7 @@ def test_a_course_on_another_stream_waits_for_the_producers_stream(monkeypatch):
     generation that finished (every result and attach state, bitwise)."""
     _load_test_kernels()
     n = _spin_iterations(0.2)
-    cfg = TrackGenConfig(num_envs=E, device=DEV)
+    cfg = presets.track(num_envs=E, device=DEV)
     comps = lambda: [tools.Checkpoints(_SPACING), tools.Progress(),  # noqa: E731
                      tools.BandCollision("segments"), tools.Localizer(warm_window=4)]
     s1, s2 = _side_stream(), _side_stream()

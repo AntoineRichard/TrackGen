@@ -1,5 +1,5 @@
 """``track_gen.plugin`` Params: static/dynamic fields, registration rules, coercion of
-``generator_params``, bound checks and the JSON schema (roadmap PR8). CPU only."""
+``generator_params``, bound checks and the JSON schema. CPU only."""
 from __future__ import annotations
 
 import dataclasses
@@ -12,7 +12,7 @@ import warp as wp
 
 from tests._plugin_toys import ToyLobedParams, ToyWobbleParams
 from track_gen import plugin
-from track_gen.plugin import GeneratorSpec, NoParams, Params, dynamic, registry, static
+from track_gen.plugin import NoParams, Params, Stage, dynamic, registry, static
 from track_gen.plugin.params import (
     _check_params_class,
     _check_values,
@@ -22,9 +22,15 @@ from track_gen.plugin.params import (
 )
 
 
-def _gen_spec(name, params):
-    return GeneratorSpec(name=name, alloc_scratch=lambda config: None,
-                         generate=lambda *a, **k: None, params=params)
+def _gen_stage(name, params):
+    def build(self, b, p):
+        xy = b.write("xy", wp.vec2f, per="raw")
+        return lambda ctx: ctx.fill(xy, wp.vec2f(0.0, 0.0))
+
+    return type("TestStage", (Stage,), dict(
+        kind="generator", name=name, output="centerline",
+        writes={"xy": "raw.xy"}, Params=params, build=build,
+    ))
 
 
 # ---------------------------------------------------------------------------------------
@@ -58,7 +64,6 @@ def test_static_choices_are_a_tuple_and_a_plain_field_is_static():
 def test_no_params():
     assert dataclasses.fields(NoParams) == ()
     assert NoParams() == NoParams()
-    assert NoParams.from_legacy(object()) == NoParams()
     assert NoParams().validate(None) is None
     _check_params_class(NoParams)
 
@@ -66,7 +71,6 @@ def test_no_params():
 def test_params_base_defaults():
     p = ToyWobbleParams()
     assert p.validate(None) is None
-    assert ToyWobbleParams.from_legacy(object()) == p
     with pytest.raises(dataclasses.FrozenInstanceError):
         p.lobes = 3                                                  # type: ignore[misc]
     with pytest.raises(TypeError):
@@ -89,13 +93,11 @@ def test_dynamic_dtype_mapping(annotation, default, dtype):
 # ---------------------------------------------------------------------------------------
 
 def test_registration_rejects_a_non_frozen_params():
-    # Python itself refuses a non-frozen dataclass deriving from the frozen Params ...
     with pytest.raises(TypeError, match="frozen"):
         @dataclasses.dataclass(kw_only=True)
         class Mutable(Params):
             x: int = 1
 
-    # ... and the registry checks the flag (e.g. a class whose dataclass params lie).
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class Lying(Params):
         x: int = 1
@@ -104,7 +106,7 @@ def test_registration_rejects_a_non_frozen_params():
         *[getattr(Lying.__dataclass_params__, a) if a != "frozen" else False
           for a in Lying.__dataclass_params__.__slots__])
     with pytest.raises(TypeError, match="frozen"):
-        registry.add(_gen_spec("acme.mutable", Lying))
+        registry.add(_gen_stage("acme.mutable", Lying))
     assert "acme.mutable" not in registry.available("generator")
 
 
@@ -113,7 +115,7 @@ def test_registration_rejects_an_undecorated_subclass():
         extra: int = 3
 
     with pytest.raises(TypeError, match=r"@dataclasses.dataclass\(frozen=True, kw_only=True\)"):
-        registry.add(_gen_spec("acme.undecorated", Undecorated))
+        registry.add(_gen_stage("acme.undecorated", Undecorated))
 
 
 def test_registration_rejects_a_field_without_default():
@@ -122,16 +124,16 @@ def test_registration_rejects_a_field_without_default():
         x: int
 
     with pytest.raises(TypeError, match="needs a default"):
-        registry.add(_gen_spec("acme.nodefault", NoDefault))
+        registry.add(_gen_stage("acme.nodefault", NoDefault))
 
 
-@pytest.mark.parametrize("reserved", ["validate", "from_legacy", "to_dict", "from_dict",
+@pytest.mark.parametrize("reserved", ["validate", "to_dict", "from_dict",
                                       "replace", "schema", "fields", "describe", "_x"])
 def test_registration_rejects_a_reserved_field_name(reserved):
     P = dataclasses.make_dataclass("P", [(reserved, int, static(1))], bases=(Params,),
                                    frozen=True, kw_only=True)
     with pytest.raises(ValueError, match="reserved"):
-        registry.add(_gen_spec("acme.reserved", P))
+        registry.add(_gen_stage("acme.reserved", P))
 
 
 def test_registration_rejects_a_non_numeric_dynamic_field():
@@ -143,31 +145,25 @@ def test_registration_rejects_a_non_numeric_dynamic_field():
         _check_params_class(P)
 
 
-def test_registration_rejects_a_dynamic_field_on_a_legacy_spec():
-    with pytest.raises(TypeError, match="dynamic fields need a Stage"):
-        registry.add(_gen_spec("acme.dyn", ToyWobbleParams))
-    assert "acme.dyn" not in registry.available("generator")
-
-
 def test_registration_rejects_a_default_outside_its_bounds_and_a_non_params_class():
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class P(Params):
         x: int = static(1, lo=2)
 
     with pytest.raises(ValueError, match=r"P.x must be in \[2, inf\], got 1"):
-        registry.add(_gen_spec("acme.bounds", P))
+        registry.add(_gen_stage("acme.bounds", P))
 
     @dataclasses.dataclass(frozen=True)
     class NotParams:
         x: int = 1
 
     with pytest.raises(TypeError, match="subclass of track_gen.plugin.Params"):
-        registry.add(_gen_spec("acme.notparams", NotParams))
+        registry.add(_gen_stage("acme.notparams", NotParams))
 
 
-def test_a_legacy_spec_with_static_params_registers_with_a_schema():
-    registry.add(_gen_spec("acme.lobed", ToyLobedParams))
-    assert registry.get("generator", "acme.lobed").params is ToyLobedParams
+def test_stage_with_static_params_registers_with_a_schema():
+    registry.add(_gen_stage("acme.lobed", ToyLobedParams))
+    assert registry.get("generator", "acme.lobed").Params is ToyLobedParams
     schema = registry.describe("generator", "acme.lobed").params_schema
     assert set(schema["properties"]) == {"lobes", "amp"}
 
@@ -176,23 +172,8 @@ def test_a_legacy_spec_with_static_params_registers_with_a_schema():
 # _coerce: None / dict / instance / wrong class / unknown keys
 # ---------------------------------------------------------------------------------------
 
-def test_coerce_none_uses_from_legacy():
-    class Cfg:
-        pass
-
+def test_coerce_none_returns_defaults():
     assert _coerce(ToyWobbleParams, None, what="generator 'x'") == ToyWobbleParams()
-
-    @dataclasses.dataclass(frozen=True, kw_only=True)
-    class Legacy(Params):
-        k: int = static(1)
-
-        @classmethod
-        def from_legacy(cls, cfg):
-            return cls(k=getattr(cfg, "acme_k", 1))
-
-    cfg = Cfg()
-    cfg.acme_k = 7
-    assert _coerce(Legacy, None, what="generator 'x'", cfg=cfg) == Legacy(k=7)
 
 
 def test_coerce_dict_and_instance():
@@ -260,7 +241,7 @@ def test_coerce_no_params():
 def test_lo_hi_enforced_inclusively_and_nan_passes():
     _check_values(ToyWobbleParams(lobes=2, amp=0.0))
     _check_values(ToyWobbleParams(lobes=12, amp=0.4))
-    _check_values(ToyWobbleParams(amp=math.nan))                 # like the legacy `<`
+    _check_values(ToyWobbleParams(amp=math.nan))
     with pytest.raises(ValueError, match=r"ToyWobbleParams.amp must be in \[0.0, 0.4\], "
                                          r"got 0.5"):
         _check_values(ToyWobbleParams(amp=0.5))
@@ -309,9 +290,9 @@ def test_static_values_must_match_an_int_float_or_bool_annotation():
         _check_values(P(flag="yes"))                                # type: ignore[arg-type]
 
 
-def test_builtin_flat_params_keep_the_legacy_value_types():
-    params_cls = registry.get("generator", "bezier").Params      # a Stage since PR13c
-    _check_values(params_cls(min_num_points=9.0))                  # accepted, as before
+def test_builtin_params_keep_real_value_types():
+    params_cls = registry.get("generator", "bezier").Params
+    _check_values(params_cls(min_num_points=9.0))
 
 
 def test_static_choices_are_checked():

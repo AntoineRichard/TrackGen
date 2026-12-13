@@ -31,16 +31,15 @@ import warp as wp
 
 from tests import _bounded_toys as T
 from tests._fake_cuda import FakeCuda, FakeStream
-from tests._plugin_toys import TOY_CIRCLE, toy_circle_alloc_scratch, toy_circle_generate
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator
 from track_gen._types import runtime
 from track_gen._facades.gate_generator import GateGenerator
 from track_gen.exec import CaptureError, GraphRunner, LaunchContext, NotCapturableError
 from track_gen.exec import runner as runner_mod
 from track_gen.exec.runner import _BodyPart, _SegmentedBody
-from track_gen.course import Course, CourseConfig
+from track_gen.course import Course
 from track_gen.pipeline import PipelineSpec, PlanError, Program, Segment, build, presets
-from track_gen.plugin import CaptureClass, GeneratorSpec, registry
+from track_gen.plugin import CaptureClass, registry
 from track_gen.testing import check_gate_generator, check_generator, check_stage
 from track_gen.testing.contract import no_allocation
 from track_gen.testing.trace import trace_launches
@@ -85,58 +84,19 @@ def _counted(base_name: str, calls: list, kind: str = "generator") -> str:
     return name
 
 
-def _legacy_host_spec(name="test.legacy_host") -> str:
-    registry.add(GeneratorSpec(name=name, alloc_scratch=toy_circle_alloc_scratch,
-                               generate=toy_circle_generate, capturable=False))
-    return name
-
-
-# ---------------------------------------------------------------------------------------
-# Planner rule 6: segments
-# ---------------------------------------------------------------------------------------
-
-def test_a_host_generator_is_a_host_segment_followed_by_the_tail():
-    p = build(presets.track(num_envs=E, device=DEV, generator=T.HOST_CIRCLE), seeds=3)
-    head, tail = p.segments
-    assert isinstance(head, Segment) and head.index == 0 and head.host
-    assert head.capture_class is CaptureClass.HOST and head.stage_ids == ("generator",)
-    assert not tail.host and tail.capture_class is CaptureClass.STATIC
-    assert tail.stage_ids == p._stage_ids[1:]
-    assert p.capture_class is CaptureClass.HOST and p.host_stage_ids == ("generator",)
-    assert not p.capturable and p.graph is None and p.segment_graphs() is None
-
-
-def test_a_host_stage_in_the_middle_makes_three_segments():
-    p = build(presets.track(num_envs=E, device=DEV, relax=T.HOST_IDENTITY), seeds=3)
-    assert [s.host for s in p.segments] == [False, True, False]
-    assert p.segments[1].stage_ids == ("relax",)
-    assert sum(len(s.stage_ids) for s in p.segments) == len(p._stage_ids)
-    assert p.host_stage_ids == ("relax",)
-
-
 def test_bounded_and_static_stages_share_one_segment():
     p = build(presets.track(num_envs=E, device=DEV, relax=T.CONVERGING), seeds=3)
     (seg,) = p.segments
     assert seg.capture_class is CaptureClass.BOUNDED and not seg.host
     assert p.capture_class is CaptureClass.BOUNDED and p.capturable
-    rep = TrackGenerator(TrackGenConfig(generator="repulsive", device=DEV, num_envs=2,
-                                        num_points=64, repulsive_stages=(16, 32, 64),
-                                        N_max=384, half_width=0.1), _rng(n=2))
+    rep = TrackGenerator(
+        presets.track(generator="repulsive", device=DEV, num_envs=2,
+                      generator_params={"repulsive_stages": (16, 32, 64)},
+                      n_max=384, half_width=0.1),
+        _rng(n=2),
+    )
     assert rep.program.capture_class is CaptureClass.BOUNDED
     assert len(rep.program.segments) == 1 and rep.program.capturable
-
-
-def test_a_legacy_capturable_false_generator_is_a_host_segment():
-    name = _legacy_host_spec()
-    gen = TrackGenerator(TrackGenConfig(generator=name, device=DEV, num_envs=E), _rng())
-    p = gen.program
-    assert [s.host for s in p.segments] == [True, False]
-    assert p.host_stage_ids == ("generator",) and not gen._capturable
-    registry.add(TOY_CIRCLE)                      # the same generator, capturable
-    ref = TrackGenerator(TrackGenConfig(generator=TOY_CIRCLE.name, device=DEV, num_envs=E),
-                         _rng())
-    assert len(ref.program.segments) == 1
-    assert _bytes(gen.generate()) == _bytes(ref.generate())     # outputs unchanged
 
 
 def test_a_host_gate_generator_segments_the_gate_pipeline():
@@ -171,16 +131,6 @@ def test_require_caller_capturable_names_every_host_stage_before_allocating():
     with pytest.raises(PlanError, match=r"stage\(s\) 'generator' "
                                         r"\(gate_generator.toy.host_ring\) is HOST"):
         build(gates)
-    legacy = _legacy_host_spec()
-    with pytest.raises(PlanError, match=r"stage\(s\) 'generator' \(generator "
-                                        r"'test.legacy_host', GeneratorSpec "
-                                        r"capturable=False\) is HOST"):
-        build(PipelineSpec(presets.track(num_envs=E, device=DEV).batch,
-                           (dataclasses.replace(
-                               presets.track(num_envs=E, device=DEV).stages[0],
-                               name=legacy),) +
-                           presets.track(num_envs=E, device=DEV).stages[1:],
-                           require_caller_capturable=True))
 
 
 def test_require_caller_capturable_accepts_static_and_bounded_stages():
@@ -309,10 +259,13 @@ def test_a_real_cpu_graph_capture_of_a_host_program_raises(monkeypatch):
 
 
 def _host_course() -> Course:
-    return Course(CourseConfig(mode="track", seeds=7, collision="segments",
-                               checkpoint_spacing=0.6, max_checkpoints=64,
-                               gen=TrackGenConfig(generator=T.HOST_CIRCLE, num_envs=E,
-                                                  device=DEV)))
+    return Course.track(
+        presets.track(generator=T.HOST_CIRCLE, num_envs=E, device=DEV),
+        seeds=PerEnvSeededRNG(seeds=7, num_envs=E, device=DEV),
+        collision="segments",
+        checkpoint_spacing=0.6,
+        max_checkpoints=64,
+    )
 
 
 def test_course_reseed_refuses_a_cpu_graph_capture_before_any_launch():
@@ -339,7 +292,7 @@ def test_construction_inside_a_cpu_graph_capture_raises_before_allocating():
     spec = presets.track(num_envs=E, device=DEV, generator=T.HOST_CIRCLE)
     with wp.ScopedCapture(device=DEV) as cap:
         for make in (lambda: build(spec, seeds=3), lambda: TrackGenerator(spec, rng),
-                     lambda: TrackGenerator(TrackGenConfig(device=DEV, num_envs=E), rng)):
+                     lambda: TrackGenerator(presets.track(device=DEV, num_envs=E), rng)):
             with no_allocation(), pytest.raises(CaptureError,
                                                 match="outside any CPU graph capture"):
                 make()
@@ -571,13 +524,6 @@ def test_kit_host_toys_pass_and_their_host_ops_are_sanctioned():
     assert report.result("host.require_caller_capturable").details["host_stage_ids"] == \
         ["relax"]
     assert not report.result("hot_path.host_sync").skipped
-    legacy = check_generator(_legacy_host_spec(), devices=[DEV])
-    legacy.raise_for_failures()
-    assert legacy.result("host.require_caller_capturable").passed
-    for check in ("hot_path.host_sync", "hot_path.allocation", "hot_path.topology",
-                  "hot_path.buffers"):
-        r = legacy.result(check)
-        assert r.skipped and "capturable=False" in r.message, r
 
 
 def test_kit_fails_a_host_stage_that_reaches_the_host_outside_host_ops():

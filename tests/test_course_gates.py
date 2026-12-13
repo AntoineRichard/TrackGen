@@ -5,18 +5,19 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import GateGenConfig
+from track_gen import presets
 
 E = 4
 
 
 def _course(post_radius=0.02, **kw):
-    from track_gen.course import Course, CourseConfig
-    cfg = CourseConfig(mode="gates",
-                       gen=GateGenConfig(num_envs=E, device="cpu",
-                                         gate_width=0.1),
-                       seeds=21, post_radius=post_radius, **kw)
-    return Course(cfg)
+    from track_gen.course import Course
+    return Course.gates(
+        presets.gates(num_envs=E, device="cpu", gate_width=0.1),
+        seeds=21,
+        collision=post_radius or None,
+        **kw,
+    )
 
 
 def _buffers():

@@ -44,14 +44,13 @@ import warp as wp
 
 from tests import _component_toys as toys
 from tests.tools import make_pr15_course_goldens as goldens
-from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
-                       TrackGenerator, tools)
+from track_gen import (GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools)
 from track_gen import course as course_mod
-from track_gen.course import Course, CourseConfig, StepResult
+from track_gen.course import Course, StepResult
 from track_gen.exec import (CaptureError, LaunchContext, NotCapturableError,
                             RebindAfterCaptureWarning)
 from track_gen.exec import _compat
-from track_gen.pipeline import Producer, build, presets
+from track_gen.pipeline import Producer, build
 from track_gen.plugin import CaptureClass
 from track_gen.testing import check_component, hot_path_guard, trace_launches
 from track_gen.testing.capture import result_arrays
@@ -83,13 +82,13 @@ def _deep(prefix: str, obj) -> dict:
     return {f"{prefix}.{k}": _b(v) for k, v in _result_arrays(obj).items()}
 
 
-def _cfg(**kw) -> TrackGenConfig:
-    return TrackGenConfig(num_envs=E, device=DEV, **kw)
+def _cfg(**kw):
+    return presets.track(num_envs=E, device=DEV, **kw)
 
 
-def _gcfg(**kw) -> GateGenConfig:
+def _gcfg(**kw):
     kw.setdefault("gate_width", 0.3)
-    return GateGenConfig(num_envs=E, device=DEV, **kw)
+    return presets.gates(num_envs=E, device=DEV, **kw)
 
 
 def _vec3(n: int) -> "wp.array":
@@ -252,17 +251,9 @@ def test_the_goldens_catch_a_forward_reset_order(monkeypatch):
 # 1. Constructors
 # ---------------------------------------------------------------------------------------
 
-def test_the_three_config_front_doors_build_the_same_course():
-    cfg = CourseConfig(mode="track", gen=_cfg(), seeds=5, collision="segments",
-                       checkpoint_spacing=0.5)
-    a, b, c = Course(cfg), Course(config=cfg), Course.from_config(cfg)
-    for x in (a, b, c):
-        assert type(x) is Course and x._cfg is cfg
-        assert list(x.components) == ["checkpoints", "progress", "collision"]
-    assert _tree(a.result, "r") == _tree(b.result, "r") == _tree(c.result, "r")
-    assert _tree(a.checkpoints, "c") == _tree(c.checkpoints, "c")
+def test_course_init_signature():
     assert list(inspect.signature(Course).parameters) == [
-        "generator", "components", "stream", "prepare", "config"]
+        "generator", "components", "stream", "prepare"]
 
 
 class _Duck:
@@ -277,21 +268,15 @@ class _Duck:
 
 
 def test_constructor_type_errors(monkeypatch):
-    cfg = CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5)
     gen = TrackGenerator(_cfg(), seeds=0)
-    _raises(TypeError, lambda: Course(cfg, [tools.Progress()]), "takes no components")
-    _raises(TypeError, lambda: Course(cfg, stream=object()), "takes no components")
-    _raises(TypeError, lambda: Course(cfg, prepare=False), "takes no components")
-    _raises(TypeError, lambda: Course(gen, config=cfg), "not both")
     _raises(TypeError, lambda: Course(_cfg()), "Course.track")
     _raises(TypeError, lambda: Course(presets.track(num_envs=E, device=DEV)),
             "Course.track")
-    _raises(TypeError, lambda: Course(), "needs a generator")
+    _raises(TypeError, lambda: Course(None), "needs a generator")
     _raises(TypeError, lambda: Course(types.SimpleNamespace(
         result=gen.program.result, layout=gen.program.layout)), r"\['enqueue'\]")
     _raises(TypeError, lambda: Course(gen, [_Duck()]), r"\['bind', 'step', 'reset'\]")
     _raises(TypeError, lambda: Course(gen, tools.Checkpoints(0.5)), "sequence")
-    _raises(TypeError, lambda: Course.from_config(_cfg()), "takes a CourseConfig")
 
 
 class MyCourse(Course):
@@ -301,9 +286,7 @@ class MyCourse(Course):
 
 
 def test_a_subclass_init_runs_for_every_front_door():
-    cfg = CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5)
-    made = [MyCourse(cfg), MyCourse.from_config(cfg),
-            MyCourse.track(_cfg(), checkpoint_spacing=0.5),
+    made = [MyCourse.track(_cfg(), checkpoint_spacing=0.5),
             MyCourse.gates(_gcfg(), collision=0.03),
             MyCourse(TrackGenerator(_cfg(), seeds=1), [tools.Checkpoints(0.5)])]
     for x in made:
@@ -352,9 +335,8 @@ def test_track_preset_equals_a_hand_composition():
         assert _state(a) == _state(b), s
 
 
-def test_gates_preset_with_an_rng_equals_the_config_course():
-    f1 = Course(CourseConfig(mode="gates", gen=_gcfg(), seeds=5, post_radius=0.03,
-                             localize_window=3))
+def test_gates_preset_with_an_rng_equals_seeds_int():
+    f1 = Course.gates(_gcfg(), collision=0.03, localize_window=3, seeds=5)
     f2 = Course.gates(_gcfg(), collision=0.03, localize_window=3,
                       seeds=PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
     assert f2.rng is f2.generator.rng is not None
@@ -398,8 +380,6 @@ def test_presets_take_built_generators_and_programs():
     _raises(TypeError, lambda: Course.track(presets.gates(num_envs=E, device=DEV,
                                                           gate_width=0.3),
                                             checkpoint_spacing=0.5), "Course.gates")
-    _raises(TypeError, lambda: Course.gates(CourseConfig(mode="gates", gen=_gcfg())),
-            "from_config")
 
 
 def test_gates_over_a_stations_spec_with_frame_collision():
@@ -428,18 +408,17 @@ def test_the_collision_slot_needs_the_name_collision():
 
 def test_one_capacity_path_for_every_front_door():
     """Flat: the plan bound (70 at spacing 0.5); elevated: the readback, equal across the
-    generic root (``Checkpoints("auto")``), the preset and the config course;
+    generic root (``Checkpoints("auto")``) and the preset;
     ``max_checkpoints=None`` stays strict (PR14)."""
     c = Course.track(_cfg(), checkpoint_spacing=0.5)
     assert c.checkpoint_sampler.max_checkpoints == 70
     assert c.components["checkpoints"].defaulted.startswith("the plan bound")
     assert c.components["checkpoints"].max_checkpoints == "auto"
-    ecfg = _cfg(z_profile="uniform", z_min=0.0, z_max=2.0)
+    ecfg = _cfg(elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}))
     ga = Course(TrackGenerator(ecfg, seeds=0),
                 [tools.Checkpoints(0.5, max_checkpoints="auto"), tools.Progress()])
     gb = Course.track(ecfg, checkpoint_spacing=0.5, seeds=0)
-    gc_ = Course(CourseConfig(mode="track", gen=ecfg, seeds=0, checkpoint_spacing=0.5))
-    ms = {x.checkpoint_sampler.max_checkpoints for x in (ga, gb, gc_)}
+    ms = {x.checkpoint_sampler.max_checkpoints for x in (ga, gb)}
     assert len(ms) == 1 and ms.pop() < 70
     assert ga.components["checkpoints"].defaulted == "read back from the construction batch"
     _raises(ValueError, lambda: Course(TrackGenerator(ecfg, seeds=0),
@@ -451,7 +430,7 @@ def test_one_capacity_path_for_every_front_door():
     _raises(ValueError, lambda: tools.Checkpoints(0.5, max_checkpoints="all"), "'auto'")
 
 
-def test_the_clip_warning_of_a_preset_and_of_a_config_course(monkeypatch):
+def test_the_clip_warning_of_a_preset(monkeypatch):
     from track_gen.tools import _component
 
     monkeypatch.setattr(_component, "_plan_capacity", lambda prog: {"max_loop_length": 2.0})
@@ -460,8 +439,6 @@ def test_the_clip_warning_of_a_preset_and_of_a_config_course(monkeypatch):
         Course.track(_cfg(), checkpoint_spacing=0.5, seeds=3)
     hits = [w for w in rec if "clips the checkpoint ring" in str(w.message)]
     assert len(hits) == 1 and hits[0].filename == __file__
-    with pytest.warns(UserWarning, match=r"pass a larger CourseConfig\.max_checkpoints$"):
-        Course(CourseConfig(mode="track", gen=_cfg(), seeds=3, checkpoint_spacing=0.5))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
         Course.track(_cfg(), checkpoint_spacing=0.5, seeds=3, max_checkpoints=4)
@@ -469,8 +446,6 @@ def test_the_clip_warning_of_a_preset_and_of_a_config_course(monkeypatch):
 
 def test_gate_width_is_checked_before_anything_is_built(monkeypatch):
     count = _Counting(monkeypatch, "GateGenerator")
-    _raises(ValueError, lambda: Course.gates(GateGenConfig(num_envs=E, device=DEV)),
-            "gate_width > 0")
     _raises(ValueError, lambda: Course.gates(presets.gates(num_envs=E, device=DEV)),
             "gate_width > 0")
     assert count.n == 0
@@ -562,9 +537,6 @@ def test_size_hi_comes_from_the_plan_for_every_front_door():
                                                extra=[tools.HeightFieldBake(64)]))
     assert not _size_warnings(lambda: Course.track(_cfg(), checkpoint_spacing=0.5,
                                                    collision="sdf"))
-    assert not _size_warnings(lambda: Course(CourseConfig(
-        mode="track", gen=_cfg(size=2.0), collision="sdf", heightfield_resolution=16,
-        checkpoint_spacing=0.5)))
     assert not _size_warnings(lambda: Course.track(
         rspec, checkpoint_spacing=0.5, collision=tools.BandCollision("sdf", size_hi=None)))
 
@@ -622,12 +594,13 @@ class _Named(tools.Component):
 def test_the_order_is_a_stable_topological_sort():
     from track_gen.tools._component import _order
 
-    for cfg in (CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5,
-                             collision="sdf", heightfield_resolution=16),
-                CourseConfig(mode="gates", gen=_gcfg(), frame_collision=True,
-                             agent_radius=0.05, frame_thickness=0.02, frame_depth=0.02)):
-        comps = course_mod._components_for(cfg)
-        assert _order(comps) == comps                       # identity on 0.x lists
+    track_comps = [tools.Checkpoints(0.5), tools.Progress(),
+                   tools.BandCollision("sdf"), tools.HeightFieldBake(16)]
+    gate_comps = [tools.GateCheckpoints(), tools.CenterlineFromGates(),
+                  tools.Progress(), tools.FrameCollision(0.05, 0.02, 0.02),
+                  tools.Localizer(source="centerline")]
+    for comps in (track_comps, gate_comps):
+        assert _order(comps) == comps
     a, b, c, d = _Named("a", ["c"]), _Named("b"), _Named("c"), _Named("d", ["a", "b"])
     assert [x.name for x in _order([a, b, c, d])] == ["b", "c", "a", "d"]
     assert [x.name for x in _order([d, c, b, a])] == ["c", "b", "a", "d"]
@@ -714,12 +687,11 @@ def test_bind_refusals():
             r"course\.generator\.inputs\['centerline\.xy'\] in place")
     _raises(TypeError, lambda: xc.bind(position=pos, regen_mask=_i32(np.zeros(E))),
             "unknown inputs")
-    cfgc = Course(CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5))
-    _raises(TypeError, lambda: cfgc.bind(), "missing 1 required argument: 'position'")
-    _raises(ValueError, lambda: cfgc.bind(None), "position")
-    box = Course(CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5,
-                              collision="segments"))
-    _raises(RuntimeError, lambda: box.bind(pos), "bind orientation and half_extents")
+    trc = Course.track(_cfg(), checkpoint_spacing=0.5)
+    _raises(TypeError, lambda: trc.bind(), "missing inputs")
+    _raises(TypeError, lambda: trc.bind(None), "missing inputs")
+    box = Course.track(_cfg(), checkpoint_spacing=0.5, collision="segments")
+    _raises(TypeError, lambda: box.bind(pos), "missing inputs")
     stateless = Course(TrackGenerator(_cfg(), seeds=0), [tools.Checkpoints(0.5)])
     assert stateless.step() is stateless._step_result     # nothing to bind
 
@@ -831,7 +803,7 @@ def test_a_newer_course_over_the_same_generator_supersedes_the_older():
     x = Course(TrackGenerator(_cfg(), seeds=2), [tools.Checkpoints(0.5)])
     x = Course(x.generator, [tools.Checkpoints(0.5)])     # the rebuild pattern
     x.regenerate()
-    old = Course(CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5))
+    old = Course.track(_cfg(), checkpoint_spacing=0.5)
     Course(old.generator, [tools.Checkpoints(0.5)])
     _raises(RuntimeError, lambda: old.regenerate(), "driven by another Course")
 
@@ -934,14 +906,14 @@ def test_step_result_mapping_access():
     assert np.isfinite(kap[c.result.valid.numpy() != 0]).all()
 
 
-def test_step_result_of_a_config_course_and_by_hand():
-    c = Course(CourseConfig(mode="gates", gen=_gcfg(), post_radius=0.03))
+def test_step_result_of_a_preset_course_and_by_hand():
+    c = Course.gates(_gcfg(), collision=0.03)
     _bind_all(c)
     sr = c.step()
     assert list(sr.keys()) == ["progress", "collision", "localizer"]
     assert repr(sr).startswith("StepResult(events=ProgressEvents(") and \
         "entries=" not in repr(sr)
-    t = Course(CourseConfig(mode="track", gen=_cfg(), checkpoint_spacing=0.5))
+    t = Course.track(_cfg(), checkpoint_spacing=0.5)
     _bind_all(t)
     assert list(t.step().keys()) == ["progress"] and t.step().frame is None
     legacy_sr = StepResult(sr.events, None, None)
@@ -958,7 +930,7 @@ def test_step_result_fields_and_entries_stay_in_sync():
     a reassignment, and the dataclass branch of Lightning's ``apply_to_collection`` /
     ``move_data_to_device`` (a deepcopy with the field values in the memo, then a
     ``setattr`` per field)."""
-    c = Course(CourseConfig(mode="gates", gen=_gcfg(), post_radius=0.03))
+    c = Course.gates(_gcfg(), collision=0.03)
     _bind_all(c)
     sr = c.step()
     r2 = copy.copy(sr)
@@ -1045,9 +1017,10 @@ def test_regenerate_body_runs_under_skip_unless(monkeypatch):
 @pytest.mark.parametrize("make", [
     lambda: _track_toy(),
     lambda: Course.gates(_gcfg(), collision=0.03, localize_window=3, seeds=4),
-    lambda: Course(CourseConfig(mode="track", gen=_cfg(), seeds=4, collision="sdf",
-                                sdf_resolution=16, heightfield_resolution=16,
-                                checkpoint_spacing=0.5))], ids=["track", "gates", "config"])
+    lambda: Course.track(_cfg(), seeds=4,
+                         collision=tools.BandCollision("sdf", sdf_resolution=16),
+                         extra=[tools.HeightFieldBake(16)],
+                         checkpoint_spacing=0.5)], ids=["track", "gates", "sdf+hf"])
 def test_a_zero_mask_regeneration_changes_no_byte(make):
     c = make()
     pos = _bind_all(c)
@@ -1132,11 +1105,11 @@ def test_the_rl_loop_in_one_cpu_graph_equals_an_eager_twin(kind):
 
     def make():
         if kind == "track":
-            return Course.track(TrackGenConfig(num_envs=n, device=DEV),
+            return Course.track(presets.track(num_envs=n, device=DEV),
                                 checkpoint_spacing=0.5, collision="segments",
                                 extra=[toys.CurvatureLookahead(6), tools.Localizer()],
                                 seeds=4)
-        return Course.gates(GateGenConfig(num_envs=n, device=DEV, gate_width=0.2,
+        return Course.gates(presets.gates(num_envs=n, device=DEV, gate_width=0.2,
                                           scale=3.0, generator="checkpoint"),
                             collision=0.02, localize_window=4, seeds=4)
 

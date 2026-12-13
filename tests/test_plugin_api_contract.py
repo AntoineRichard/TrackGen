@@ -1,4 +1,4 @@
-"""The 0.3 plugin boundary accepts context-aware track specs and gate Stages."""
+"""The 0.4 plugin boundary accepts Stage subclasses only."""
 from __future__ import annotations
 
 import importlib
@@ -6,23 +6,21 @@ import types
 
 import pytest
 
+from track_gen import plugin
 from track_gen.pipeline import PipelineSpec
-from track_gen.plugin import GeneratorSpec
 
 
-def test_generator_spec_rejects_context_free_opt_in_flag():
-    with pytest.raises(TypeError, match="accepts_ctx"):
-        GeneratorSpec(name="test.old", alloc_scratch=lambda config: None,
-                      generate=lambda *args: None, accepts_ctx=False)
+def test_generator_spec_is_removed():
+    assert not hasattr(plugin, "GeneratorSpec")
+    assert "GeneratorSpec" not in plugin.__all__
 
 
-def test_gate_registry_requires_a_stage(plugin_registry):
-    old_gate = types.SimpleNamespace(name="test.old_gate", generate=lambda *a: None,
-                                     alloc_scratch=lambda config: None,
-                                     max_gates=lambda config: 8,
-                                     supported_orderings=frozenset({"raw"}))
-    with pytest.raises(TypeError, match="gate_generator.*Stage subclass"):
-        plugin_registry.add(old_gate, kind="gate_generator")
+@pytest.mark.parametrize("kind", ["generator", "gate_generator"])
+def test_generator_registries_require_a_stage(plugin_registry, kind):
+    old_spec = types.SimpleNamespace(name="test.old", generate=lambda *a: None,
+                                     alloc_scratch=lambda config: None)
+    with pytest.raises(TypeError, match=f"{kind}.*Stage subclass"):
+        plugin_registry.add(old_spec, kind=kind)
 
 
 @pytest.mark.parametrize("module", ["generator_registry", "gate_generator_registry"])

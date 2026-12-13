@@ -24,7 +24,7 @@ import pytest
 import warp as wp
 
 from tests import _bounded_toys as T
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator
 from track_gen import ops
 from track_gen.exec import CaptureError, GraphRunner, HostOps, LaunchContext, NotCapturableError
 from track_gen.exec import _compat
@@ -32,7 +32,7 @@ from track_gen.exec import context as context_mod
 from track_gen.exec import host as host_mod
 from track_gen.exec.context import _force_lowering, _probe_loops
 from track_gen.pipeline import presets
-from track_gen.plugin import CaptureClass, GeneratorSpec, Stage, registry
+from track_gen.plugin import CaptureClass, Stage, registry
 from track_gen.testing import check_generator, check_stage, no_host_sync
 from track_gen.testing.contract import HotPathGuard
 from track_gen.testing.trace import trace_launches
@@ -438,8 +438,7 @@ def test_the_probe_names_the_slot_running_the_loop():
     assert gen.program.capture_class is CaptureClass.BOUNDED and gen.program.capturable
 
 
-# A legacy GeneratorSpec (it cannot declare a capture class) running a bounded loop: not
-# checked at build, probed by the kit (applicability comes from what the unit does).
+# A BOUNDED generator Stage running a bounded loop: probed by the kit.
 
 @wp.kernel
 def _grow_init_k(seeds: wp.array(dtype=wp.int32), n: int, out: wp.array(dtype=wp.vec2f),
@@ -479,40 +478,49 @@ def _grow_active_k(steps: wp.array(dtype=wp.int32), target: wp.array(dtype=wp.in
         wp.atomic_max(active, 0, 1)
 
 
-def _grow_alloc(config):
-    E_, N = int(config.num_envs), int(config.num_points)
-    dev = str(config.device)
-    return types.SimpleNamespace(steps=wp.zeros(E_, dtype=wp.int32, device=dev),
-                                 target=wp.zeros(E_, dtype=wp.int32, device=dev),
-                                 active=wp.zeros(1, dtype=wp.int32, device=dev), n=N, E=E_)
+class _GrowGenerator(Stage):
+    kind = "generator"
+    name = "test.bounded_grow"
+    output = "centerline"
+    capture = CaptureClass.BOUNDED
+    writes = {"xy": "raw.xy", "valid": "gen.valid"}
+
+    def capacity(self, params, layout):
+        return {"raw": 64}
+
+    def build(self, b, p):
+        steps = b.scratch("steps", wp.int32, b.E)
+        target = b.scratch("target", wp.int32, b.E)
+        active = b.scratch("active", wp.int32, 1)
+        xy = b.write("xy", wp.vec2f, per="raw")
+        valid = b.write("valid", wp.int32)
+        n = 64
+        E_ = b.E
+        seeds = b.seed
+
+        def body(c, it):
+            c.launch(_grow_step_k, (E_, n), [n, xy, steps, target])
+            c.launch(_grow_count_k, E_, [steps, target])
+            if (it + 1) % 4 == 0:
+                ops.fill(c, active, 0)
+                c.launch(_grow_active_k, E_, [steps, target, active])
+
+        def enqueue(ctx):
+            ctx.launch(_grow_init_k, (E_, n), [seeds, n, xy, steps, target, valid])
+            ctx.bounded_loop(16, body, active=active, first_check=4, check_every=4)
+
+        return enqueue
 
 
-def _grow_generate(seeds, config, out_centerline, out_valid_wp, scratch, ctx=None):
-    s = scratch
-
-    def body(c, it):
-        c.launch(_grow_step_k, (s.E, s.n), [s.n, out_centerline, s.steps, s.target])
-        c.launch(_grow_count_k, s.E, [s.steps, s.target])
-        if (it + 1) % 4 == 0:
-            ops.fill(c, s.active, 0)
-            c.launch(_grow_active_k, s.E, [s.steps, s.target, s.active])
-
-    ctx.launch(_grow_init_k, (s.E, s.n), [seeds, s.n, out_centerline, s.steps, s.target,
-                                         out_valid_wp])
-    ctx.bounded_loop(16, body, active=s.active, first_check=4, check_every=4)
-
-
-def test_a_legacy_spec_bounded_loop_is_unchecked_and_probed():
-    registry.add(GeneratorSpec(name="test.legacy_grow", alloc_scratch=_grow_alloc,
-                               generate=_grow_generate))
-    gen = TrackGenerator(TrackGenConfig(generator="test.legacy_grow", device=DEV,
-                                        num_envs=E, num_points=64),
+def test_a_bounded_stage_generator_loop_is_probed():
+    registry.add(_GrowGenerator)
+    gen = TrackGenerator(presets.track(generator="test.bounded_grow", device=DEV,
+                                       num_envs=E),
                          PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
     with _probe_loops() as recs:
         gen.generate()
     assert [r.stage_id for r in recs] == ["generator"] and recs[0].ran < recs[0].windows
-    report = check_generator("test.legacy_grow", devices=[DEV], config={"num_points": 64},
-                             skip=("diversity",))
+    report = check_generator("test.bounded_grow", devices=[DEV], skip=("diversity",))
     absorbing = report.result("bounded.absorbing")
     assert absorbing.passed and not absorbing.skipped, absorbing
     assert absorbing.details["skipped"]["A"] >= 1
@@ -664,8 +672,6 @@ def test_ctx_host_outside_a_host_slot_raises():
                                              rf"CaptureClass.{cap.name}: declare capture = "
                                              rf"CaptureClass.HOST"):
             _in_slot(_host_slot(cap), lambda c: c.host())
-    with pytest.raises(ValueError, match=r"which a legacy GeneratorSpec cannot use"):
-        _in_slot(_host_slot(None), lambda c: c.host())
 
 
 def _skip_without_pinned_memory() -> None:

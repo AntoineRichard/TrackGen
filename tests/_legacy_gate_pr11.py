@@ -22,10 +22,52 @@ the Program gives it (the taps of the capture tool).
 """
 from __future__ import annotations
 
+import dataclasses
 import types
 
 import numpy as np
 import warp as wp
+
+
+@dataclasses.dataclass(frozen=True)
+class RefGateConfig:
+    """Test-only flat gate config for the independent PR11 numeric reference."""
+
+    generator: str = "bezier"
+    num_envs: int = 1
+    device: str = "cpu"
+    scale: float = 1.0
+    on_invalid: str = "keep"
+    min_gates: int = 4
+    max_gates: int = 32
+    gate_radius: float = 0.025
+    gate_solve_iters: int = 8
+    gate_width: float = 0.0
+    gate_align: str = "yaw_only"
+    gate_ordering: "str | None" = "ccw"
+    min_num_points: int = 9
+    max_num_points: int = 13
+    min_point_distance: float = 0.05
+    polar_num_knots: int = 12
+    polar_radial_jitter: float = 0.60
+    polar_angular_jitter: float = 0.30
+    voronoi_num_sites: int = 256
+    voronoi_site_layout: str = "void_ring"
+    voronoi_control_points: int = 18
+    voronoi_radial_variation: float = 0.62
+    voronoi_angular_jitter: float = 0.08
+    checkpoint_count: int = 12
+    checkpoint_radius_min_frac: float = 0.33
+    checkpoint_angle_jitter: float = 0.55
+    z_profile: str = "flat"
+    z_base: float = 0.0
+    z_min: float = 0.0
+    z_max: float = 0.0
+    z_max_step: float = 0.0
+    z_noise_amplitude: float = 0.0
+    z_noise_harmonics: int = 3
+    z_control_points: int = 10
+    z_valid_grade: float = 0.0
 
 from track_gen import ops
 from tests._reference_generators import warp_zprofile
@@ -436,10 +478,12 @@ def run_reference_legacy(cfg, spec, seeds) -> dict:
     pos2 = wp.zeros(E * G, dtype=wp.vec2f, device=dev)
     count = wp.zeros(E, dtype=wp.int32, device=dev)
     staging = types.SimpleNamespace(position=pos2, count=count)
-    from tests._plugin_toys import toy_ring_generate
-
     if spec.name == "toy.ring":
-        toy_ring_generate(seeds, cfg, staging, None, ctx=ctx)
+        from tests._plugin_toys import TOY_GATES, _CIRCLE_RADIUS, _toy_ring_k
+
+        ctx.launch(_toy_ring_k, (E, G),
+                   [seeds, TOY_GATES, G, _CIRCLE_RADIUS * float(cfg.scale),
+                    staging.position, staging.count])
     taps.take("gates.xy@generator", pos2)
     out = dict(_finish(ctx, taps, cfg, seeds, (pos2, count)))
     if spec.name == "tests.zero-count":

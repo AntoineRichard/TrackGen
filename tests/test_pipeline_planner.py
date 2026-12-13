@@ -1,12 +1,10 @@
-"""The pipeline planner, PipelineSpec and Program (roadmap PR10a, CPU).
+"""The pipeline planner, PipelineSpec and Program (CPU).
 
 ``track_gen.pipeline`` describes the track pipeline as data (``StageRef`` /
 ``BatchSpec`` / ``PipelineSpec``), plans and allocates it once (``build``) and runs it
 as a ``Program``. These tests cover the default stage list, the pure-data spec
 operations and their serialisation, every planner rule (all raised before anything is
-allocated), channel versioning and exports, the ``TrackGenerator._scratch`` view, and
-the Program's own calls. Byte identity with the PR9 composition is
-``test_pipeline_parity``.
+allocated), channel versioning and exports, and the Program's own calls.
 """
 from __future__ import annotations
 
@@ -18,33 +16,25 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen import stages
-from track_gen._kernels import warp_pipeline
-from track_gen.pipeline import _legacy_inflate
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets, stages
 from track_gen.exec import CaptureError, LaunchContext
-from track_gen.pipeline import (BatchSpec, PipelineSpec, PlanError, Program, StageRef,
-                                build, legacy)
+from track_gen.pipeline import BatchSpec, PipelineSpec, PlanError, Program, StageRef, build
 from track_gen.plugin import Layout, NoParams, Params, Stage, dynamic, registry, static
-from track_gen.plugin.stage import CaptureClass, StageBuilder
+from track_gen.plugin.stage import CaptureClass
 from track_gen.stages import params as sp
+from track_gen.stages.track import _alloc_track
 from track_gen.testing.contract import no_allocation
 
 DEV = "cpu"
 E = 2
 TRACK_FIELDS = ("outer", "center", "inner", "tangent", "normal", "arclen", "length",
                 "valid", "count", "winding", "truncated", "generation")
-# Since 0.2.0.dev4 (roadmap PR13a) the width runs before relax.
 DEFAULT_IDS = ("generator", "resample", "width", "relax", "uniform", "frames", "offset",
                "elevation", "validity", "lift")
 
 
-def _cfg(**kw):
-    return TrackGenConfig(device=DEV, num_envs=E, **kw)
-
-
 def _spec(**kw) -> PipelineSpec:
-    return legacy.to_pipeline_spec(_cfg(**kw))
+    return presets.track(device=DEV, num_envs=E, **kw)
 
 
 def _snap(track) -> dict:
@@ -71,53 +61,33 @@ def test_default_stage_list_flat():
         ("validity", "validity.default"), ("lift", "lift.flat")]
     assert spec.batch == BatchSpec(num_envs=E, device="cpu", n_max=384, closed=True,
                                    scale=1.0)
-    gen, resample, width, relax = spec.stages[:4]
+    gen, resample, width, _relax = spec.stages[:4]
     assert dict(gen.capacity) == {"raw": 256}
-    assert gen.params == registry.get("generator", "bezier").Params.from_legacy(_cfg())
-    assert resample.params == sp.ConstantSpacingParams(spacing=0.6 * 0.1)
-    assert relax.params == sp.XpbdParams.from_legacy(_cfg())
-    assert width.params == sp.WidthConstantParams(half_width=0.1)
+    assert dict(resample.params) == {"spacing": pytest.approx(0.6 * 0.1)}
+    assert dict(width.params) == {"half_width": 0.1}
     assert spec.stages[7].params is None
-    assert spec.stages[9].params == sp.LiftFlatParams(z_base=0.0)
+    assert dict(spec.stages[9].params) == {"z_base": 0.0}
 
 
 @pytest.mark.parametrize("profile,params", [
     ("uniform", sp.ElevationUniformParams), ("random_walk", sp.ElevationRandomWalkParams),
     ("noise", sp.ElevationNoiseParams)])
 def test_default_stage_list_elevated(profile, params):
-    cfg = _cfg(z_profile=profile, z_max=0.2)
-    spec = legacy.to_pipeline_spec(cfg)
+    spec = _spec(elevation=(profile, {"z_max": 0.2}))
     assert spec.ids == DEFAULT_IDS
     elevation, lift = spec.stages[7], spec.stages[9]
     assert (elevation.kind, elevation.name) == ("elevation", profile)
-    assert elevation.params == params.from_legacy(cfg)
+    assert build(spec, seeds=1).spec.stages[7].params == params(z_max=0.2)
     assert (lift.kind, lift.name, lift.params) == ("lift", "elevated", None)
 
 
 def test_default_stage_list_without_relax():
-    spec = _spec(relax_enable=False)
+    spec = _spec(relax=None)
     assert spec.stages[3] == StageRef("relax", "none")
     assert spec.ids == DEFAULT_IDS
 
 
-def test_to_pipeline_spec_raises_the_track_generator_errors():
-    with pytest.raises(ValueError, match=r"TrackGenConfig.relax_solver='energy' is an "
-                                         r"oracle-only backend \(tests/_oracle\), not a "
-                                         r"relax stage; TrackGenerator runs a registered "
-                                         r"relax stage: \['none', 'xpbd'\]"):
-        legacy.to_pipeline_spec(_cfg(relax_solver="energy"))
-    with pytest.raises(ValueError, match=r"TrackGenConfig.relax_solver: unknown relax "
-                                         r"'bogus'; available: \['none', 'xpbd'\]"):
-        legacy.to_pipeline_spec(_cfg(relax_solver="bogus"))
-    with pytest.raises(ValueError, match=r"TrackGenConfig.z_profile: unknown elevation "
-                                         r"'bogus'; available: \['flat', 'noise', "
-                                         r"'random_walk', 'uniform'\]"):
-        legacy.to_pipeline_spec(_cfg(z_profile="bogus"))
-    with pytest.raises(ValueError, match="unknown generator"):
-        legacy.to_pipeline_spec(_cfg(generator="nope"))
-
-
-def test_the_flat_params_validate_with_the_config_messages():
+def test_stage_params_validate():
     layout = Layout(E, 384, "cpu")
     for p, match in [
         (sp.XpbdParams(relax_cheby_rho=1.0), r"relax_cheby_rho must be in \[0, 1\)"),
@@ -142,7 +112,7 @@ def test_stage_ref_is_frozen_data():
     with pytest.raises(dataclasses.FrozenInstanceError):
         ref.kind = "x"
     with pytest.raises(TypeError):
-        ref.params["relax_iters"] = 4                        # a frozen mapping
+        ref.params["relax_iters"] = 4
     assert ref.slot_id == "relax" and StageRef("a", "b", id="c").slot_id == "c"
     with pytest.raises(ValueError, match="without '/'"):
         StageRef("relax", "xpbd", id="a/b")
@@ -157,7 +127,7 @@ def test_edit_operations():
     none = spec.replace("relax", StageRef("relax", "none"))
     assert none.stages[3] == StageRef("relax", "none") and spec.stages[3].name == "xpbd"
     kept = spec.replace("uniform", StageRef("resample", "uniform"))
-    assert kept.stages[4].id == "uniform" and kept.ids == DEFAULT_IDS   # slot id kept
+    assert kept.stages[4].id == "uniform" and kept.ids == DEFAULT_IDS
     extra = StageRef("width", "constant", id="w2")
     assert spec.insert_after("width", extra).ids[2:4] == ("width", "w2")
     assert spec.insert_before("width", extra).ids[2:4] == ("w2", "width")
@@ -167,12 +137,14 @@ def test_edit_operations():
                lambda: spec.insert_before("nope", extra)):
         with pytest.raises(ValueError, match=r"no stage 'nope'.*stages: \['generator'"):
             op()
-    assert spec.ids == DEFAULT_IDS                       # never mutated
+    assert spec.ids == DEFAULT_IDS
 
 
-@pytest.mark.parametrize("kw", [{}, dict(z_profile="noise", z_max=0.3,
-                                         z_noise_amplitude=0.1),
-                                dict(relax_enable=False, z_profile="uniform", z_max=0.1)])
+@pytest.mark.parametrize("kw", [
+    {},
+    dict(elevation=("noise", {"z_max": 0.3, "z_noise_amplitude": 0.1})),
+    dict(relax=None, elevation=("uniform", {"z_max": 0.1})),
+])
 def test_to_dict_round_trip_is_json_and_byte_identical(kw):
     spec = _spec(**kw)
     d = spec.to_dict()
@@ -209,32 +181,36 @@ def test_from_dict_names_the_missing_key():
 # build(): standalone, out=, seeds
 # ---------------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("kw", [{}, dict(relax_enable=False),
-                                dict(z_profile="random_walk", z_max=0.3, z_max_step=0.5)])
+@pytest.mark.parametrize("kw", [
+    {},
+    dict(relax=None),
+    dict(elevation=("random_walk", {"z_max": 0.3, "z_max_step": 0.5})),
+])
 def test_standalone_build_equals_track_generator(kw):
-    gen = TrackGenerator(_cfg(**kw), PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
-    program = build(_spec(**kw), seeds=5)
+    spec = _spec(**kw)
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
+    program = build(spec, seeds=5)
     assert isinstance(program, Program)
-    assert _snap(program.result) == _snap(gen._track)      # prepare() already generated
+    assert _snap(program.result) == _snap(gen._track)
     assert _snap(program.run(sync=True)) == _snap(gen.generate())
     assert program.run(advance=True) is program.result
     assert _snap(program.result) == _snap(gen.generate(advance=True))
 
 
 def test_build_into_out_binds_the_track_buffers():
-    out = _legacy_inflate._inflate_warp_alloc(_cfg())[0]
+    out = _alloc_track(Layout(E, 384, DEV))
     program = build(_spec(), seeds=5, out=out)
     assert program.result is out
     for field, ch in (("arclen", "cl.arclen2"), ("length", "cl.length2"),
                       ("valid", "track.valid"), ("count", "track.count"),
                       ("truncated", "cl.truncated"), ("center", "track.center")):
         assert program._channel(ch) is getattr(out, field)
-    gen = TrackGenerator(_cfg(), PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
+    gen = TrackGenerator(_spec(), PerEnvSeededRNG(seeds=5, num_envs=E, device=DEV))
     assert _snap(out) == _snap(gen._track)
 
 
 def test_build_rejects_a_mismatched_out():
-    out = _legacy_inflate._inflate_warp_alloc(_cfg(N_max=200))[0]
+    out = _alloc_track(Layout(E, 200, DEV))
     with pytest.raises(ValueError, match=r"out: a Track for Layout\(2, 200,.*this pipeline writes Layout\(2, 384,"):
         build(_spec(), out=out)
 
@@ -245,7 +221,7 @@ def test_build_seeds_forms():
     np.testing.assert_array_equal(build(_spec(), seeds=rng).result.center.numpy(), a)
     arr = wp.array([5, 6], dtype=wp.int32, device=DEV)
     np.testing.assert_array_equal(build(_spec(), seeds=arr).result.center.numpy(), a)
-    p = build(_spec(), prepare=False)                     # seeds=None: 0 + arange(E)
+    p = build(_spec(), prepare=False)
     assert p.runner.prepared is False
     p.prepare()
     assert p.runner.prepared is True
@@ -265,7 +241,7 @@ def test_build_checks_seeds_before_the_track_and_channels(monkeypatch):
         _spec(), batch=dataclasses.replace(_spec().batch, num_envs=3)), prepare=False)
     monkeypatch.setattr(stages_track, "_alloc_track",
                         lambda layout: pytest.fail("allocated the Track"))
-    with pytest.raises(ValueError, match="seeds"):           # SeedState's own check
+    with pytest.raises(ValueError, match="seeds"):
         build(_spec(), seeds=wp.array([1, 2, 3], dtype=wp.int32, device=DEV))
     with pytest.raises(ValueError, match="a SeedState for 3 envs"):
         build(_spec(), seeds=other.seeds)
@@ -280,14 +256,14 @@ def test_run_prepares_a_program_built_without_prepare():
 
 def test_an_unprepared_program_refuses_to_be_recorded(monkeypatch):
     p = build(_spec(), seeds=5, prepare=False)
-    capturing = types.SimpleNamespace(capturing=True, stream=None)   # a caller's capture
+    capturing = types.SimpleNamespace(capturing=True, stream=None)
     monkeypatch.setattr(p.runner, "context", lambda stream=None: capturing)
     with pytest.raises(CaptureError, match=r"call Program.prepare\(\) outside"):
         p.run()
     with pytest.raises(CaptureError, match=r"call Program.prepare\(\) outside"):
         p.enqueue(capturing)
     assert p.runner.prepared is False
-    assert int(p.result.generation.numpy().sum()) == 0      # nothing launched
+    assert int(p.result.generation.numpy().sum()) == 0
 
 
 # ---------------------------------------------------------------------------------------
@@ -296,7 +272,6 @@ def test_an_unprepared_program_refuses_to_be_recorded(monkeypatch):
 
 @pytest.fixture
 def no_alloc(monkeypatch):
-    """Fail on any allocation: the rule under test must fire before allocating."""
     for name in ("empty", "zeros", "full"):
         monkeypatch.setattr(wp, name, lambda *a, _n=name, **k: pytest.fail(f"wp.{_n}"))
 
@@ -385,7 +360,7 @@ def test_params_errors(no_alloc):
     with pytest.raises(ValueError, match=r"relax_accel must be 'none' or 'chebyshev'"):
         build(spec.replace("relax", StageRef("relax", "xpbd",
                                              params={"relax_accel": "fast"})))
-    with pytest.raises(ValueError, match="unknown generator_params"):
+    with pytest.raises(ValueError, match="unknown params for generator 'bezier'"):
         build(spec.replace("generator", StageRef("generator", "bezier",
                                                  params={"bogus": 1})))
 
@@ -403,8 +378,7 @@ def test_build_inside_a_capture_raises_before_allocating(monkeypatch):
 
 
 # ---------------------------------------------------------------------------------------
-# Toy stages: through the plugin registry (relax / width / elevation / validity) or the
-# private catalogue (the other kinds)
+# Toy stages
 # ---------------------------------------------------------------------------------------
 
 @wp.kernel
@@ -466,8 +440,6 @@ class _GainWidth(Stage):
 
 
 def _toy(**attrs):
-    """A toy width stage (registered with ``registry.add``); ``attrs`` override class
-    attributes / build."""
     body = attrs.pop("build", None)
     ns = dict(kind="width", name="test.toy", reads={}, writes={"half_width": "cl.half_width"})
     ns.update(attrs)
@@ -489,7 +461,7 @@ def catalogue():
 
 def test_a_toy_elevation_stage_runs_in_the_pipeline():
     registry.add(_Ramp)
-    spec = _spec(z_profile="noise", z_max=1.0).replace(
+    spec = _spec(elevation=("noise", {"z_max": 1.0})).replace(
         "elevation", StageRef("elevation", "test.ramp", params={"slope": 0.5}))
     p = build(spec, seeds=3)
     track = p.run(sync=True)
@@ -508,9 +480,6 @@ def test_a_dynamic_param_of_a_stage_is_live_and_latched():
     p = build(spec, seeds=3)
     live = p.params["width"]["gain"]
     assert live.dtype is wp.float32 and live.shape == (E,)
-    # The width stage's own version. The final one is the uniform resample's image: a
-    # carry here (NaN past count), a re-fill with hw on every slot at constant width, so
-    # its padding is unspecified; Track.half_width is the NaN-padded field.
     np.testing.assert_allclose(p._channel("cl.half_width", after="width").numpy(), 0.1)
     p.params["width"].set("gain", 2.0)
     p.run(sync=True)
@@ -522,8 +491,6 @@ def test_a_dynamic_param_of_a_stage_is_live_and_latched():
 
 
 def test_a_second_writer_must_read_the_channel(catalogue):
-    # A width toy writing cl.xy is refused at registration (the kind write rule); a
-    # catalogue-kind stage reaches the planner's rule.
     with pytest.raises(ValueError, match=r"Stage Toy \(kind 'width'\) writes 'cl.xy' "
                                          r"\(port 'half_width'\): a width stage may write "
                                          r"\['cl.half_width'\] and plugin channels"):
@@ -542,8 +509,8 @@ def test_a_second_writer_must_read_the_channel(catalogue):
     (dict(build=lambda self, b, p: 3), TypeError, "must return an enqueue"),
     (dict(build=lambda self, b, p: b.write("half_width", wp.vec2f, per="cl")), TypeError,
      "channel 'cl.half_width' has dtype float32, got vec2f"),
-    (dict(build=lambda self, b, p: b.write("half_width", wp.float32, per="env")), TypeError,
-     "channel 'cl.half_width' is per='cl', got per='env'"),
+    (dict(build=lambda self, b, p: b.write("half_width", wp.float32, per="cl" if False else "env")),
+     TypeError, "channel 'cl.half_width' is per='cl', got per='env'"),
     (dict(build=lambda self, b, p: b.write("nope")), ValueError,
      r"declares no write port 'nope'; declared ports: \['half_width'\]"),
     (dict(build=lambda self, b, p: b.read("nope")), ValueError,
@@ -573,8 +540,6 @@ def test_catalogue_rules(catalogue):
     with pytest.raises(ValueError, match="already in the catalogue"):
         catalogue.add(_toy(kind="frames"))
     assert "test.toy" in stages.available("frames")
-    # PR11 added the gate pipeline's built-in kinds and opened order / stations; PR13b
-    # the param writers (randomize.uniform).
     assert stages.available() == ["carry", "frames", "gate_arclen", "gate_frames",
                                   "gate_relax", "lift", "normalize", "offset",
                                   "post_validity", "randomize", "resample", "tangents"]
@@ -647,7 +612,6 @@ def test_an_elevated_lift_takes_any_elevation():
 def test_channel_per_is_checked():
     from track_gen.stages.channels import Channel
 
-    # PR11 added the gate point domains (anchors, gates).
     with pytest.raises(ValueError, match=r"Channel.per must be one of \('env', 'raw', "
                                          r"'cl', 'anchors', 'gates'\), got 'points'"):
         Channel(per="points", dtype=wp.float32, interp=None, doc="")
@@ -657,9 +621,9 @@ def test_channel_versions_with_relax():
     p = build(_spec(), seeds=3)
     assert p._writers("cl.xy") == ("resample", "relax", "uniform")
     v = [p._channel("cl.xy", after=sid) for sid in ("resample", "relax", "uniform")]
-    assert len({id(a) for a in v}) == 3                    # three buffers (PR9 topology)
+    assert len({id(a) for a in v}) == 3
     assert p._channel("cl.xy", after="frames") is v[2] and p._channel("cl.xy") is v[2]
-    assert p._channel("cl.xy", after="width") is v[0]       # width runs before relax
+    assert p._channel("cl.xy", after="width") is v[0]
     for ch, field in (("track.outer", "outer"), ("cl.arclen2", "arclen"),
                       ("cl.length2", "length"), ("cl.winding", "winding"),
                       ("track.valid", "valid"), ("track.count", "count"),
@@ -670,14 +634,14 @@ def test_channel_versions_with_relax():
 
 
 def test_channel_versions_without_relax():
-    p = build(_spec(relax_enable=False), seeds=3)
+    p = build(_spec(relax=None), seeds=3)
     assert p._writers("cl.xy") == ("resample", "uniform")
     assert p._channel("cl.xy", after="relax") is p._channel("cl.xy", after="resample")
     assert "relax" not in p._scratch or p._scratch["relax"] == {}
 
 
 def test_the_elevated_lift_writes_its_own_arc_tables():
-    p = build(_spec(z_profile="noise", z_max=0.4, z_noise_amplitude=0.3), seeds=3)
+    p = build(_spec(elevation=("noise", {"z_max": 0.4, "z_noise_amplitude": 0.3})), seeds=3)
     assert p._writers("cl.arclen2") == ("frames",) and p._writers("track.arclen") == ("lift",)
     assert p._writers("cl.length2") == ("frames",) and p._writers("track.length") == ("lift",)
     plan_view = p._channel("cl.arclen2")
@@ -686,57 +650,15 @@ def test_the_elevated_lift_writes_its_own_arc_tables():
     assert p._channel("track.length") is p.result.length
     count = p.result.count.numpy()
     a2, a3 = plan_view.numpy().reshape(E, -1), p.result.arclen.numpy().reshape(E, -1)
-    for e in range(E):                                     # 3D >= plan-view
+    for e in range(E):
         assert (a3[e, 1:count[e]] >= a2[e, 1:count[e]] - 1e-5).all()
 
 
-def test_track_generator_scratch_is_a_view_of_the_program():
-    gen = TrackGenerator(_cfg(), PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
-    p, s = gen._program, gen._scratch
-    assert isinstance(s, _legacy_inflate._Scratch)
-    assert s.generator_spec is gen._generator_spec
-    assert s.gen_centerline is p._channel("raw.xy") and s.gen_valid is p._channel("gen.valid")
-    assert s.cs_center is p._channel("cl.xy", after="resample")
-    assert s.count is p._channel("cl.count")
-    assert s.cs_seg is p._scratch["resample"]["seg"] and s.cs_s is p._scratch["resample"]["s"]
-    assert s.cs_seg.shape == (E * 384,) and s.cs_s.shape == (E * 385,)
-    r = s.relax
-    assert r.relaxed is p._channel("cl.xy", after="relax")
-    assert r.band is p._scratch["relax"]["band"] and r.L0 is p._scratch["relax"]["L0"]
-    assert r.xpbd_db is p._scratch["relax"]["xy.tmp0"]
-    assert r.cheb_prev is p._scratch["relax"]["xy.tmp1"]
-    assert r.sep_cache_idx.shape == (E * 384 * 16,)
-    i = s.inflate
-    assert i.ctr2 is p._channel("cl.xy", after="uniform")
-    assert i.w is p._channel("cl.half_width") and i.z is p._channel("cl.z")
-    assert i.out2 is p._channel("band.outer2") and i.nrm2 is p._channel("cl.normal2")
-    assert i.area_a is p._scratch["offset"]["area_a"] and i.knot_cum is None
-    assert gen._track is p.result and gen._seed_buf is p.seed and gen._runner is p.runner
-    assert gen._inputs is p.inputs and gen._regen_mask is p.inputs["regen_mask"]
-    # The PR9 composition still runs on the view and writes the same Track.
-    want = _snap(gen._track)
-    from tests._reference_generators.warp_pipeline import _run_pipeline
-
-    _run_pipeline(gen._config, gen._seed_buf, out=gen._track, scratch=s,
-                                generator_spec=gen._generator_spec,
-                                ctx=LaunchContext.for_call(DEV))
-    assert _snap(gen._track) == want
-
-
-def test_scratch_view_without_relax_and_with_knots():
-    gen = TrackGenerator(_cfg(relax_enable=False, z_profile="uniform", z_max=0.2),
-                         PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
-    s, p = gen._scratch, gen._program
-    assert s.relax is None and s.inflate.ctr2 is p._channel("cl.xy", after="uniform")
-    assert s.inflate.knot_cum.shape == (E * 10,)
-    assert s.inflate.knot_count is p._scratch["elevation"]["knot_count"]
-
-
-def test_track_generator_params_stay_the_generator_only():
-    gen = TrackGenerator(_cfg(), PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
+def test_track_generator_params_expose_dynamic_stages():
+    gen = TrackGenerator(_spec(), PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
     assert list(gen.params) == ["generator"]
     assert list(gen._program.params) == list(DEFAULT_IDS)
-    assert gen._program.params["relax"].params == sp.XpbdParams.from_legacy(gen._config)
+    assert gen._program.params["relax"].params == sp.XpbdParams()
     assert gen._program.params["generator"].params == gen.params["generator"].params
 
 
@@ -745,7 +667,7 @@ def test_track_generator_params_stay_the_generator_only():
 # ---------------------------------------------------------------------------------------
 
 def test_program_enqueue_allocates_nothing_and_returns_the_result():
-    p = build(_spec(z_profile="random_walk", z_max=0.2, z_max_step=0.3), seeds=3)
+    p = build(_spec(elevation=("random_walk", {"z_max": 0.2, "z_max_step": 0.3})), seeds=3)
     ctx = LaunchContext.for_call(DEV)
     m = wp.array([1, 0], dtype=wp.int32, device=DEV)
     with no_allocation():
@@ -786,7 +708,7 @@ def test_a_stage_generator_runs_through_the_program():
     p = build(spec, seeds=3)
     assert p._channel("raw.xy").shape == (E * ToyWobble.RAW,)
     assert list(p.params["generator"]) == ["amp"]
-    gen = TrackGenerator(_cfg(generator="toy.wobble", generator_params={"lobes": 6}),
+    gen = TrackGenerator(_spec(generator="toy.wobble", generator_params={"lobes": 6}),
                          PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
     assert _snap(p.result) == _snap(gen._track)
 
@@ -810,11 +732,10 @@ def test_stage_builder_temp_like_in_generator_mode():
             return lambda ctx: ctx.copy(xy, src)
 
     registry.add(Temp)
-    gen = TrackGenerator(_cfg(generator="acme.temp"),
+    gen = TrackGenerator(_spec(generator="acme.temp"),
                          PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
     assert seen["tmp"].shape == (E * 256,) and seen["tmp"].dtype is wp.vec2f
-    assert seen["tmp"] is gen._scratch.gen.scratch["scratch:generator/xy.tmp0"]
-    assert isinstance(gen._scratch.gen.builder, StageBuilder)
+    assert gen.generate().valid.numpy().tolist() == [1] * E
 
 
 def test_import_track_gen_does_not_import_the_pipeline():
@@ -828,7 +749,7 @@ def test_import_track_gen_does_not_import_the_pipeline():
 
 
 # ---------------------------------------------------------------------------------------
-# Plugin stages: rewiring, plugin channels, capture classes (roadmap PR10b)
+# Plugin stages: rewiring, plugin channels, capture classes
 # ---------------------------------------------------------------------------------------
 
 @wp.kernel
@@ -872,7 +793,6 @@ def test_the_kind_write_rule_holds_after_rewiring():
                                         r"may write \['cl.xy'\]"):
         build(_spec().replace("relax", StageRef("relax", "test.r2",
                                                 ports={"xy": "band.outer2"})))
-    # rewiring to a plugin channel is allowed (its writer fixes the dtype)
     registry.add(_stage("width", "test.w", {}, {"half_width": "cl.half_width",
                                                 "aux": "cl.acme.aux"}))
     p = build(_spec().replace("width", StageRef("width", "test.w",
@@ -898,13 +818,11 @@ def test_plugin_channels():
     assert p.channels["cl.acme.gain"] == ("width",)
     gain = p.tap("cl.acme.gain")
     assert gain.shape == (E * 384,) and (gain.numpy() == 1.0).all()
-    # read without an earlier writer
     with pytest.raises(PlanError, match=r"reads 'cl.acme.gain' \(port 'gain'\), but no "
                                         r"earlier stage writes it"):
         build(_spec().insert_after("validity", StageRef("validity", "test.reader",
                                                         id="reader")))
 
-    # a later writer with another dtype
     def int_writer(self, b, p):
         b.write("gain", wp.int32, per="cl")
         return lambda ctx: None
@@ -932,7 +850,6 @@ def test_plugin_channels():
                                          r"'cl.acme.tmp' has no dtype yet"):
         build(_spec().insert_after("width", StageRef("width", "test.temp_w", id="w2")))
 
-    # dtype / per omitted: taken from the channel once it has one
     def untyped(self, b, p):
         b.write("gain")
         return lambda ctx: None
@@ -962,7 +879,6 @@ def test_a_host_stage_makes_the_program_host():
 
 
 def test_a_bounded_capture_class_is_accepted():
-    # Roadmap PR12: a BOUNDED stage shares the capturable segment of the STATIC ones.
     Bounded = _stage("relax", "test.bounded", {"xy": "cl.xy"}, {"xy": "cl.xy"})
     Bounded.capture_class = classmethod(lambda cls, params: CaptureClass.BOUNDED)
     registry.add(Bounded)
@@ -991,7 +907,7 @@ def test_tap_and_channels():
                                        r"earlier"):
         p.tap("cl.xy", after="generator")
     with pytest.raises(TypeError):
-        p.channels["x"] = ("y",)                                # read-only
+        p.channels["x"] = ("y",)
 
 
 def test_open_kinds_resolve_through_the_given_registry():

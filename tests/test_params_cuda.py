@@ -52,7 +52,7 @@ from tests._plugin_toys import (  # noqa: E402
     ToyWobbleParams,
     register_stage_toys,
 )
-from track_gen import PerEnvSeededRNG, TrackGenConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
 
@@ -224,8 +224,8 @@ def _user_write(live: wp.array, values: np.ndarray, *, stream=None, src=None) ->
 def _make(generator: str = "toy.wobble", seeds: int = 11, *, amp=None):
     rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV)
     params = None if amp is None else {"amp": float(amp)}
-    cfg = TrackGenConfig(generator=generator, device=DEV, num_envs=E, generator_params=params)
-    return TrackGenerator(cfg, rng), rng
+    spec = presets.track(generator=generator, device=DEV, num_envs=E, generator_params=params)
+    return TrackGenerator(spec, rng), rng
 
 
 class _Probe:

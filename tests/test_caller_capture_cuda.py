@@ -36,12 +36,12 @@ pytestmark = pytest.mark.cuda
 import warp as wp  # noqa: E402
 
 import track_gen.exec as tg_exec  # noqa: E402
-from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
-from track_gen.plugin import CaptureClass, GeneratorSpec, registry  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets, tools  # noqa: E402
+from track_gen.plugin import CaptureClass, registry  # noqa: E402
 from track_gen._kernels import warp_pipeline  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 
 DEV = "cuda:0"
@@ -134,9 +134,9 @@ def _make(kind: str, seeds=11, *, generator=None, stream=None):
     kw = {} if generator is None else {"generator": generator}
     extra = {} if stream is None else {"stream": stream}
     if kind == "track":
-        gen = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E, **kw), rng, **extra)
+        gen = TrackGenerator(presets.track(device=DEV, num_envs=E, **kw), rng, **extra)
     else:
-        gen = GateGenerator(GateGenConfig(device=DEV, num_envs=E, gate_width=0.05, **kw),
+        gen = GateGenerator(presets.gates(device=DEV, num_envs=E, gate_width=0.05, **kw),
                             rng, **extra)
     return gen, rng
 
@@ -310,7 +310,7 @@ def test_self_graph_outside_any_capture_matches_eager_twin(kind):
         _assert_same(out, ref, f"{kind}: self-graph replay {i}")
 
 
-def _circle_spec() -> GeneratorSpec:
+def _circle_stage():
     """Resolve the public context-aware circle plugin through the current registry."""
     from tests._plugin_toys import TOY_CIRCLE
 
@@ -319,11 +319,24 @@ def _circle_spec() -> GeneratorSpec:
 
 
 def _register_circle_toy(name: str, calls: list, *, host: bool = False) -> None:
-    base = _circle_spec()
-    registry.add(GeneratorSpec(
-        name=name, alloc_scratch=base.alloc_scratch,
-        generate=_counting(base.generate, calls, host_readback=host),
-        capturable=not host))
+    base = _circle_stage()
+
+    class CountedCircle(base):
+        capture = CaptureClass.HOST if host else CaptureClass.STATIC
+
+        def build(self, b, p):
+            body = super().build(b, p)
+            seed = b.seed
+
+            def enqueue(ctx):
+                calls.append(1)
+                if host:
+                    seed.numpy()
+                body(ctx)
+            return enqueue
+
+    CountedCircle.name = name
+    registry.add(CountedCircle)
 
 
 def test_python_body_runs_once_per_recording_and_never_on_replay():
@@ -431,13 +444,16 @@ def test_course_with_non_capturable_generator_refuses_caller_capture():
     calls = []
     _register_host_toys(calls)
 
-    def cfg(generator, seeds):
-        return CourseConfig(mode="track",
-                            gen=TrackGenConfig(generator=generator, num_envs=E, device=DEV),
-                            seeds=seeds, collision="segments", checkpoint_spacing=0.6,
-                            max_checkpoints=64)
+    def make_course(generator, seeds):
+        return Course.track(
+            presets.track(generator=generator, num_envs=E, device=DEV),
+            seeds=PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV),
+            collision="segments",
+            checkpoint_spacing=0.6,
+            max_checkpoints=64,
+        )
 
-    course = Course(cfg("toy.host", 11))
+    course = make_course("toy.host", 11)
     n = len(calls)
     assert n >= 1
     s = _side_stream()
@@ -539,30 +555,32 @@ def test_warp_capture_on_a_torch_current_stream(current):
 # Course
 # ---------------------------------------------------------------------------------------
 
-def _course_cfg(variant: str, seeds) -> CourseConfig:
+def _make_course(variant: str, seeds) -> Course:
+    rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV) if isinstance(seeds, int) else seeds
     if variant == "track-segments":
-        return CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                            seeds=seeds, collision="segments", checkpoint_spacing=0.6,
+        return Course.track(presets.track(num_envs=E, device=DEV),
+                            seeds=rng, collision="segments", checkpoint_spacing=0.6,
                             max_checkpoints=64)
     if variant == "track-sdf-heightfield":
-        return CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                            seeds=seeds, collision="sdf", sdf_resolution=32,
-                            heightfield_resolution=16, checkpoint_spacing=0.6,
+        return Course.track(presets.track(num_envs=E, device=DEV),
+                            seeds=rng,
+                            collision=tools.BandCollision("sdf", sdf_resolution=32),
+                            extra=[tools.HeightFieldBake(16)],
+                            checkpoint_spacing=0.6,
                             max_checkpoints=64)
     if variant == "gates-posts":
-        return CourseConfig(mode="gates",
-                            gen=GateGenConfig(num_envs=E, device=DEV, gate_width=0.2),
-                            seeds=seeds, post_radius=0.02)
+        return Course.gates(presets.gates(num_envs=E, device=DEV, gate_width=0.2),
+                            seeds=rng, collision=0.02)
     assert variant == "gates-frames", variant
     # 3D gates; scale=3.0 keeps 0.2-wide gates valid (see tests/test_course_gates_3d.py).
-    gcfg = GateGenConfig(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
-                         z_profile="uniform", z_min=0.5, z_max=1.5)
-    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds, frame_collision=True,
-                        agent_radius=0.05, frame_thickness=0.05, frame_depth=0.05)
+    spec = presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
+                         elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
+    return Course.gates(spec, seeds=rng,
+                        collision=tools.FrameCollision(0.05, 0.05, 0.05))
 
 
 def _bound_course(variant: str, seeds=5):
-    course = Course(_course_cfg(variant, seeds))
+    course = _make_course(variant, seeds)
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
     if variant == "gates-frames":
         course.bind(pos)

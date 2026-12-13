@@ -61,18 +61,18 @@ import warp as wp  # noqa: E402
 
 import track_gen.exec as tg_exec  # noqa: E402
 from tests import _bounded_toys  # noqa: E402
-from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG  # noqa: E402
 from track_gen._types import runtime as tg_runtime  # noqa: E402
 from track_gen._kernels import warp_pipeline  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.exec import _compat as tg_compat  # noqa: E402
 from track_gen.exec import context as tg_context  # noqa: E402
 from track_gen.exec import runner as runner_mod  # noqa: E402
 from track_gen.pipeline import build as build_program  # noqa: E402
 from track_gen.pipeline import presets  # noqa: E402
-from track_gen.plugin import CaptureClass, GeneratorSpec, registry  # noqa: E402
+from track_gen.plugin import CaptureClass, registry  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 from track_gen.testing import check_gate_generator, check_generator, check_stage  # noqa: E402
 
@@ -87,16 +87,23 @@ HOST_RING = _bounded_toys.HOST_RING        # "toy.host_ring"
 # The small workload preserves the defaults' growth schedule at three lower
 # resolutions: 189 iterations, first check 96, six windows of 16. Ordinary feasible
 # outputs may use the full budget; early convergence is a separate promise.
-_SMALL = dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384, half_width=0.1)
+_SMALL = dict(generator_params={"repulsive_stages": (16, 32, 64)}, n_max=384, half_width=0.1)
 _REPULSIVE_SCHEDULE = {"n_iters": 189, "first_check": 96, "check_every": 16, "windows": 6}
 # A supported near-circle problem for genuine absorbing-freeze checks (the same
 # workload as test_conformance.py). Fixed seeds must skip windows; no seed search or
 # optional skip may hide a failure to exercise the different lowerings.
-_CONVERGING_REPULSIVE = dict(**_SMALL, repulsive_grow_mult_min=1.1,
-                            repulsive_grow_mult_max=1.1,
-                            repulsive_obstacle_count_min=1,
-                            repulsive_obstacle_count_max=1,
-                            repulsive_stall_area_tol=0.5)
+_CONVERGING_REPULSIVE = dict(
+    n_max=384,
+    half_width=0.1,
+    generator_params={
+        "repulsive_stages": (16, 32, 64),
+        "repulsive_grow_mult_min": 1.1,
+        "repulsive_grow_mult_max": 1.1,
+        "repulsive_obstacle_count_min": 1,
+        "repulsive_obstacle_count_max": 1,
+        "repulsive_stall_area_tol": 0.5,
+    },
+)
 _CONVERGING_SCHEDULE = {"n_iters": 53, "first_check": 16, "check_every": 16, "windows": 3}
 
 _ZERO = np.zeros(E, np.int32)
@@ -213,7 +220,7 @@ def _reseed(rng, seeds, n: int = E) -> None:
 
 def _track(generator: str, seeds=11, *, n: int = E, **cfg):
     rng = _rng(seeds, n)
-    gen = TrackGenerator(TrackGenConfig(generator=generator, num_envs=n, device=DEV, **cfg),
+    gen = TrackGenerator(presets.track(generator=generator, num_envs=n, device=DEV, **cfg),
                          rng)
     return gen, rng
 
@@ -225,8 +232,8 @@ def _track_spec(spec, seeds=11):
 
 def _gates(generator: str, seeds=11):
     rng = _rng(seeds)
-    cfg = GateGenConfig(generator=generator, num_envs=E, device=DEV, gate_width=0.05)
-    return GateGenerator(cfg, rng), rng
+    spec = presets.gates(generator=generator, num_envs=E, device=DEV, gate_width=0.05)
+    return GateGenerator(spec, rng), rng
 
 
 def _eager(gen, **kw) -> dict:
@@ -1202,14 +1209,14 @@ def test_course_masked_regeneration_nests_repulsive_windows():
     if not _conditional_supported():
         pytest.skip(_NO_CONDITIONAL)
 
-    def cfg():
-        return CourseConfig(mode="track",
-                            gen=TrackGenConfig(generator="repulsive", num_envs=E, device=DEV,
-                                               **_SMALL),
-                            seeds=5, collision="segments", checkpoint_spacing=0.6,
-                            max_checkpoints=64)
+    def make():
+        return Course.track(
+            presets.track(generator="repulsive", num_envs=E, device=DEV, **_SMALL),
+            seeds=5, collision="segments", checkpoint_spacing=0.6,
+            max_checkpoints=64,
+        )
 
-    course, twin = Course(cfg()), Course(cfg())
+    course, twin = make(), make()
     m, m_t = course.inputs["regen_mask"], twin.inputs["regen_mask"]
     s = _side_stream()
     assert course.regenerate(mask=m, advance=True, stream=s) is course.result   # warm-up
@@ -1250,7 +1257,8 @@ def test_course_masked_regeneration_nests_repulsive_windows():
 def test_kit_repulsive_passes_the_bounded_checks_on_cuda():
     """The explicit converging workload passes every kit check on CUDA, with both
     absorbing freeze and lowering parity actually exercised."""
-    report = check_generator("repulsive", devices=[DEV], config=_CONVERGING_REPULSIVE,
+    report = check_generator("repulsive", devices=[DEV],
+                             preset_kwargs=_CONVERGING_REPULSIVE,
                              num_envs=E)
     report.raise_for_failures()
     for name in ("bounded.absorbing", "bounded.lowering"):

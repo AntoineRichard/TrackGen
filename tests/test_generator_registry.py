@@ -1,13 +1,15 @@
+import numpy as np
 import pytest
+import warp as wp
 
+from tests._plugin_toys import ToyCircle
 from tests.conftest import override_spec
-from track_gen.plugin import GeneratorSpec, registry as reg
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
+from track_gen.plugin import Stage, registry as reg
 
 
 def test_bezier_is_registered():
-    # Roadmap PR13c: the built-in track generators are generator Stages (like repulsive
-    # since PR12); the frozen legacy entry points stay importable.
-    from track_gen._kernels import builtin_params, warp_generate
+    from track_gen._kernels import builtin_params
     from track_gen.plugin.stage import _is_stage
 
     assert "bezier" in reg.available("generator")
@@ -16,95 +18,42 @@ def test_bezier_is_registered():
     assert spec.Params is builtin_params.BezierParams
 
 
-def test_generatorspec_has_capturable_default_true():
-    # A three-arg GeneratorSpec (the existing registration shape) defaults capturable=True.
-    spec = GeneratorSpec(name="x", alloc_scratch=lambda c: None, generate=lambda *a: None)
-    assert spec.capturable is True
-
-
 def test_existing_generators_are_capturable():
-    from track_gen.plugin import registry
-
-    # repulsive is a BOUNDED Stage (roadmap PR12): capturable, reported by describe().
     for name in ("bezier", "polar", "hull", "voronoi", "checkpoint", "repulsive"):
-        assert registry.describe("generator", name).capturable is True, name
+        assert reg.describe("generator", name).capturable is True, name
 
 
 def test_unknown_generator_raises_with_available_list():
-    import pytest
     with pytest.raises(ValueError) as e:
         reg.get("generator", "does-not-exist")
-    assert "bezier" in str(e.value)  # error lists what IS available
+    assert "bezier" in str(e.value)
 
 
-def test_composite_scratch_has_no_flat_name_fallthrough():
-    """Sub-group buffers are reached only through their group: a flat name never
-    resolves into .gen/.relax/.inflate (a generator field could otherwise shadow
-    the pipeline's buffer of the same name)."""
-    from types import SimpleNamespace
-
-    from track_gen.pipeline._legacy_inflate import InflateScratch, _Scratch
-
-    scratch = _Scratch(
-        gen=SimpleNamespace(gen_private="gen_private"),
-        inflate=InflateScratch(
-            area_a="area_a",
-            area_b="area_b",
-            kappa="kappa",
-            w="w",
-        ),
-    )
-
-    assert scratch.gen.gen_private == "gen_private"
-    assert scratch.inflate.kappa == "kappa"
-    with pytest.raises(AttributeError):
-        scratch.gen_private
-    with pytest.raises(AttributeError):
-        scratch.kappa
-
-
-def test_generator_scratch_names_do_not_shadow_inflate_buffers(plugin_registry):
-    """A generator scratch exposing fields named like the inflate buffers (w, kappa,
-    area_a, area_b, z) must not be read or written by the pipeline tail."""
-    import dataclasses
-    from types import SimpleNamespace
-
-    import numpy as np
-    import warp as wp
-
-    from track_gen._kernels import warp_generate
-    from track_gen._kernels.rng_utils import PerEnvSeededRNG
-    from track_gen._facades.track_generator import TrackGenerator
-    from track_gen._types import TrackGenConfig
-
+def test_generator_scratch_names_do_not_shadow_pipeline_buffers(plugin_registry):
     E = 4
-    cfg = TrackGenConfig(num_envs=E, device="cpu")
-    flat = E * int(cfg.N_max)
-    from tests._plugin_toys import TOY_CIRCLE
-
-    base = TOY_CIRCLE
-    plugin_registry.add(base)
-    cfg = TrackGenConfig(generator=base.name, num_envs=E, device="cpu")
+    n_max = 384
+    flat = E * n_max
+    plugin_registry.add(ToyCircle)
+    spec = presets.track(generator=ToyCircle.name, num_envs=E, n_max=n_max, device="cpu")
     sentinel = -7.0
     decoys = {}
 
-    def alloc_with_decoys(config):
-        gs = base.alloc_scratch(config)
-        fields = {}
-        for name, n in (("w", flat), ("kappa", flat), ("z", flat), ("area_a", E), ("area_b", E)):
-            decoys[name] = wp.full(n, sentinel, dtype=wp.float32, device="cpu")
-            fields[name] = decoys[name]
-        return SimpleNamespace(**fields)
+    class DecoyCircle(ToyCircle):
+        def build(self, b, p):
+            for name, n in (("w", flat), ("kappa", flat), ("z", flat), ("area_a", E), ("area_b", E)):
+                arr = b.scratch(name, wp.float32, (n,))
+                arr.fill_(sentinel)
+                decoys[name] = arr
+            return super().build(b, p)
 
-    decoy_spec = dataclasses.replace(base, alloc_scratch=alloc_with_decoys)
-    ref = TrackGenerator(cfg, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate()
+    ref = TrackGenerator(spec, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate()
     ref_center = ref.center.numpy().copy()
     ref_valid = ref.valid.numpy().copy()
 
-    override_spec(plugin_registry, decoy_spec)
-    got = TrackGenerator(cfg, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate()
+    override_spec(plugin_registry, DecoyCircle)
+    got = TrackGenerator(spec, PerEnvSeededRNG(seeds=0, num_envs=E, device="cpu")).generate()
 
-    assert set(decoys) == {"w", "kappa", "z", "area_a", "area_b"}, "decoy spec unused"
+    assert set(decoys) == {"w", "kappa", "z", "area_a", "area_b"}
     for name, arr in decoys.items():
         assert (arr.numpy() == sentinel).all(), f"pipeline wrote generator field {name!r}"
     np.testing.assert_array_equal(got.center.numpy(), ref_center)
@@ -112,22 +61,22 @@ def test_generator_scratch_names_do_not_shadow_inflate_buffers(plugin_registry):
 
 
 def test_track_generator_uses_constructor_resolved_generator(plugin_registry):
-    from track_gen._kernels.rng_utils import PerEnvSeededRNG
-    from track_gen._facades.track_generator import TrackGenerator
-    from track_gen._types import TrackGenConfig
-
-    from track_gen._kernels import warp_generate
-
-    cfg = TrackGenConfig(num_envs=1, device="cpu")
+    spec = presets.track(num_envs=1, device="cpu")
     rng = PerEnvSeededRNG(seeds=0, num_envs=1, device="cpu")
-    gen = TrackGenerator(cfg, rng)
+    gen = TrackGenerator(spec, rng)
 
-    def fail_if_called(*args, **kwargs):
-        raise AssertionError("existing TrackGenerator used a later registry entry")
+    class FailingBezier(Stage):
+        kind = "generator"
+        name = "bezier"
+        output = "centerline"
+        writes = {"xy": "raw.xy"}
 
-    override_spec(plugin_registry, GeneratorSpec(
-        name="bezier",
-        alloc_scratch=lambda config: None,
-        generate=fail_if_called,
-    ))
+        def build(self, b, p):
+            b.write("xy", wp.vec2f, per="raw")
+
+            def enqueue(ctx):
+                raise AssertionError("existing TrackGenerator used a later registry entry")
+            return enqueue
+
+    override_spec(plugin_registry, FailingBezier)
     gen.generate(1)

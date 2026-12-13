@@ -22,7 +22,7 @@ from tests._broken_stage_toys import BROKEN, register_broken_stages
 from tests._plugin_toys import FakeDist, FakeEntryPoint, install_entry_points
 from tests._stage_toys import (ACME, HILLS, KMAX, TAUBIN, HillsParams, KappaParams,
                                TaubinParams, acme_entry_point)
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator, plugin
+from track_gen import PerEnvSeededRNG, TrackGenerator, plugin
 from track_gen.ops import hash32
 from track_gen.pipeline import PlanError, StageRef, build, presets
 from track_gen.plugin import POLICY_ENV, PluginLoadError, registry
@@ -49,10 +49,8 @@ def _rng(seed=11, n=E):
     return PerEnvSeededRNG(seeds=seed, num_envs=n, device=DEV)
 
 
-def _gen(spec_or_cfg, seed=11):
-    n = spec_or_cfg.batch.num_envs if hasattr(spec_or_cfg, "batch") else \
-        spec_or_cfg.num_envs
-    return TrackGenerator(spec_or_cfg, _rng(seed, n))
+def _gen(spec, seed=11):
+    return TrackGenerator(spec, _rng(seed, spec.batch.num_envs))
 
 
 def _spec(**kw):
@@ -99,35 +97,12 @@ def test_scoped_restores_the_stage_kinds():
 # relax: acme.taubin
 # ---------------------------------------------------------------------------------------
 
-def test_taubin_through_presets_and_the_flat_shortcut_is_byte_equal():
+def test_taubin_is_selected_through_presets():
     a = _gen(_spec(relax=TAUBIN))
-    b = _gen(TrackGenConfig(device=DEV, num_envs=E, relax_solver=TAUBIN))
-    assert _bytes(a._track) == _bytes(b._track)
-    assert b.program.spec.stages[3].params == TaubinParams()
-    assert (b.program.spec.stages[3].kind, b.program.spec.stages[3].name) == \
+    assert a.program.spec.stages[3].params == TaubinParams()
+    assert a.params["relax"].params == TaubinParams()
+    assert (a.program.spec.stages[3].kind, a.program.spec.stages[3].name) == \
         ("relax", TAUBIN)
-
-
-def test_the_flat_shortcut_gives_a_plugin_half_width_field_the_config_value():
-    """A plugin relax / elevation whose Params has a ``half_width`` field and keeps the
-    default ``from_legacy``: ``TrackGenConfig(half_width=...)`` sets it (the planner
-    requires every stage with the field to agree; the user has no other knob)."""
-    @dataclasses.dataclass(frozen=True, kw_only=True)
-    class SepParams(plugin.Params):
-        half_width: float = plugin.static(0.1, doc="separation target")
-
-    class Sep(plugin.Stage):
-        kind, name, Params = "relax", "acme.sep", SepParams
-        reads = {"xy": "cl.xy"}
-        writes = {"xy": "cl.xy"}
-
-        def build(self, b, p):
-            x, out = b.read("xy"), b.write("xy", wp.vec2f, per="cl")
-            return lambda ctx: ctx.copy(out, x)
-
-    registry.add(Sep)
-    g = _gen(TrackGenConfig(device=DEV, num_envs=E, relax_solver="acme.sep", half_width=0.2))
-    assert g.program.spec.stages[3].params == SepParams(half_width=0.2)
 
 
 def test_taubin_is_a_rewrite_that_leaves_the_version_it_read_intact():
@@ -178,14 +153,12 @@ def _phase_k(seed: wp.array(dtype=wp.int32), salt: wp.uint32,
     out[e] = wp.randf(st)
 
 
-def test_hills_through_presets_and_the_flat_shortcut_is_byte_equal():
+def test_hills_is_selected_through_presets():
     a = _gen(_spec(elevation=HILLS))
-    b = _gen(TrackGenConfig(device=DEV, num_envs=E, z_profile=HILLS))
-    assert _bytes(a._track) == _bytes(b._track)
-    ids = b.program.spec.ids
-    assert b.program._kinds["lift"] == ("lift", "elevated") and ids[-1] == "lift"
-    c = _gen(TrackGenConfig(device=DEV, num_envs=E, z_profile=HILLS, z_base=0.3))
-    assert c.program.spec.stages[7].params == HillsParams(base=0.3)   # from_legacy
+    ids = a.program.spec.ids
+    assert a.program._kinds["lift"] == ("lift", "elevated") and ids[-1] == "lift"
+    c = _gen(_spec(elevation=(HILLS, {"base": 0.3})))
+    assert c.params["elevation"].params == HillsParams(base=0.3)
 
 
 def test_hills_altitude_matches_a_host_evaluation():
@@ -378,8 +351,7 @@ def test_a_plugin_registering_an_invalid_stage_is_quarantined(monkeypatch):
         with pytest.raises(PluginLoadError, match="quarantined"):
             build(_spec(relax="bad.relax"))
         with pytest.raises(PluginLoadError, match="quarantined"):
-            TrackGenerator(TrackGenConfig(device=DEV, num_envs=E, relax_solver="bad.relax"),
-                           _rng())
+            TrackGenerator(_spec(relax="bad.relax"), _rng())
         with pytest.raises(PlanError, match=r"unknown relax 'nope'.*quarantined plugins"):
             build(_spec(relax="nope"))
 

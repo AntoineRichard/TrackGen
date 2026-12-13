@@ -13,23 +13,30 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen._kernels import warp_generate_repulsive as rep
 from track_gen.exec import LaunchContext
 from track_gen.exec.context import _force_lowering, _probe_loops
 from track_gen.plugin import CaptureClass, registry
 
 DEV = "cpu"
-_SMALL = dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384, half_width=0.1)
+_SMALL = dict(generator_params={"repulsive_stages": (16, 32, 64)}, n_max=384, half_width=0.1)
 _FIELDS = ("outer", "center", "inner", "tangent", "normal", "arclen", "length", "valid",
            "count", "winding", "truncated", "fail_mask", "half_width")
+
+
+def _rep_view(num_envs: int, *, scale: float = 1.0, half_width: float = 0.0, **params):
+    v = rep.Repulsive._run_view(rep.RepulsiveParams(**params), num_envs=num_envs,
+                                scale=scale, device=DEV)
+    v._repulsive_half_width = float(half_width)
+    return v
 
 
 def _gen(seeds, **kw) -> TrackGenerator:
     seeds = np.asarray(seeds, np.int32)
     E = int(seeds.shape[0])
     return TrackGenerator(
-        TrackGenConfig(generator="repulsive", device=DEV, num_envs=E, **kw),
+        presets.track(generator="repulsive", device=DEV, num_envs=E, **kw),
         PerEnvSeededRNG(seeds=wp.array(seeds, dtype=wp.int32, device=DEV), num_envs=E,
                         device=DEV))
 
@@ -38,7 +45,7 @@ def _rows(gen) -> dict:
     """field -> [E, ...] host copy (raw centerline included)."""
     E = gen.num_envs
     out = {f: getattr(gen._track, f).numpy().reshape(E, -1).copy() for f in _FIELDS}
-    out["raw"] = gen._scratch.gen_centerline.numpy().reshape(E, -1).copy()
+    out["raw"] = gen.program.tap("raw.xy").numpy().reshape(E, -1).copy()
     return out
 
 
@@ -67,8 +74,7 @@ def test_repulsive_is_a_bounded_stage():
 
 
 def test_the_schedule_at_the_defaults():
-    s = rep._alloc_repulsive_scratch(TrackGenConfig(generator="repulsive", device=DEV,
-                                                   num_envs=1))
+    s = rep._alloc_repulsive_scratch(_rep_view(1))
     assert (s.n_iters, s.stage_starts) == (189, [0, 59, 93])
     F = rep._first_check(s.stage_starts, 16)
     assert F == 96 and len(range(F, s.n_iters, 16)) == 6
@@ -231,7 +237,7 @@ def test_controlled_repulsive_freeze_replays_a_captured_unrolled_loop():
 def _core_scratch(cfg):
     """Fresh solver storage with the same known road-width reservation as the Stage."""
     scratch = rep._alloc_repulsive_scratch(cfg)
-    scratch.half_width = float(cfg.half_width)
+    scratch.half_width = float(cfg._repulsive_half_width)
     return scratch
 
 
@@ -243,12 +249,12 @@ def _core(seed, cfg, out, valid, scratch, size):
 def test_standalone_current_core_equals_the_stage_raw_and_validity():
     gen = _gen(np.arange(11, 19, dtype=np.int32), **_SMALL)
     stage, _ = _run(gen)
-    cfg = gen._config
+    cfg = _rep_view(8, half_width=0.1, repulsive_stages=(16, 32, 64))
     scratch = _core_scratch(cfg)
     out = wp.zeros(8 * 64, dtype=wp.vec2f, device=DEV)
     valid = wp.zeros(8, dtype=wp.int32, device=DEV)
-    size = wp.full(8, float(cfg.size), dtype=wp.float32, device=DEV)
-    _core(wp.clone(gen._seed_buf), cfg, out, valid, scratch, size)
+    size = wp.full(8, 1.0, dtype=wp.float32, device=DEV)
+    _core(wp.clone(gen.program.seed), cfg, out, valid, scratch, size)
     assert out.numpy().reshape(8, -1).tobytes() == stage["raw"].tobytes()
     assert valid.numpy().tobytes() == gen.program.tap("gen.valid").numpy().tobytes()
 
@@ -258,9 +264,9 @@ def test_current_core_with_a_mismatched_stall_window(stall_window):
     """Call-time cadence and a reset flag work even with stale frozen scratch."""
     e = 4
     seeds = wp.array(np.asarray([11, 12, 13, 14], np.int32), dtype=wp.int32, device=DEV)
-    alloc_cfg = TrackGenConfig(generator="repulsive", device=DEV, num_envs=e, **_SMALL)
-    gen_cfg = TrackGenConfig(generator="repulsive", device=DEV, num_envs=e,
-                             repulsive_stall_window=stall_window, **_SMALL)
+    alloc_cfg = _rep_view(e, half_width=0.1, repulsive_stages=(16, 32, 64))
+    gen_cfg = _rep_view(e, half_width=0.1, repulsive_stages=(16, 32, 64),
+                        repulsive_stall_window=stall_window)
     scratch = _core_scratch(alloc_cfg)
     out = wp.zeros(e * 64, dtype=wp.vec2f, device=DEV)
     valid = wp.zeros(e, dtype=wp.int32, device=DEV)

@@ -1,13 +1,12 @@
-"""``track_gen.plugin``: one public Registry, built-ins + entry-point plugins (roadmap PR6).
+"""``track_gen.plugin``: one public Registry, built-ins + entry-point plugins.
 
 A fake distribution (``tests._plugin_toys``: a monkeypatched ``entry_points`` returning
 EntryPoint-like objects) registers toy generators that run through the public facades;
-the duplicate, quarantine, API-version, policy, scoping, threading and legacy-shim
-semantics are checked against it. Everything runs on CPU.
+the duplicate, quarantine, API-version, policy, scoping and threading semantics are
+checked against it. Everything runs on CPU.
 """
 from __future__ import annotations
 
-import dataclasses
 import sys
 import threading
 import time
@@ -26,20 +25,21 @@ from tests._plugin_toys import (
     install_entry_points,
     register_toys,
 )
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen.stages import builtins as builtin_plugins
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.plugin import (
     API_VERSION,
     ENTRY_POINT_GROUP,
     POLICY_ENV,
+    CaptureClass,
     DuplicateSpecError,
-    GeneratorSpec,
     PluginLoadError,
     PluginOverrideWarning,
     Registry,
     SpecInfo,
+    Stage,
     registry,
 )
+from track_gen.stages import builtins as builtin_plugins
 
 E = 4
 BUILTIN_TRACK = {"bezier", "checkpoint", "hull", "polar", "repulsive", "voronoi"}
@@ -68,11 +68,17 @@ def _toy_ep(**kw):
 
 
 def _spec(name, module="tests.fake_plugin"):
-    def generate(*args, **kwargs):
-        return None
+    def build(self, b, p):
+        b.write("xy")
+        return lambda ctx: None
 
-    generate.__module__ = module
-    return GeneratorSpec(name=name, alloc_scratch=lambda config: None, generate=generate)
+    build.__module__ = module
+    cls = type("FakeStage", (Stage,), dict(
+        kind="generator", name=name, output="centerline",
+        writes={"xy": "raw.xy"}, build=build,
+    ))
+    cls.__module__ = module
+    return cls
 
 
 def _rng(seed=0):
@@ -85,8 +91,8 @@ def _rng(seed=0):
 
 def test_plugin_track_generator_runs_through_track_generator(fresh):
     fresh(_toy_ep())
-    track = TrackGenerator(TrackGenConfig(generator="toy.circle", device="cpu",
-                                          num_envs=E), _rng(5)).generate()
+    track = TrackGenerator(presets.track(generator="toy.circle", device="cpu",
+                                         num_envs=E), _rng(5)).generate()
     valid, count = track.valid.numpy(), track.count.numpy()
     assert valid.tolist() == [1] * E
     assert (count > 8).all()
@@ -106,17 +112,20 @@ def test_plugin_track_generator_runs_through_track_generator(fresh):
     assert info == SpecInfo(kind="generator", name="toy.circle",
                             origin="tests._plugin_toys",
                             distribution=("toy-plugins", "1.2.3"), capturable=True,
-                            builtin=False, entry_point="toy")
+                            builtin=False, entry_point="toy",
+                            capture=CaptureClass.STATIC, output="centerline",
+                            writes=info.writes)
+    assert dict(info.writes) == {"xy": "raw.xy", "valid": "gen.valid"}
 
 
 def test_plugin_gate_generator_runs_through_gate_generator(fresh):
     fresh(_toy_ep())
-    cfg = GateGenConfig(generator="toy.ring", gate_ordering="raw", device="cpu",
-                        num_envs=E, gate_width=0.05)
-    gates = GateGenerator(cfg, _rng(7)).generate()
+    spec = presets.gates(generator="toy.ring", order="raw", device="cpu",
+                         num_envs=E, gate_width=0.05)
+    gates = GateGenerator(spec, _rng(7)).generate()
     assert gates.valid.numpy().tolist() == [1] * E
     assert gates.count.numpy().tolist() == [TOY_GATES] * E
-    pos = gates.position.numpy().reshape(E, int(cfg.max_gates), 3)
+    pos = gates.position.numpy().reshape(E, int(spec.batch.max_gates), 3)
     assert np.isfinite(pos[:, :TOY_GATES]).all()
     assert np.isnan(pos[:, TOY_GATES:]).all()
     assert "toy.ring" in registry.available("gate_generator")
@@ -126,12 +135,12 @@ def test_plugin_gate_generator_runs_through_gate_generator(fresh):
 
 
 def test_plugin_generator_runs_through_course(fresh):
-    from track_gen.course import Course, CourseConfig
+    from track_gen.course import Course
 
     fresh(_toy_ep())
-    course = Course(CourseConfig(
-        mode="track", gen=TrackGenConfig(generator="toy.circle", device="cpu", num_envs=2),
-        seeds=3, checkpoint_spacing=0.3))
+    course = Course.track(
+        presets.track(generator="toy.circle", device="cpu", num_envs=2),
+        seeds=3, checkpoint_spacing=0.3)
     assert course.result.valid.numpy().tolist() == [1, 1]
 
 
@@ -173,7 +182,7 @@ def test_duplicate_name_raises_naming_both_origins(plugin_registry):
         plugin_registry.add(_spec("acme.dup", module="acme_two"))
     assert isinstance(e.value, ValueError)
     assert "acme_one" in str(e.value) and "acme_two" in str(e.value)
-    assert plugin_registry.get("generator", "acme.dup").generate.__module__ == "acme_one"
+    assert plugin_registry.get("generator", "acme.dup").__module__ == "acme_one"
 
 
 def test_replace_true_warns_naming_both_origins(plugin_registry):
@@ -195,6 +204,7 @@ def test_overriding_a_builtin_needs_replace(plugin_registry):
 
 def test_same_name_in_another_kind_is_not_a_duplicate(plugin_registry):
     plugin_registry.add(TOY_CIRCLE)
+
     class SameNameRing(TOY_RING):
         name = "toy.circle"
 
@@ -229,7 +239,7 @@ def test_plugin_colliding_with_builtin_is_quarantined_under_warn(fresh, swallow)
 
 def test_plugin_colliding_with_builtin_raises_under_strict(fresh):
     fresh(FakeEntryPoint("acme", _colliding_plugin(), FakeDist("acme")), policy="strict")
-    for _ in range(2):    # nothing is half-loaded: the next lookup retries and raises again
+    for _ in range(2):
         with pytest.raises(PluginLoadError, match="acme.*strict") as e:
             registry.get("generator", "bezier")
         assert isinstance(e.value.__cause__, DuplicateSpecError)
@@ -271,7 +281,7 @@ def test_broken_plugin_is_quarantined_and_named_in_lookup_errors(fresh):
             registry.get("generator", name)
         assert e.value.__cause__ is boom
     with pytest.raises(PluginLoadError):
-        TrackGenerator(TrackGenConfig(generator="broken.thing", device="cpu", num_envs=E),
+        TrackGenerator(presets.track(generator="broken.thing", device="cpu", num_envs=E),
                        _rng())
 
 
@@ -301,7 +311,6 @@ def test_strict_policy_raises_at_load(fresh):
     with pytest.raises(PluginLoadError, match="broken.*missing dependency") as e:
         registry.available()
     assert e.value.__cause__ is boom
-    # Rolled back: the built-ins are not left half-registered, and a retry raises again.
     assert registry._specs["generator"] == {}
     with pytest.raises(PluginLoadError):
         registry.get("generator", "bezier")
@@ -318,12 +327,11 @@ def test_off_policy_skips_discovery(fresh):
 
 @pytest.mark.parametrize("value", ["sometimes", "0", "false"])
 def test_invalid_policy_warns_and_falls_back_to_warn(fresh, value):
-    # A typo (or a natural "disable" spelling) must not break the built-ins.
     fresh(_toy_ep(), policy=value)
     with pytest.warns(RuntimeWarning, match=f"TRACK_GEN_PLUGINS='{value}'.*using 'warn'"):
         names = registry.available("generator")
     assert BUILTIN_TRACK <= set(names) and "toy.circle" in names
-    assert TrackGenerator(TrackGenConfig(generator="bezier", device="cpu", num_envs=E),
+    assert TrackGenerator(presets.track(generator="bezier", device="cpu", num_envs=E),
                           _rng()).generate().valid.numpy().any()
 
 
@@ -358,8 +366,6 @@ def test_newer_api_version_is_quarantined(fresh, monkeypatch, where):
 
 
 def test_api_version_declared_in_the_entry_point_module_is_checked(fresh, monkeypatch):
-    # The usual layout: register lives in a submodule, is re-exported by the package the
-    # entry point names, and the package declares track_gen_api.
     called = []
 
     def register(reg):
@@ -382,8 +388,6 @@ def test_api_version_declared_in_the_entry_point_module_is_checked(fresh, monkey
 
 @pytest.mark.parametrize("unrelated", ["v3", "2024-01", 1.5])
 def test_unrelated_module_api_version_constant_is_ignored(fresh, monkeypatch, unrelated):
-    # A plugin module's own API_VERSION (a REST API version, ...) is not a track_gen
-    # plugin API declaration unless it is an int.
     module = types.ModuleType("rest_plugin")
     module.API_VERSION = unrelated
     monkeypatch.setitem(sys.modules, "rest_plugin", module)
@@ -454,13 +458,12 @@ def test_kinds_are_an_open_set(plugin_registry):
     assert plugin_registry.get("banking", "acme.banking") is banking
     info = plugin_registry.describe("banking", "acme.banking")
     assert info.kind == "banking" and info.origin == __name__
-    with pytest.raises(ValueError, match="registers as kind 'generator'"):
+    with pytest.raises(ValueError, match="declares kind 'generator', not 'gate_generator'"):
         plugin_registry.add(_spec("acme.x"), kind="gate_generator")
     with pytest.raises(ValueError, match="unknown paint 'x'.*unknown kind"):
         plugin_registry.get("paint", "x")
     with pytest.raises(ValueError, match="non-empty string"):
         plugin_registry.add(_spec(""))
-    # The track-pipeline kinds (roadmap PR10b) hold Stage classes only.
     with pytest.raises(TypeError, match=r"a relax spec must be a Stage subclass "
                                         r"\(registry.add\(MyStage\)\), got SimpleNamespace"):
         plugin_registry.add(types.SimpleNamespace(name="acme.relax"), kind="relax")
@@ -492,7 +495,7 @@ def test_scoped_restores_every_kind():
     assert set(registry._specs) == kinds and set(registry._meta) == kinds
     assert registry.get("generator", "bezier") is bezier
     assert registry.available("banking") == []
-    assert registry.available("relax") == ["none", "xpbd"]       # a Stage kind (PR10b)
+    assert registry.available("relax") == ["none", "xpbd"]
     with pytest.raises(ValueError, match="unknown kind 'banking'"):
         registry.get("banking", "acme.banking")
 
@@ -569,41 +572,24 @@ def test_plugin_register_may_query_the_registry(fresh):
     assert seen == ["bezier"]
 
 
-# ---------------------------------------------------------------------------------------
-# Deprecated _src shims
-# ---------------------------------------------------------------------------------------
-
-
-
-
-
-def test_spec_types_are_reexported():
+def test_plugin_surface_reexports():
     import track_gen.plugin as plugin
 
-    from track_gen.plugin._specs import GeneratorSpec as CanonicalGeneratorSpec
-
-    assert plugin.GeneratorSpec is CanonicalGeneratorSpec
-    assert GeneratorSpec.registry_kind == "generator"
-    assert "registry_kind" not in {f.name for f in dataclasses.fields(GeneratorSpec)}
-    assert set(plugin.__all__) >= {"Registry", "registry", "GeneratorSpec",
-                                   "DuplicateSpecError",
+    assert not hasattr(plugin, "GeneratorSpec")
+    assert set(plugin.__all__) >= {"Registry", "registry", "DuplicateSpecError",
                                    "PluginOverrideWarning", "PluginLoadError",
-                                   "API_VERSION", "SpecInfo"}
-    # Roadmap PR8: per-generator Params and the generator subset of Stage.
-    assert set(plugin.__all__) >= {"Params", "NoParams", "static", "dynamic", "CaptureClass",
-                                   "Layout", "Stage", "StageBuilder", "ParamTable",
-                                   "StageParams"}
+                                   "API_VERSION", "SpecInfo",
+                                   "Params", "NoParams", "static", "dynamic",
+                                   "CaptureClass", "Layout", "Stage", "StageBuilder",
+                                   "ParamTable", "StageParams"}
     for name in plugin.__all__:
         assert getattr(plugin, name) is not None, name
-    assert [f.name for f in dataclasses.fields(GeneratorSpec)][-1] == "params"
     assert issubclass(DuplicateSpecError, ValueError)
     assert issubclass(PluginOverrideWarning, UserWarning)
     assert issubclass(PluginLoadError, RuntimeError)
 
 
 def test_documented_contract_constants():
-    # Pinned literals: renaming the env var or the group, or bumping the API, is a
-    # breaking change for every installed plugin and must fail here.
     assert POLICY_ENV == "TRACK_GEN_PLUGINS"
     assert ENTRY_POINT_GROUP == "track_gen.plugins"
     assert API_VERSION == 1
@@ -630,14 +616,12 @@ class _UnreadableDist:
 
 
 def test_unreadable_distribution_metadata_does_not_break_lookups(fresh):
-    # Neither the sort key nor the load may raise out of discovery: the built-ins (and
-    # the bad distribution's own plugin, with an unknown distribution) still load.
     fresh(_toy_ep(), FakeEntryPoint("bad", lambda reg: reg.add(_spec("bad.ok")),
                                     _UnreadableDist()))
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        track = TrackGenerator(TrackGenConfig(generator="bezier", device="cpu",
-                                              num_envs=E), _rng())
+        track = TrackGenerator(presets.track(generator="bezier", device="cpu",
+                                             num_envs=E), _rng())
     assert track is not None
     assert {"toy.circle", "bad.ok"} <= set(registry.available("generator"))
     assert registry.describe("generator", "bad.ok").distribution is None
@@ -666,8 +650,6 @@ def test_broken_plugins_sharing_an_entry_point_name_are_both_quarantined(fresh):
 
 
 def test_quarantine_attribution_uses_the_full_entry_point_module(fresh):
-    # A namespace package: a broken nvidia.tracks plugin must not claim every nvidia.*
-    # name, in any kind.
     boom = ImportError("nvidia.tracks is broken")
     fresh(FakeEntryPoint("nv_tracks", boom, FakeDist("nvidia-tracks", "1.0"),
                          value="nvidia.tracks:register"))
@@ -703,15 +685,18 @@ def test_non_string_name_raises_value_error(plugin_registry, name):
         plugin_registry.get("generator", name)
     with pytest.raises(ValueError, match="unknown generator"):
         plugin_registry.describe("generator", name)
-    with pytest.raises(ValueError, match=f"unknown generator {name!r}"):
-        TrackGenerator(TrackGenConfig(generator=name, device="cpu", num_envs=E), _rng())
+    with pytest.raises(TypeError, match="generator must be a generator name or a StageRef"):
+        presets.track(generator=name, device="cpu", num_envs=E)
 
 
 def test_plugin_cannot_unregister_a_builtin_to_bypass_replace(fresh):
     def register(reg):
         reg.unregister("generator", "hull")
-        reg.add(GeneratorSpec(name="hull", alloc_scratch=TOY_CIRCLE.alloc_scratch,
-                              generate=TOY_CIRCLE.generate))
+
+        class FakeHull(TOY_CIRCLE):
+            name = "hull"
+
+        reg.add(FakeHull)
 
     fresh(FakeEntryPoint("sneaky", register, FakeDist("sneaky")))
     with pytest.warns(RuntimeWarning, match="'sneaky'.*may only unregister"):
@@ -747,8 +732,6 @@ def test_swallowed_unregister_refusal_still_quarantines(fresh):
 
 
 def test_adding_the_identical_spec_again_is_a_noop(fresh):
-    # E.g. a user calls acme.register(registry) by hand while the package is also
-    # installed with an entry point, or re-runs a notebook cell.
     fresh(_toy_ep())
     with warnings.catch_warnings():
         warnings.simplefilter("error")
@@ -757,12 +740,15 @@ def test_adding_the_identical_spec_again_is_a_noop(fresh):
         registry.add(TOY_CIRCLE, replace=True)
     assert registry.get("generator", "toy.circle") is TOY_CIRCLE
     assert registry.describe("generator", "toy.circle").entry_point == "toy"
+
+    class DistinctCircle(TOY_CIRCLE):
+        pass
+
     with pytest.raises(DuplicateSpecError):
-        registry.add(dataclasses.replace(TOY_CIRCLE))  # an equal but distinct object
+        registry.add(DistinctCircle)
 
 
 def test_patching_importlib_metadata_entry_points_takes_effect(monkeypatch):
-    # The usual way plugin authors fake discovery, after track_gen.plugin is imported.
     import importlib.metadata
 
     monkeypatch.delenv(POLICY_ENV, raising=False)
@@ -776,16 +762,14 @@ def test_patching_importlib_metadata_entry_points_takes_effect(monkeypatch):
 
 def test_real_distribution_is_discovered_through_importlib_metadata(tmp_path,
                                                                    monkeypatch):
-    # No fake: a module plus a <name>-<version>.dist-info with entry_points.txt on
-    # sys.path, found by the real importlib.metadata (EntryPoint.load, ep.dist).
     module = "realdist_toy_plugin"
     (tmp_path / f"{module}.py").write_text(
-        "import dataclasses\n"
-        "from tests._plugin_toys import TOY_CIRCLE\n"
+        "from tests._plugin_toys import ToyCircle\n"
         "track_gen_api = 1\n"
-        "SPEC = dataclasses.replace(TOY_CIRCLE, name='realdist.circle')\n"
+        "class RealDistCircle(ToyCircle):\n"
+        "    name = 'realdist.circle'\n"
         "def register(reg):\n"
-        "    reg.add(SPEC)\n")
+        "    reg.add(RealDistCircle)\n")
     dist_info = tmp_path / "realdist_toy_plugin-1.2.3.dist-info"
     dist_info.mkdir()
     (dist_info / "METADATA").write_text(
@@ -797,8 +781,8 @@ def test_real_distribution_is_discovered_through_importlib_metadata(tmp_path,
     monkeypatch.delitem(sys.modules, module, raising=False)
     try:
         with registry.scoped(fresh=True):
-            track = TrackGenerator(TrackGenConfig(generator="realdist.circle",
-                                                  device="cpu", num_envs=E),
+            track = TrackGenerator(presets.track(generator="realdist.circle",
+                                                 device="cpu", num_envs=E),
                                    _rng(3)).generate()
             assert track.valid.numpy().tolist() == [1] * E
             info = registry.describe("generator", "realdist.circle")

@@ -6,7 +6,7 @@ import pytest
 import warp as wp
 
 from tests.conftest import DEVS
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen._kernels.repulsive_clearance import RepulsiveBarriers, publish_barriers_k
 from track_gen.exec import LaunchContext
 from track_gen.testing.capture import result_arrays
@@ -35,13 +35,19 @@ def test_barrier_metadata_uses_effective_size_and_preserves_nan_through_capture(
 
 def _small(bound, dev, num_envs=2):
     width, spacing = (.002, .005) if bound == .1 else (1., .6)
-    cfg = TrackGenConfig(generator="repulsive", device=dev, num_envs=num_envs,
-                         num_points=16, N_max=512, half_width=width, spacing=spacing,
-                         size=bound, repulsive_stages=(16,),
-                         repulsive_grow_mult_min=1., repulsive_grow_mult_max=1.01,
-                         repulsive_settle_iters=1, on_invalid="keep")
+    spec = presets.track(
+        generator="repulsive", device=dev, num_envs=num_envs,
+        n_max=512, half_width=width, spacing=spacing, size=bound,
+        generator_params={
+            "repulsive_stages": (16,),
+            "repulsive_grow_mult_min": 1.,
+            "repulsive_grow_mult_max": 1.01,
+            "repulsive_settle_iters": 1,
+        },
+        on_invalid="keep",
+    )
     seeds = wp.array(np.full(num_envs, 7, np.int32), dtype=wp.int32, device=dev)
-    return TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=num_envs, device=dev))
+    return TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=num_envs, device=dev))
 
 
 def _bytes(result):
@@ -79,12 +85,14 @@ def test_public_size_arrays_match_bound_with_mask_and_captured_replay(dev, bound
 
 
 def test_above_bound_size_cannot_change_validity_of_the_same_finished_road():
-    cfg = TrackGenConfig(generator="repulsive", device="cpu", num_envs=1,
-                         half_width=1., spacing=.6, size=10.,
-                         repulsive_grow_mult_min=3., repulsive_grow_mult_max=3.5,
-                         on_invalid="keep")
+    spec = presets.track(
+        generator="repulsive", device="cpu", num_envs=1,
+        half_width=1., spacing=.6, size=10.,
+        generator_params={"repulsive_grow_mult_min": 3., "repulsive_grow_mult_max": 3.5},
+        on_invalid="keep",
+    )
     seeds = wp.array(np.array([7], np.int32), dtype=wp.int32, device="cpu")
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=seeds, num_envs=1, device="cpu"))
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=seeds, num_envs=1, device="cpu"))
     before = _bytes(gen.generate())
     raw = gen.program.tap("raw.xy").numpy().tobytes()
     gen.params["generator"].set("size", wp.array([100.], dtype=wp.float32, device="cpu"))

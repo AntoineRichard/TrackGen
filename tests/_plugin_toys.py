@@ -3,7 +3,7 @@
 The toys use only the public plugin surface (``track_gen.plugin``, ``track_gen.exec``):
 
 - ``toy.circle`` (kind ``"generator"``): a pure-Warp kernel writing a circle of
-  ``config.num_points`` points per env (radius jittered per seed), using the supplied context.
+  ``b.raw`` points per env (radius jittered per seed), using the supplied context.
 - ``toy.ring`` (kind ``"gate_generator"``): eight gate anchors on a jittered ring,
   a gate Stage with ``orderings={"raw"}``.
 
@@ -12,13 +12,16 @@ under the no-host-sync and stream-explicit probes.
 """
 from __future__ import annotations
 
+import dataclasses as _dc
+
 import warp as wp
 
-from track_gen.exec import LaunchContext, resolve
-from track_gen.plugin import ENTRY_POINT_GROUP, GeneratorSpec, Stage
+from track_gen import plugin as _plugin
+from track_gen.ops import hash32 as _hash32
+from track_gen.plugin import ENTRY_POINT_GROUP, Stage
 
 TOY_GATES = 8
-_CIRCLE_RADIUS = 0.6   # in units of config.scale (bezier-like extent of ~1.2)
+_CIRCLE_RADIUS = 0.6   # in units of scale (bezier-like extent of ~1.2)
 
 
 @wp.kernel
@@ -33,17 +36,22 @@ def _toy_circle_k(seeds: wp.array(dtype=wp.int32), n: int, radius: float,
         valid[e] = 1
 
 
-def toy_circle_alloc_scratch(config):
-    return None
+class ToyCircle(Stage):
+    kind = "generator"
+    name = "toy.circle"
+    output = "centerline"
+    writes = {"xy": "raw.xy", "valid": "gen.valid"}
+
+    def build(self, b, p):
+        xy, ok = b.write("xy", wp.vec2f, per="raw"), b.write("valid", wp.int32)
+        E, N, radius = b.E, b.raw, _CIRCLE_RADIUS * float(b.scale)
+
+        def enqueue(ctx):
+            ctx.launch(_toy_circle_k, (E, N), [b.seed, N, radius, xy, ok])
+        return enqueue
 
 
-def toy_circle_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                        ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N = int(config.num_envs), int(config.num_points)
-    ctx.launch(_toy_circle_k, (E, N),
-               [seeds_wp, N, _CIRCLE_RADIUS * float(config.scale), out_centerline,
-                out_valid_wp])
+TOY_CIRCLE = ToyCircle
 
 
 @wp.kernel
@@ -59,29 +67,6 @@ def _toy_ring_k(seeds: wp.array(dtype=wp.int32), k: int, g: int, radius: float,
     if i == 0:
         count[e] = k
 
-
-def toy_ring_alloc_scratch(config):
-    return None
-
-
-def toy_ring_generate(seeds_wp, config, out, scratch,
-                      ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, G = int(config.num_envs), int(config.max_gates)
-    ctx.launch(_toy_ring_k, (E, G),
-               [seeds_wp, TOY_GATES, G, _CIRCLE_RADIUS * float(config.scale),
-                out.position, out.count])
-
-
-def toy_ring_max_gates(config) -> int:
-    return TOY_GATES
-
-
-TOY_CIRCLE = GeneratorSpec(
-    name="toy.circle",
-    alloc_scratch=toy_circle_alloc_scratch,
-    generate=toy_circle_generate,
-)
 
 class ToyRing(Stage):
     kind = "gate_generator"
@@ -167,7 +152,7 @@ def install_entry_points(monkeypatch, *eps: FakeEntryPoint) -> list:
 
 
 # ---------------------------------------------------------------------------------------
-# Params / Stage toys (roadmap PR8): public surface only (track_gen.plugin, track_gen.ops)
+# Params / Stage toys: public surface only (track_gen.plugin, track_gen.ops)
 # ---------------------------------------------------------------------------------------
 #
 # - ``toy.wobble``: a ``plugin.Stage`` generator with one STATIC field (``lobes``) and one
@@ -176,13 +161,7 @@ def install_entry_points(monkeypatch, *eps: FakeEntryPoint) -> list:
 # - ``toy.wobble_host``: the same with ``capture = HOST``.
 # - ``toy.wobble_input``: also declares a per-env input ``difficulty`` (default 0.5) that
 #   scales ``amp``.
-# - ``toy.lobed``: a simple ``GeneratorSpec`` with a static ``params=`` class; its generate
-#   reads ``config.generator_params.lobes``.
-
-import dataclasses as _dc  # noqa: E402
-
-from track_gen import plugin as _plugin  # noqa: E402
-from track_gen.ops import hash32 as _hash32  # noqa: E402
+# - ``toy.lobed``: a ``plugin.Stage`` with static ``Params = ToyLobedParams``.
 
 WOBBLE_RAW = 128
 _TWO_PI = wp.constant(6.2831853)
@@ -291,26 +270,28 @@ def _lobed_k(seeds: wp.array(dtype=wp.int32), lobes: int, amp: float, n: int,
         valid[e] = 1
 
 
-def toy_lobed_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                       ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    p = config.generator_params                 # the resolved ToyLobedParams
-    E, N = int(config.num_envs), int(config.num_points)
-    ctx.launch(_lobed_k, (E, N), [seeds_wp, int(p.lobes), float(p.amp), N,
-                                  _CIRCLE_RADIUS * float(config.scale), out_centerline,
-                                  out_valid_wp])
+class ToyLobed(_plugin.Stage):
+    kind = "generator"
+    name = "toy.lobed"
+    output = "centerline"
+    Params = ToyLobedParams
+    writes = {"xy": "raw.xy", "valid": "gen.valid"}
+
+    def build(self, b, p):
+        xy, ok = b.write("xy", wp.vec2f, per="raw"), b.write("valid", wp.int32)
+        E, N, radius = b.E, b.raw, _CIRCLE_RADIUS * float(b.scale)
+        lobes, amp = int(p.lobes), float(p.amp)
+
+        def enqueue(ctx):
+            ctx.launch(_lobed_k, (E, N), [b.seed, lobes, amp, N, radius, xy, ok])
+        return enqueue
 
 
-TOY_LOBED = GeneratorSpec(
-    name="toy.lobed",
-    alloc_scratch=toy_circle_alloc_scratch,
-    generate=toy_lobed_generate,
-    params=ToyLobedParams,
-)
+TOY_LOBED = ToyLobed
 
 
 def register_stage_toys(reg) -> None:
-    """A second plugin ``register(reg)``: the Stage toys and the legacy ``params=`` toy."""
+    """A second plugin ``register(reg)``: the Stage toys."""
     reg.add(ToyWobble)
     reg.add(ToyWobbleHost)
     reg.add(ToyWobbleInput)

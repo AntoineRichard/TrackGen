@@ -35,12 +35,12 @@ import warp as wp
 
 from tests._fake_cuda import FakeCuda, FakeGraph, FakeSeedState, FakeStream, patch_facade_seeds
 from tests.test_caller_capture_cpu import _FACADES, _fake_rng
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools
 from tests._reference_generators import warp_pipeline
 from track_gen.plugin import registry
 from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.plugin import registry as _plugin_reg
-from track_gen.course import Course, CourseConfig
+from track_gen.course import Course
 from track_gen.exec import CaptureError, GraphRunner, LaunchContext, _compat
 from track_gen.exec import runner as runner_mod
 from track_gen.interop import torch as tg_torch
@@ -72,18 +72,17 @@ def _rng(seed=3, n=E):
 
 def _track_kw(g: str) -> dict:
     # repulsive at its default size is slow on CPU; a small schedule exercises the same code.
-    # Core fields flat, generator knobs as generator_params (never reach another generator).
     if g == "repulsive":
-        return dict(num_points=64, generator_params={"repulsive_stages": (16, 32, 64)})
+        return dict(generator_params={"repulsive_stages": (16, 32, 64)})
     return {}
 
 
 def _track_cfg(g="bezier", n=E, **kw):
-    return TrackGenConfig(generator=g, num_envs=n, device=DEV, **_track_kw(g), **kw)
+    return presets.track(generator=g, num_envs=n, device=DEV, **_track_kw(g), **kw)
 
 
 def _gate_cfg(g="bezier", n=E, **kw):
-    return GateGenConfig(generator=g, num_envs=n, device=DEV, gate_width=0.2, **kw)
+    return presets.gates(generator=g, num_envs=n, device=DEV, gate_width=0.2, **kw)
 
 
 def _make(which: str, g: str, rng, **kw):
@@ -329,7 +328,7 @@ def test_epoch0_is_byte_identical_to_the_pr3_seed_copy_path(which, g, monkeypatc
             # Bypass effective_seed entirely on the reference side; only the current
             # geometry stages are shared, with separately allocated output/scratch.
             monkeypatch.setattr(program.seeds, "effective", copy_rng_seeds)
-            assert program.seed.ptr != gen._seed_buf.ptr
+            assert program.seed.ptr != gen.program.seed.ptr
             assert program.result.outer.ptr != out.outer.ptr
             program.enqueue(ctx)
             assert copies == [True]
@@ -337,28 +336,26 @@ def test_epoch0_is_byte_identical_to_the_pr3_seed_copy_path(which, g, monkeypatc
             _assert_bytes_equal(out, ref, ("fail_mask", "generation"), f"{g} seed {seed}")
             np.testing.assert_array_equal(program.seed.numpy(), rng.seeds_warp.numpy())
         elif which == "track":
-            spec, kw = gen._generator_spec, {}
-            if isinstance(spec, _StageGenerator):
-                # A Stage generator (repulsive since PR12) is built once per binding: the
-                # PR9 reference binds its own (the adapter copies the seeds it is given).
-                spec = bind_generator("generator", gen._config,
-                                      registry=_plugin_reg).pipeline_spec
-                kw = {"seed": wp.empty(E, dtype=wp.int32, device=DEV)}
+            from tests._oracle.config import OracleConfig
+            spec = bind_generator(gen.spec, registry=_plugin_reg).pipeline_spec
+            ocfg = OracleConfig(generator=g, num_envs=E, device=DEV)
+            kw = {"seed": wp.empty(E, dtype=wp.int32, device=DEV)}
             ref, scratch = warp_pipeline._inflate_warp_alloc(
-                gen._config, generator_spec=spec, **kw)
-            warp_pipeline._run_pipeline(gen._config, rng.seeds_warp, out=ref, scratch=scratch,
+                ocfg, generator_spec=spec, **kw)
+            warp_pipeline._run_pipeline(ocfg, rng.seeds_warp, out=ref, scratch=scratch,
                                         generator_spec=spec, ctx=ctx)
         else:
             # PR11 deleted _run_gate_pipeline: its frozen copy (tests/_legacy_gate_pr11,
             # pinned to the dd181f0 digests) is the reference.
-            from tests._legacy_gate_pr11 import run_reference
+            from tests._legacy_gate_pr11 import RefGateConfig, run_reference
 
-            taps = run_reference(gen._config, rng.seeds_warp.numpy())
+            rcfg = RefGateConfig(generator=g, num_envs=E, device=DEV, gate_width=0.2)
+            taps = run_reference(rcfg, rng.seeds_warp.numpy())
             ref = types.SimpleNamespace(**{f: wp.array(taps[f], dtype=getattr(out, f).dtype,
                                                        device=DEV) for f in fields})
         _assert_bytes_equal(out, ref, fields, f"{which}-{g} seed {seed}")
         np.testing.assert_array_equal(out.generation.numpy(), np.zeros(E, np.int32))
-        np.testing.assert_array_equal(gen._seed_buf.numpy(), rng.seeds_warp.numpy())
+        np.testing.assert_array_equal(gen.program.seed.numpy(), rng.seeds_warp.numpy())
 
 
 # ---------------------------------------------------------------------------------------
@@ -584,19 +581,23 @@ def test_sample_out_is_validated_before_any_launch(name):
 # ---------------------------------------------------------------------------------------
 
 _COURSES = {
-    "track-seg-hf": ("track", dict(collision="segments", heightfield_resolution=16,
-                                   checkpoint_spacing=0.4)),
-    "track-sdf": ("track", dict(collision="sdf", sdf_resolution=16, checkpoint_spacing=0.4)),
-    "gates-posts": ("gates", dict(post_radius=0.02, localize_window=4)),
-    "gates-frames": ("gates", dict(frame_collision=True, agent_radius=0.05,
-                                   frame_thickness=0.02, frame_depth=0.02)),
+    "track-seg-hf": ("track", lambda: dict(collision="segments", extra=[tools.HeightFieldBake(16)],
+                                           checkpoint_spacing=0.4)),
+    "track-sdf": ("track", lambda: dict(collision=tools.BandCollision("sdf", sdf_resolution=16),
+                                        checkpoint_spacing=0.4)),
+    "gates-posts": ("gates", lambda: dict(collision=0.02, localize_window=4)),
+    "gates-frames": ("gates", lambda: dict(collision=tools.FrameCollision(0.05, 0.02, 0.02))),
 }
 
 
 def _course(variant: str, seeds=9) -> Course:
-    mode, kw = _COURSES[variant]
-    gen = TrackGenConfig(num_envs=E, device=DEV) if mode == "track" else _gate_cfg()
-    c = Course(CourseConfig(mode=mode, gen=gen, seeds=seeds, **kw))
+    mode, make_kw = _COURSES[variant]
+    kw = make_kw()
+    rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV) if isinstance(seeds, int) else seeds
+    if mode == "track":
+        c = Course.track(presets.track(num_envs=E, device=DEV), seeds=rng, **kw)
+    else:
+        c = Course.gates(_gate_cfg(), seeds=rng, **kw)
     pos = wp.array(np.zeros((E, 3), np.float32), dtype=wp.vec3f, device=DEV)
     if c._needs_boxes():
         ori = wp.array(np.tile([0.0, 0.0, 0.0, 1.0], (E, 1)).astype(np.float32),
@@ -620,7 +621,7 @@ def _attrs(obj, prefix: str) -> dict:
 
 def _course_buffers(c: Course) -> dict:
     """Every output and state buffer of the course (not scratch or internal flags)."""
-    out = {"epoch": c.seeds.epoch, "seed_buf": c.generator._seed_buf}
+    out = {"epoch": c.seeds.epoch, "seed_buf": c.generator.program.seed}
     out.update(_dc(c.result, "result."))
     out.update(_dc(c.checkpoints, "cp."))
     for name in ("checkpoint_sampler", "collision", "localizer", "progress"):
@@ -668,7 +669,7 @@ def test_course_masked_regenerate(variant):
     m = _i32([1, 0, 0, 1])
     assert c.regenerate(mask=m, advance=True) is c.result
     after = _snap(c)
-    geo = "result.center" if c._cfg.mode == "track" else "result.position"
+    geo = "result.center" if isinstance(c.generator, TrackGenerator) else "result.position"
     np.testing.assert_array_equal(after["epoch"], [1, 0, 0, 1])
     np.testing.assert_array_equal(after["result.generation"], [1, 0, 0, 1])
     for e in range(E):
@@ -746,7 +747,7 @@ def test_course_out_of_band_seed_changes_wait_for_the_env_mask(variant):
     twin.rng.set_seeds_warp(_i32([1234]), _i32([2]))
     twin.regenerate(mask=_i32([0, 0, 0, 1]), advance=True)
     twin.regenerate()
-    fields = _TRACK_FIELDS if c._cfg.mode == "track" else _GATE_FIELDS
+    fields = _TRACK_FIELDS if isinstance(c.generator, TrackGenerator) else _GATE_FIELDS
     _assert_bytes_equal(c.result, twin.result, fields + ("generation",), "full regenerate")
 
 
@@ -757,7 +758,7 @@ def test_course_mask_without_advance_respawns_on_the_same_courses(variant):
     before = _snap(c)
     c.regenerate(mask=_i32([0, 1, 0, 0]))
     after = _snap(c)
-    geo = "result.center" if c._cfg.mode == "track" else "result.position"
+    geo = "result.center" if isinstance(c.generator, TrackGenerator) else "result.position"
     assert after[geo].tobytes() == before[geo].tobytes()
     np.testing.assert_array_equal(after["epoch"], np.zeros(E, np.int32))
     np.testing.assert_array_equal(after["progress._progress"], [5, 0, 7, 8])
@@ -773,14 +774,14 @@ def test_course_whole_batch_advance_and_reseed(variant):
     np.testing.assert_array_equal(c.progress._progress.numpy(), np.zeros(E, np.int32))
     twin = _course(variant)
     twin.regenerate(mask=_i32([1, 1, 1, 1]), advance=True)
-    geo = "center" if c._cfg.mode == "track" else "position"
+    geo = "center" if isinstance(c.generator, TrackGenerator) else "position"
     assert getattr(c.result, geo).numpy().tobytes() == \
         getattr(twin.result, geo).numpy().tobytes()
     # generate(seeds=...) zeroes the epochs: it reproduces a fresh course with those seeds
     c.generate(seeds=77)
     np.testing.assert_array_equal(c.seeds.epoch.numpy(), np.zeros(E, np.int32))
     fresh = _course(variant, seeds=77)
-    fields = _TRACK_FIELDS if c._cfg.mode == "track" else _GATE_FIELDS
+    fields = _TRACK_FIELDS if isinstance(c.generator, TrackGenerator) else _GATE_FIELDS
     _assert_bytes_equal(c.result, fresh.result, fields + ("generation",), "reseed")
     c.regenerate(advance=True)
     c.generate(seeds=_i32([1, 2, 3, 4]))

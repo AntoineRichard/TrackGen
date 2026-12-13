@@ -27,6 +27,7 @@ from track_gen._kernels.warp_pipeline import (
     validity_inplace,
 )
 from track_gen.exec.context import LaunchContext, resolve as _resolve_ctx
+from track_gen.pipeline._binding import _StageGenerator
 from track_gen.plugin.stage import _is_stage
 from track_gen.results import Layout, Track
 
@@ -140,10 +141,18 @@ def _inflate_warp_alloc(config, generator_spec=None, *, seed=None):
     if generator_spec is None:
         generator_spec = _registered_generator_spec(config)
     _reject_stage_class(generator_spec)
-    gen = generator_spec.alloc_scratch(config)
-    N_gen = int(config.num_points)
-    gen_centerline = wp.empty(E * N_gen, dtype=wp.vec2f, device=dev)
-    gen_valid = wp.empty(E, dtype=wp.int32, device=dev)
+    if isinstance(generator_spec, _StageGenerator):
+        N_gen = int(generator_spec.raw_points)
+        gen_centerline = wp.empty(E * N_gen, dtype=wp.vec2f, device=dev)
+        gen_valid = wp.empty(E, dtype=wp.int32, device=dev)
+        if seed is None:
+            seed = wp.empty(E, dtype=wp.int32, device=dev)
+        gen = generator_spec.build(seed=seed, out_xy=gen_centerline, out_valid=gen_valid)
+    else:
+        gen = generator_spec.alloc_scratch(config)
+        N_gen = int(config.num_points)
+        gen_centerline = wp.empty(E * N_gen, dtype=wp.vec2f, device=dev)
+        gen_valid = wp.empty(E, dtype=wp.int32, device=dev)
     sep_cache_slots = max(0, int(getattr(config, "relax_sep_cache_slots", 0)))
     if sep_cache_slots > 0:
         sep_cache_idx = wp.empty(flat * sep_cache_slots, dtype=wp.int32, device=dev)

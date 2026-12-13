@@ -321,9 +321,15 @@ def _run_pipeline(
                          "_inflate_warp_alloc")
 
     # 1. Generate centerline in-place into the orchestrator-owned output buffers.
-    generate = generator_spec.generate
-    generate(seed_buf_wp, config, out_centerline=scratch.gen_centerline,
-             out_valid_wp=scratch.gen_valid, scratch=gen, ctx=ctx)
+    from track_gen.pipeline._binding import _StageGenerator
+    if isinstance(generator_spec, _StageGenerator):
+        if seed_buf_wp is not generator_spec._seed:
+            ctx.copy(generator_spec._seed, seed_buf_wp)
+        generator_spec.enqueue(ctx)
+    else:
+        generate = generator_spec.generate
+        generate(seed_buf_wp, config, out_centerline=scratch.gen_centerline,
+                 out_valid_wp=scratch.gen_valid, scratch=gen, ctx=ctx)
 
     # 2. Constant-spacing resample (gen centerline -> bridge buffers).
     resample_constant_spacing(

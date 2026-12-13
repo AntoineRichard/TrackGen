@@ -34,7 +34,7 @@ from collections.abc import Mapping
 
 from .._types.runtime import _outside_track_gen_stacklevel
 from ..ops.constants import _MIN_COUNT_LO, SIZE_BOUNDS
-from ..plugin.params import Params, _fields, _is_real, _out_of_range, dynamic, static
+from ..plugin.params import Params, _f32, _fields, _is_real, _out_of_range, dynamic, static
 
 __all__ = [
     "BezierParams",

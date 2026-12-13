@@ -1,10 +1,7 @@
-"""``track_gen.pipeline.presets.track`` and ``TrackGenerator(PipelineSpec)`` (roadmap PR10b,
-CPU).
+"""``track_gen.pipeline.presets.track`` and ``TrackGenerator(PipelineSpec)`` (CPU).
 
 The preset is the default track pipeline as data, one argument per replaceable stage;
-``presets.track(num_envs=E, device=d)`` builds byte-identically to
-``TrackGenerator(TrackGenConfig(num_envs=E, device=d))``. ``TrackGenerator`` runs any
-``PipelineSpec`` and takes its seeds as ``rng=`` or ``seeds=``.
+``TrackGenerator`` runs any ``PipelineSpec`` and takes its seeds as ``rng=`` or ``seeds=``.
 """
 from __future__ import annotations
 
@@ -16,9 +13,8 @@ import pytest
 import warp as wp
 
 from tests._stage_toys import HILLS, KMAX, TAUBIN, register
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen.pipeline import (BatchSpec, PipelineSpec, PlanError, StageRef, build,
-                                legacy, presets)
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
+from track_gen.pipeline import BatchSpec, PipelineSpec, PlanError, StageRef, build
 from track_gen.plugin import registry
 from track_gen.seeds import SeedState
 
@@ -26,7 +22,6 @@ DEV = "cpu"
 E = 3
 FIELDS = ("outer", "center", "inner", "tangent", "normal", "arclen", "length", "valid",
           "count", "winding", "truncated", "generation", "fail_mask")
-# Since 0.2.0.dev4 (roadmap PR13a) the width runs before relax.
 IDS = ("generator", "resample", "width", "relax", "uniform", "frames", "offset",
        "elevation", "validity", "lift")
 
@@ -56,33 +51,9 @@ def _resolved(spec) -> list:
 # The preset is the default pipeline
 # ---------------------------------------------------------------------------------------
 
-_NOISE = dict(z_base=0.1, z_min=-0.3, z_max=0.4, z_noise_amplitude=0.2,
-              z_noise_harmonics=4)
-
-
-@pytest.mark.parametrize("kw,cfg", [
-    ({}, {}),
-    (dict(relax=None), dict(relax_enable=False)),
-    (dict(elevation=("noise", _NOISE)), dict(z_profile="noise", **_NOISE)),
-    (dict(elevation=("uniform", {"z_max": 0.2})), dict(z_profile="uniform", z_max=0.2)),
-    (dict(checks=(("default", {"validity_border_check": True}),)),
-     dict(validity_border_check=True)),
-    (dict(generator="polar", half_width=0.08), dict(generator="polar", half_width=0.08)),
-    (dict(n_max=64, spacing=0.06), dict(N_max=64, spacing=0.06)),
-    (dict(z_base=0.5), dict(z_base=0.5)),
-])
-def test_the_preset_builds_byte_identical_to_the_config(kw, cfg):
-    spec = _spec(**kw)
-    ref = legacy.to_pipeline_spec(TrackGenConfig(device=DEV, num_envs=E, **cfg))
-    assert spec.ids == ref.ids == IDS
-    assert _resolved(spec) == _resolved(ref)
-    a = TrackGenerator(spec, _rng())
-    b = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E, **cfg), _rng())
-    assert _bytes(a._track) == _bytes(b._track)
-
-
 def test_the_default_stage_list():
     spec = _spec()
+    assert spec.ids == IDS
     assert [(r.kind, r.name) for r in spec.stages] == [
         ("generator", "bezier"), ("resample", "constant_spacing"), ("width", "constant"),
         ("relax", "xpbd"), ("resample", "uniform"), ("frames", "default"),
@@ -100,8 +71,6 @@ def test_the_default_stage_list():
 
 
 def test_half_width_reaches_the_width_stage_only():
-    # Since 0.2.0.dev4 cl.half_width is the one per-point half-width: half_width= fills
-    # the width stage (and the default spacing); relax / offset / validity refuse it.
     spec = _spec(half_width=0.2)
     hw = {r.slot_id: r.params.get("half_width") for r in spec.stages
           if isinstance(r.params, dict) or hasattr(r.params, "get")}
@@ -109,7 +78,6 @@ def test_half_width_reaches_the_width_stage_only():
     assert spec.stages[2].slot_id == "width"
     assert dict(spec.stages[1].params) == {"spacing": pytest.approx(0.12)}
     assert dict(_spec(half_width=0.2, spacing=0.05).stages[1].params) == {"spacing": 0.05}
-    # a relax mapping is taken as is (no half_width field any more)
     assert _spec(half_width=0.2, relax=("xpbd", {"relax_iters": 3})).stages[3].params == \
         {"relax_iters": 3}
     for slot, ref in (("relax", StageRef("relax", "xpbd", params={"half_width": 0.2})),
@@ -120,7 +88,6 @@ def test_half_width_reaches_the_width_stage_only():
                                             rf"half_width is no longer a "
                                             rf"{ref.kind}.{ref.name} param \(0.2.0.dev4\)"):
             build(_spec().replace(slot, ref), seeds=1)
-    # params setting another half_width: a preset-level hint, not the planner's error
     with pytest.raises(ValueError, match=r"width: width.constant sets half_width=0.2 but "
                                          r"half_width=0.1; pass half_width=0.2"):
         _spec(width=("constant", {"half_width": 0.2}))
@@ -214,17 +181,16 @@ def test_json_round_trip_with_plugin_stages_builds_byte_identical():
 # TrackGenerator(PipelineSpec)
 # ---------------------------------------------------------------------------------------
 
-def test_track_generator_runs_a_spec_like_build_and_like_the_config():
+def test_track_generator_runs_a_spec_like_build():
     spec = _spec()
     gen = TrackGenerator(spec, _rng())
     program = build(spec, seeds=_rng())
-    cfg = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E), _rng())
-    assert _bytes(gen._track) == _bytes(program.result) == _bytes(cfg._track)
-    assert gen.config is spec and gen.program is gen._program
+    assert _bytes(gen._track) == _bytes(program.result)
+    assert gen.spec is spec and gen.program is gen._program
     assert list(gen.params) == ["generator"]
-    rebuilt = TrackGenerator(gen.config, _rng())
+    rebuilt = TrackGenerator(gen.spec, _rng())
     assert _bytes(rebuilt._track) == _bytes(gen._track)
-    assert gen._config.num_envs == E and gen._config.generator == "bezier"
+    assert gen.num_envs == E and gen.n_max == 384
 
 
 def test_track_generator_seeds_forms():
@@ -233,24 +199,19 @@ def test_track_generator_seeds_forms():
     for seeds in (5, arr, _rng(5), SeedState(E, DEV, 5)):
         gen = TrackGenerator(_spec(), seeds=seeds)
         np.testing.assert_array_equal(gen._track.center.numpy(), want)
-    owned = TrackGenerator(_spec())                                # seeds 0 .. E-1
+    owned = TrackGenerator(_spec())
     np.testing.assert_array_equal(owned.seeds.seeds.numpy(), np.arange(E))
     assert owned._rng is None and TrackGenerator(_spec(), _rng())._rng is not None
-    np.testing.assert_array_equal(
-        TrackGenerator(TrackGenConfig(device=DEV, num_envs=E), seeds=5)._track.center
-        .numpy(), want)
 
 
 def test_track_generator_argument_errors():
     with pytest.raises(ValueError, match="pass rng= or seeds=, not both"):
         TrackGenerator(_spec(), _rng(), seeds=3)
-    with pytest.raises(TypeError, match="TrackGenerator expects a TrackGenConfig or a "
+    with pytest.raises(TypeError, match="TrackGenerator expects a "
                                         "track_gen.pipeline.PipelineSpec, got dict"):
         TrackGenerator(_spec().to_dict())
     with pytest.raises(ValueError, match="rng has 2 seeds but spec.batch.num_envs=3"):
         TrackGenerator(_spec(), _rng(n=2))
-    with pytest.raises(ValueError, match="rng has 2 seeds but config.num_envs=3"):
-        TrackGenerator(TrackGenConfig(device=DEV, num_envs=3), _rng(n=2))
     with pytest.raises(PlanError, match="the first stage must be the generator"):
         TrackGenerator(_spec().remove("generator"))
 
@@ -264,8 +225,8 @@ def test_track_generator_params_hold_the_stages_with_dynamic_fields():
     assert "frames" in gen.program.params and "frames" not in gen.params
 
 
-def test_a_config_with_a_plugin_profile_uses_the_elevated_lift():
-    gen = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E, z_profile=HILLS), _rng())
+def test_plugin_elevation_uses_the_elevated_lift():
+    gen = TrackGenerator(_spec(elevation=HILLS), _rng())
     stages = gen.program.spec.stages
     assert (stages[7].kind, stages[7].name) == ("elevation", HILLS)
     assert (stages[9].kind, stages[9].name) == ("lift", "elevated")

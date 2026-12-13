@@ -246,7 +246,9 @@ def _with_size(ref: StageRef, size, *, declares: "bool | None",
 
 
 def _is_one(v) -> bool:
-    """``v == 1`` for a real number (a non-number is left to the Params checks)."""
+    """``v == 1`` for a real number (a non-number or bool is left to the Params checks)."""
+    if isinstance(v, bool) or type(v).__name__ == "bool_":
+        return False
     try:
         return float(v) == 1.0
     except (TypeError, ValueError):

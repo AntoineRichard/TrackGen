@@ -37,10 +37,10 @@ import numpy as np
 import pytest
 import warp as wp
 
+from tests._oracle.config import OracleConfig
 from tests._pr13d_delta import (GENERATOR_LATCHES, assert_latch_block, gate_latches,
                                 latch_dtypes, pr13d_sequence)
-from track_gen import (GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig,
-                       TrackGenerator, ops)
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, ops
 from track_gen._kernels import builtin_params as bp
 from track_gen._kernels import warp_gate
 from track_gen._kernels import warp_generate as wg_bezier
@@ -54,8 +54,8 @@ from track_gen.exec import LaunchContext
 from track_gen.ops import geometry as ops_geometry
 from track_gen.ops import sampling as ops_sampling
 from track_gen.ops.constants import SIZE_BOUNDS
-from track_gen.pipeline import PipelineSpec, PlanError, StageRef, build, legacy, presets
-from track_gen.plugin import GeneratorSpec, registry
+from track_gen.pipeline import PipelineSpec, PlanError, StageRef, build, presets
+from track_gen.plugin import registry
 from track_gen.plugin.params import _DynamicField, _fields, _schema, _static_view
 from track_gen.stages import gates as st_gates
 from track_gen.stages import params as sp
@@ -70,7 +70,7 @@ E = 8
 SEEDS = np.array([0, 1, 7, 99991, 2147483647, 1000003, 123456789, 46341], np.int32)
 #: Per-env sizes: interior values, 1 (== the default rows) and two clamped ones.
 SIZES = (1.0, 0.7, 1.3, 1.0, 0.45, 2.2, 20.0, 0.01)
-REP = dict(num_points=64, repulsive_stages=(16, 32, 64))
+REP = dict(generator_params={"repulsive_stages": (16, 32, 64)})
 
 
 # ---------------------------------------------------------------------------------------
@@ -93,14 +93,50 @@ def _i32(values) -> wp.array:
     return wp.array(np.asarray(values, np.int32), dtype=wp.int32, device=DEV)
 
 
-def _tcfg(**kw) -> TrackGenConfig:
-    kw.setdefault("num_envs", E)
-    return TrackGenConfig(device=DEV, **kw)
+_Z_KEYS = frozenset({"z_base", "z_min", "z_max", "z_max_step", "z_control_points",
+                     "z_noise_amplitude", "z_noise_harmonics"})
+_TRACK_CORE_KEYS = frozenset({"generator", "scale", "num_points", "n_max", "half_width",
+                              "on_invalid", "size", "generator_params", "checks", "num_envs"})
+_GATE_CORE_KEYS = frozenset({"generator", "scale", "max_gates", "min_gates", "gate_radius",
+                             "gate_width", "gate_solve_iters", "gate_align", "on_invalid",
+                             "size", "generator_params", "order", "num_envs"})
 
 
-def _gcfg(**kw) -> GateGenConfig:
+def _tcfg(**kw):
+    kw = dict(kw)
     kw.setdefault("num_envs", E)
-    return GateGenConfig(device=DEV, **kw)
+    if "N_max" in kw:
+        kw["n_max"] = kw.pop("N_max")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    z_valid_grade = kw.pop("z_valid_grade", None)
+    core = {k: kw.pop(k) for k in list(kw) if k in _TRACK_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    if z_valid_grade is not None:
+        core["checks"] = (("default", {"z_valid_grade": z_valid_grade}),)
+    return presets.track(device=DEV, **core)
+
+
+def _gcfg(**kw):
+    kw = dict(kw)
+    kw.setdefault("num_envs", E)
+    if "gate_ordering" in kw:
+        kw["order"] = kw.pop("gate_ordering")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    core = {k: kw.pop(k) for k in list(kw) if k in _GATE_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    return presets.gates(device=DEV, **core)
 
 
 def _snap(result) -> dict:
@@ -251,20 +287,18 @@ def test_the_size_owners_and_the_other_axes():
     assert "gate_width" not in v and "check_crossing" not in v
 
 
-def test_the_flat_size_round_trips_and_reaches_its_stage():
-    cfg = _tcfg(size=1.5)
-    assert TrackGenConfig().size == 1.0 and GateGenConfig().size == 1.0
-    spec = legacy.to_pipeline_spec(cfg)
-    assert spec.stages[0].params.size == 1.5
-    gen = TrackGenerator(cfg, _rng())
-    assert gen.config.size == 1.5 and gen.params["generator"].params.size == 1.5
+def test_the_preset_size_round_trips_and_reaches_its_stage():
+    spec = _tcfg(size=1.5)
+    assert spec.stages[0].params["size"] == 1.5
+    gen = TrackGenerator(spec, _rng())
+    assert gen.params["generator"].params.size == 1.5
     assert gen.params["generator"]["size"].numpy().tolist() == [1.5] * E
     # bezier / hull gates: generator.size; polar / voronoi / checkpoint: normalize.size
     for name in ("bezier", "hull"):
         g = GateGenerator(_gcfg(generator=name, size=1.5), _rng())
         assert g.params["generator"]["size"].numpy().tolist() == [1.5] * E
     for name in ("polar", "voronoi", "checkpoint"):
-        gspec = legacy.to_gate_pipeline_spec(_gcfg(generator=name, size=1.5))
+        gspec = _gcfg(generator=name, size=1.5)
         norm = next(r for r in gspec.stages if r.slot_id == "normalize")
         assert dict(norm.params) == {"size": 1.5}
         g = GateGenerator(gspec, _rng())
@@ -274,7 +308,7 @@ def test_the_flat_size_round_trips_and_reaches_its_stage():
     for d in (presets.track(num_envs=E, device=DEV).to_dict(),
               presets.gates(num_envs=E, device=DEV, generator="polar").to_dict()):
         assert "'size'" not in repr(d) and '"size"' not in repr(d)
-    norm = next(r for r in legacy.to_gate_pipeline_spec(_gcfg(generator="polar")).stages
+    norm = next(r for r in _gcfg(generator="polar").stages
                 if r.slot_id == "normalize")
     assert norm.params is None
 
@@ -1054,7 +1088,7 @@ def test_the_randomize_plan_rules_on_the_new_axes():
     with pytest.raises(PlanError, match=r"has no param 'size'.*\(this gate generator is "
                                         r"re-normalized by normalize\.extent: use "
                                         r"normalize\.size, whose initial value is "
-                                        r"GateGenConfig\.size / presets\.gates\(size=\)\)"):
+                                        r"presets\.gates\(size=\)\)"):
         build(presets.gates(num_envs=E, device=DEV, generator="polar",
                             randomize={"generator.size": (0.8, 1.2)}))
     with pytest.raises(PlanError, match=r"generator\.min_num_points is a static field.*"
@@ -1178,7 +1212,7 @@ def test_the_track_launch_deltas_against_the_legacy_composition():
     ctx = LaunchContext.for_call(DEV)
     with trace_launches() as program:
         gen.program.enqueue(ctx)
-    cfg = gen.config
+    cfg = OracleConfig(device=DEV, num_envs=E, on_invalid="keep")
     track, scratch = _scalar_pipeline._inflate_warp_alloc(cfg)
     seed = wp.empty(E, dtype=wp.int32, device=DEV)
     with trace_launches() as pr9:
@@ -1555,14 +1589,15 @@ def test_the_checkpoint_bound_holds_under_a_size_curriculum(explicit):
     checkpoint_spacing)`` never clips a valid track's checkpoint ring as its size grows
     from 1 to 2.5 (the readback default of 0.2.0.dev5, sized at construction, would).
     Roadmap PR14: that bound IS the default at flat elevation (``max_checkpoints=None``)."""
-    from track_gen.course import Course, CourseConfig
+    from track_gen.course import Course
 
     n, spacing_cp = 16, 0.5
-    cfg = _tcfg(num_envs=n)
-    bound = math.ceil(1.5 * cfg.N_max * cfg.resolved_spacing / spacing_cp)
-    course = Course(CourseConfig(mode="track", gen=cfg, seeds=_seeds(np.arange(n) * 7 + 1),
-                                 checkpoint_spacing=spacing_cp,
-                                 max_checkpoints=bound if explicit else None))
+    spec = _tcfg(num_envs=n)
+    spacing = 1.2 * 0.05  # default spacing for half_width=0.05
+    bound = math.ceil(1.5 * spec.batch.n_max * spacing / spacing_cp)
+    course = Course.track(spec, seeds=_seeds(np.arange(n) * 7 + 1),
+                          checkpoint_spacing=spacing_cp,
+                          max_checkpoints=bound if explicit else None)
     assert course.checkpoint_sampler.max_checkpoints == bound
     for s in (1.0, 1.5, 2.0, 2.5):
         course.generator.params["generator"].set("size", s)
@@ -1573,14 +1608,11 @@ def test_the_checkpoint_bound_holds_under_a_size_curriculum(explicit):
 
 
 # ---------------------------------------------------------------------------------------
-# 14. Legacy surfaces
+# 14. Spec serialization and presets(size=) validation
 # ---------------------------------------------------------------------------------------
 
 
-
-def test_configs_and_specs_without_size_load():
-    d = dict(generator="hull", num_envs=E, device=DEV, min_num_points=5)
-    assert TrackGenConfig(**d).size == 1.0
+def test_specs_without_size_load():
     data = presets.track(num_envs=E, device=DEV, generator_params={"rad": 0.3}).to_dict()
     assert "size" not in repr(data)
     gen = TrackGenerator(PipelineSpec.from_dict(data), _rng())
@@ -1590,44 +1622,22 @@ def test_configs_and_specs_without_size_load():
     assert g.params["normalize"]["size"].numpy().tolist() == [1.0] * E
 
 
-def test_a_generator_spec_with_bezier_params_is_refused():
-    with pytest.raises(TypeError, match=r"BezierParams\.min_num_points .* is dynamic: "
-                                        r"dynamic fields need a Stage"):
-        registry.add(GeneratorSpec(name="acme.legacy_bezier2",
-                                   alloc_scratch=_bezier_reference._alloc_scratch,
-                                   generate=_bezier_reference._generate,
-                                   params=bp.BezierParams))
-
-
-def test_a_flat_size_no_stage_applies_raises(plugin_registry):
+def test_a_preset_size_no_stage_applies_raises(plugin_registry):
     from tests._plugin_toys import register_stage_toys, register_toys
 
     register_stage_toys(plugin_registry)
-    register_toys(plugin_registry)          # the legacy toy.circle / toy.ring specs
-    with pytest.raises(ValueError, match=r"TrackGenConfig\.size=2\.0: generator 'external' "
-                                         r"declares no size \(external ingests your "
-                                         r"geometry as given: scale centerline\.xy in your "
-                                         r"graph\)"):
+    register_toys(plugin_registry)
+    with pytest.raises(ValueError, match=r"generator 'external' declares no size"):
         TrackGenerator(_tcfg(generator="external", size=2.0), _rng())
-    with pytest.raises(ValueError, match=r"TrackGenConfig\.size=2\.0: generator "
-                                         r"'toy\.wobble' declares no size \(a per-env size "
-                                         r"is a generator field"):
-        legacy.to_pipeline_spec(_tcfg(generator="toy.wobble", size=2.0))
-    # a legacy spec cannot declare a dynamic size: the remedy is to port it to a Stage
-    with pytest.raises(ValueError, match=r"TrackGenConfig\.size=2\.0: generator "
-                                         r"'toy\.circle' declares no size \(a legacy "
-                                         r"GeneratorSpec has no per-env "
-                                         r"size: port it to a Stage"):
-        legacy.to_pipeline_spec(_tcfg(generator="toy.circle", size=2.0))
+    with pytest.raises(ValueError, match=r"generator 'toy\.wobble' declares no size"):
+        _tcfg(generator="toy.wobble", size=2.0)
+    with pytest.raises(ValueError, match=r"generator 'toy\.circle' declares no size"):
+        _tcfg(generator="toy.circle", size=2.0)
     TrackGenerator(_tcfg(generator="toy.wobble", size=1.0), _rng())
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)    # the legacy gate spec
-        with pytest.raises(ValueError, match=r"GateGenConfig\.size=2\.0: gate generator "
-                                             r"'toy\.ring' declares no size \(a per-env size "):
-            legacy.to_gate_pipeline_spec(_gcfg(generator="toy.ring", size=2.0))
-        legacy.to_gate_pipeline_spec(_gcfg(generator="toy.ring"))
-    # a gate generator without size whose gates normalize.extent re-normalizes: routed
-    gspec = legacy.to_gate_pipeline_spec(_gcfg(generator="voronoi", size=2.0))
+    with pytest.raises(ValueError, match=r"gate generator 'toy\.ring' declares no size"):
+        _gcfg(generator="toy.ring", size=2.0)
+    _gcfg(generator="toy.ring")
+    gspec = _gcfg(generator="voronoi", size=2.0)
     assert dict(next(r for r in gspec.stages if r.slot_id == "normalize").params) == \
         {"size": 2.0}
 
@@ -1645,8 +1655,8 @@ _KIT_SKIP = ("hot_path", "statelessness", "batch_independence", "determinism", "
                                        ("generator", "hull")])
 def test_the_kit_runs_params_per_env_on_the_new_fields(kind, name):
     if kind == "generator":
-        config = dict(REP) if name == "repulsive" else None
-        report = check_generator(name, devices=[DEV], num_envs=4, config=config,
+        preset_kwargs = dict(REP) if name == "repulsive" else None
+        report = check_generator(name, devices=[DEV], num_envs=4, preset_kwargs=preset_kwargs,
                                  skip=_KIT_SKIP + ("diversity",))
     else:
         report = check_gate_generator(name, devices=[DEV], num_envs=4,
@@ -1726,7 +1736,7 @@ def test_the_hints_of_the_size_and_count_keys():
     with pytest.raises(KeyError, match=r"no dynamic parameter 'size'.*\(this gate generator "
                                        r"is re-normalized by normalize\.extent: use "
                                        r"normalize\.size, whose initial value is "
-                                       r"GateGenConfig\.size"):
+                                       r"presets\.gates\(size=\)\)"):
         polar.params["generator"]["size"]
     bez = GateGenerator(_gcfg(), _rng())
     with pytest.raises(KeyError, match=r"'min_num_points' is a static parameter.*\(on gate "
@@ -1799,28 +1809,19 @@ def _plugin_size_toys():
     return SizedWobble, SizedGates, NormBez
 
 
-def test_a_convention_plugin_receives_the_flat_size(plugin_registry):
-    """A plugin Stage whose Params declare ``size`` (and whose ``from_legacy`` is the
-    default ``cls()``) gets ``TrackGenConfig.size`` / ``GateGenConfig.size``, as the
-    built-ins' ``from_legacy`` maps it; it equals ``presets(size=)``."""
+def test_a_convention_plugin_receives_the_preset_size(plugin_registry):
+    """A plugin Stage whose Params declare ``size`` receives ``presets(size=)``."""
     wobble, sized_gates, _ = _plugin_size_toys()
     plugin_registry.add(wobble)
     plugin_registry.add(sized_gates)
     gen = TrackGenerator(_tcfg(generator="acme.sized_wobble", size=2.0), _rng())
     assert gen.params["generator"].params.size == 2.0
-    flat = _snap(gen.generate())
-    preset = _snap(TrackGenerator(presets.track(num_envs=E, device=DEV,
-                                                generator="acme.sized_wobble", size=2.0),
-                                  _rng()).generate())
+    preset = _snap(gen.generate())
     one = _snap(TrackGenerator(_tcfg(generator="acme.sized_wobble"), _rng()).generate())
-    assert not _differs(flat, preset)
-    assert _differs(flat, one), "size 2 changed nothing (vacuous)"
-    # an explicit generator_params size wins (the flat one must then agree or be 1)
+    assert _differs(preset, one), "size 2 changed nothing (vacuous)"
     gp = TrackGenerator(_tcfg(generator="acme.sized_wobble",
                               generator_params={"size": 2.0}), _rng())
-    assert not _differs(_snap(gp.generate()), flat)
-    # an anchors gate generator with non-flat Params: the same bytes as the built-in
-    # bezier gates (same kernels and salts) at that size
+    assert not _differs(_snap(gp.generate()), preset)
     gates = GateGenerator(_gcfg(generator="acme.sized_gates", size=2.0), _rng())
     assert gates.params["generator"].params.size == 2.0
     ref = _snap(GateGenerator(_gcfg(size=2.0), _rng()).generate())
@@ -1829,8 +1830,8 @@ def test_a_convention_plugin_receives_the_flat_size(plugin_registry):
 
 def test_a_static_size_field_is_never_written(plugin_registry):
     """A plugin ``size`` that does not follow the convention (here a static ``int``, an
-    arena cell count) is the plugin's own: neither the flat ``size`` nor
-    ``presets.track(size=)`` writes it; both raise, and a size of 1 builds."""
+    arena cell count) is the plugin's own: ``presets.track(size=)`` refuses to write it,
+    and a size of 1 builds."""
     import dataclasses
 
     from tests._plugin_toys import ToyWobble, ToyWobbleParams
@@ -1846,18 +1847,12 @@ def test_a_static_size_field_is_never_written(plugin_registry):
 
     plugin_registry.add(Arena)
     for size in (2, 2.0):
-        with pytest.raises(ValueError, match=r"TrackGenConfig\.size=2(\.0)?: generator "
-                                             r"'acme\.arena''s Params do not map the flat "
-                                             r"size \(its size is 64\); its size field is "
-                                             r"not the per-env size"):
-            legacy.to_pipeline_spec(_tcfg(generator="acme.arena", size=size))
         with pytest.raises(ValueError, match=r"generator 'acme\.arena' declares no size "
                                              r"\(a per-env size is a generator field"):
             presets.track(num_envs=E, device=DEV, generator="acme.arena", size=size)
     gen = TrackGenerator(_tcfg(generator="acme.arena"), _rng())
     assert gen.params["generator"].params.size == 64
 
-    # A static float size that happens to equal the flat size still does not apply it.
     @dataclasses.dataclass(frozen=True, kw_only=True)
     class FloatArenaParams(ToyWobbleParams):
         size: float = plugin.static(2.0)
@@ -1867,18 +1862,14 @@ def test_a_static_size_field_is_never_written(plugin_registry):
         Params = FloatArenaParams
 
     plugin_registry.add(FloatArena)
-    with pytest.raises(ValueError, match=r"TrackGenConfig\.size=2\.0: generator "
-                                         r"'acme\.float_arena''s Params do not map the flat "
-                                         r"size \(its size is 2\.0\); its size field is "
-                                         r"not the per-env size"):
-        legacy.to_pipeline_spec(_tcfg(generator="acme.float_arena", size=2.0))
+    with pytest.raises(ValueError, match=r"generator 'acme\.float_arena' declares no size"):
+        presets.track(num_envs=E, device=DEV, generator="acme.float_arena", size=2.0)
 
 
 def test_a_renormalized_gate_generator_with_a_static_size_of_its_own(plugin_registry):
     """A re-normalized gate generator whose ``size`` is static (not the convention) keeps
     it: ``presets.gates(size=)`` routes the per-env size to ``normalize.size`` whatever
-    the generator's params hold, and binding never resets the value its ``from_legacy``
-    chose."""
+    the generator's params hold."""
     import dataclasses
 
     from track_gen import plugin
@@ -1892,10 +1883,6 @@ def test_a_renormalized_gate_generator_with_a_static_size_of_its_own(plugin_regi
         min_point_distance: float = plugin.static(0.05)
         size: int = plugin.static(64)
 
-        @classmethod
-        def from_legacy(cls, cfg):
-            return cls(size=32)
-
     class OwnSize(GateBezier):
         name = "acme.own_size"
         Params = OwnSizeParams
@@ -1907,10 +1894,8 @@ def test_a_renormalized_gate_generator_with_a_static_size_of_its_own(plugin_regi
                              generator_params=gp, size=2.0)
         norm = next(r for r in spec.stages if r.slot_id == "normalize")
         assert dict(norm.params) == {"size": 2.0}, gp
-    binding = bind_generator("gate_generator", _gcfg(generator="acme.own_size"),
-                             registry=plugin_registry)
-    assert binding.params.size == 32
-    assert binding.run_config.generator_params.size == 32
+    binding = bind_generator(_gcfg(generator="acme.own_size"), registry=plugin_registry)
+    assert binding.params.size == 64
 
 
 def test_the_normalize_size_hint_qualifies_the_gate_route(plugin_registry):
@@ -2042,28 +2027,23 @@ def test_the_hints_of_the_review():
                                          r"re-normalized and holds its size: use "
                                          r"generator\.size"):
         presets.gates(num_envs=E, device=DEV, randomize={"normalize.size": (0.8, 1.2)})
-    with pytest.raises(PlanError, match=r"has no param 'scale'.*\(the core scale is static "
-                                        r"\(TrackGenConfig\.scale / BatchSpec\.scale\); the "
-                                        r"per-env multiplier is size\)"):
+    with pytest.raises(PlanError, match=r"has no param 'scale'.*\(the core scale is static"):
         build(presets.track(num_envs=E, device=DEV,
                             randomize={"generator.scale": (0.8, 1.2)}))
-    with pytest.raises(ValueError, match=r"unknown generator_params for generator 'bezier': "
+    with pytest.raises(ValueError, match=r"unknown params for generator 'bezier': "
                                          r"\['scale'\].*; scale: the core scale is static"):
         TrackGenerator(_tcfg(generator_params={"scale": 2.0}), _rng())
-    with pytest.raises(ValueError, match=r"unknown generator_params for gate generator "
+    with pytest.raises(ValueError, match=r"unknown params for gate generator "
                                          r"'polar': \['size'\].*; size: this gate generator "
                                          r"is re-normalized by normalize\.extent: use "
-                                         r"normalize\.size, whose initial value is "
-                                         r"GateGenConfig\.size"):
+                                         r"normalize\.size"):
         GateGenerator(_gcfg(generator="polar", generator_params={"size": 2.0}), _rng())
 
 
-
-
 def test_course_gates_mode_refuses_a_zero_gate_width():
-    from track_gen.course import Course, CourseConfig
+    from track_gen.course import Course
 
-    course = Course(CourseConfig(mode="gates", gen=_gcfg(gate_width=0.3), seeds=1))
+    course = Course.gates(_gcfg(gate_width=0.3), seeds=1)
     frames = course.generator.params["gate_frames"]
     lo, hi = frames.bounds("gate_width")
     assert 0.0 < lo == 2.0 ** -149 and hi is None

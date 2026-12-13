@@ -44,10 +44,10 @@ pytestmark = pytest.mark.cuda
 
 import warp as wp  # noqa: E402
 
-from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets, tools  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.exec import _compat as tg_compat  # noqa: E402
 
 DEV = "cuda:0"
@@ -272,8 +272,8 @@ def _torch_cuda():
 def _make(kind: str, seeds=11):
     rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV)
     if kind == "track":
-        return TrackGenerator(TrackGenConfig(device=DEV, num_envs=E), rng), rng
-    return GateGenerator(GateGenConfig(device=DEV, num_envs=E, gate_width=0.05), rng), rng
+        return TrackGenerator(presets.track(device=DEV, num_envs=E), rng), rng
+    return GateGenerator(presets.gates(device=DEV, num_envs=E, gate_width=0.05), rng), rng
 
 
 def _result(gen):
@@ -484,34 +484,37 @@ def test_invalid_mask_is_refused_before_any_launch_in_caller_capture(producer):
 # Course: masked regeneration, conditional skip
 # ---------------------------------------------------------------------------------------
 
-def _course_cfg(variant: str, seeds) -> CourseConfig:
+def _make_course(variant: str, seeds) -> Course:
+    rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device=DEV) if isinstance(seeds, int) else seeds
     if variant == "track-segments":
-        return CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                            seeds=seeds, collision="segments", checkpoint_spacing=0.6,
+        return Course.track(presets.track(num_envs=E, device=DEV),
+                            seeds=rng, collision="segments", checkpoint_spacing=0.6,
                             max_checkpoints=64)
     if variant == "track-sdf-heightfield":
-        return CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                            seeds=seeds, collision="sdf", sdf_resolution=32,
-                            heightfield_resolution=16, checkpoint_spacing=0.6,
+        return Course.track(presets.track(num_envs=E, device=DEV),
+                            seeds=rng,
+                            collision=tools.BandCollision("sdf", sdf_resolution=32),
+                            extra=[tools.HeightFieldBake(16)],
+                            checkpoint_spacing=0.6,
                             max_checkpoints=64)
     if variant in ("gates-posts", "gates-posts-checkpoint"):
         # scale=3.0 keeps 0.2-wide gates valid, so the CourseLine is non-degenerate. The
         # "checkpoint" gate generator (RL loop) gives sequences an agent following the
         # CourseLine laps in a few dozen steps (bezier ones often fold back at a gate).
         kw = {"generator": "checkpoint"} if variant == "gates-posts-checkpoint" else {}
-        return CourseConfig(mode="gates",
-                            gen=GateGenConfig(num_envs=E, device=DEV, gate_width=0.2,
-                                              scale=3.0, **kw),
-                            seeds=seeds, post_radius=0.02)
+        return Course.gates(
+            presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0, **kw),
+            seeds=rng, collision=0.02,
+        )
     assert variant == "gates-frames", variant
-    gcfg = GateGenConfig(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
-                         z_profile="uniform", z_min=0.5, z_max=1.5)
-    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds, frame_collision=True,
-                        agent_radius=0.05, frame_thickness=0.05, frame_depth=0.05)
+    spec = presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
+                         elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
+    return Course.gates(spec, seeds=rng,
+                        collision=tools.FrameCollision(0.05, 0.05, 0.05))
 
 
 def _bound_course(variant: str, seeds=5):
-    course = Course(_course_cfg(variant, seeds))
+    course = _make_course(variant, seeds)
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
     if variant == "gates-frames":
         course.bind(pos)

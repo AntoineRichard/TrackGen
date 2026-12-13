@@ -1,7 +1,7 @@
 """``track_gen.plugin.Stage`` generators: registration rules, describe(), the
 StageBuilder, dynamic params and inputs through ``gen.params`` / ``gen.inputs``, the
-masked latch, salts and capture classes (roadmap PR8). CPU only; the CUDA twin (caller
-graphs, writes between replays) lives in test_params_cuda.py.
+masked latch, salts and capture classes. CPU only; the CUDA twin lives in
+test_params_cuda.py.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ from tests._plugin_toys import (
     install_entry_points,
     register_stage_toys,
 )
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.plugin import (
     POLICY_ENV,
     CaptureClass,
@@ -51,7 +51,7 @@ def _rng(seed=11, n=E):
 
 
 def _gen(name="toy.wobble", seed=11, n=E, **kw):
-    return TrackGenerator(TrackGenConfig(generator=name, device=DEV, num_envs=n, **kw),
+    return TrackGenerator(presets.track(generator=name, device=DEV, num_envs=n, **kw),
                           _rng(seed, n))
 
 
@@ -112,7 +112,6 @@ def test_registration_rejects_an_instance_and_an_abstract_class():
 
 
 def test_registration_checks_a_gate_generator_stage():
-    # PR11: gate generators are Stages (kind="gate_generator", output="anchors").
     with pytest.raises(ValueError, match="a gate generator Stage declares "
                                          "output='anchors', got 'centerline'"):
         registry.add(_stage(kind="gate_generator"))
@@ -134,8 +133,6 @@ def test_registration_rejects_a_wrong_output():
     (dict(writes={"ok": "gen.valid"}), "must map a port to 'raw.xy'"),
     (dict(writes={"a": "raw.xy", "b": "raw.xy"}), "two ports to one channel"),
     (dict(reads={"x": "raw.xy"}), "reads must be empty"),
-    # roadmap PR13a: a centerline generator provides exactly the catalogue attributes
-    # it writes (raw.z -> 'z', raw.half_width -> 'half_width').
     (dict(provides=frozenset({"z"})), r"provides \['z'\] must name exactly the catalogue "
                                       r"attributes it writes \(\[\]"),
     (dict(writes={"xy": "raw.xy", "z": "raw.z"}), r"provides \[\] must name exactly"),
@@ -159,11 +156,10 @@ def test_registration_checks_the_params_class():
 
 
 def test_the_track_pipeline_kinds_are_open_and_the_others_are_not():
-    S = _stage(kind="relax", output=None, writes={})            # roadmap PR10b
+    S = _stage(kind="relax", output=None, writes={})
     registry.add(S)
     assert registry.get("relax", "acme.s") is S
     R = _stage(kind="resample", output=None, writes={})
-    # PR11 opened gate_generator, order and stations.
     with pytest.raises(ValueError, match=r"Stage S: Stage kind 'resample' is not open to "
                                          r"plugins; open kinds: \['elevation', "
                                          r"'gate_generator', 'generator', 'order', "
@@ -230,7 +226,6 @@ def test_namespaced_plugin_channels_are_accepted():
 
 
 def test_a_bounded_stage_registers():
-    # Roadmap PR12: BOUNDED (a ctx.bounded_loop with active=) is accepted for every kind.
     S = _stage(capture=CaptureClass.BOUNDED)
     registry.add(S)
     info = registry.describe("generator", "acme.s")
@@ -258,11 +253,9 @@ def test_describe_a_stage_generator(toys):
     S = _stage()
     registry.add(S)
     assert registry.describe("generator", "acme.s").params_schema == {}   # NoParams
-    # A legacy GeneratorSpec (the toy with params=; "bezier" is a Stage since roadmap
-    # PR13c, described like any other).
-    legacy = registry.describe("generator", "toy.lobed")
-    assert legacy.capture is None and legacy.output is None
-    assert dict(legacy.writes) == {} and legacy.provides == frozenset()
+    lobed = registry.describe("generator", "toy.lobed")
+    assert lobed.capture is CaptureClass.STATIC and lobed.output == "centerline"
+    assert dict(lobed.writes) == {"xy": "raw.xy", "valid": "gen.valid"}
     bezier = registry.describe("generator", "bezier")
     assert bezier.capture is CaptureClass.STATIC and bezier.output == "centerline"
     assert dict(bezier.writes) == {"xy": "raw.xy", "valid": "gen.valid"}
@@ -277,7 +270,7 @@ def test_stage_generator_runs_end_to_end(toys):
     gen = _gen()
     track = gen.generate()
     assert track.valid.numpy().tolist() == [1] * E
-    assert gen._scratch.gen_centerline.shape == (E * WOBBLE_RAW,)
+    assert gen.program.tap("raw.xy", after="generator").shape == (E * WOBBLE_RAW,)
     count = track.count.numpy()
     center = track.center.numpy().reshape(E, -1, 3)
     for e in range(E):
@@ -286,7 +279,7 @@ def test_stage_generator_runs_end_to_end(toys):
     assert len(set(np.round(track.length.numpy(), 5))) > 1          # salted per-env RNG
     sp = gen.params["generator"]
     assert isinstance(gen.params, ParamTable) and isinstance(sp, StageParams)
-    assert list(gen.params) == ["generator"] and list(sp) == ["amp"] and len(sp) == 1
+    assert "generator" in gen.params and list(sp) == ["amp"] and len(sp) == 1
     assert sp.stage_id == "generator" and sp.params == ToyWobbleParams()
     assert sp["amp"].shape == (E,) and sp["amp"].dtype is wp.float32
     np.testing.assert_allclose(sp["amp"].numpy(), 0.15)
@@ -300,15 +293,15 @@ def test_dict_and_instance_params_are_equivalent(toys):
     b = _snap(gen.generate())
     assert _same(a, b)
     assert not _same(a, _snap(_gen().generate()))
-    assert gen.config.generator_params == ToyWobbleParams(lobes=7, amp=0.1)
-    again = TrackGenerator(gen.config, _rng())
+    assert gen.params["generator"].params == ToyWobbleParams(lobes=7, amp=0.1)
+    again = TrackGenerator(gen.spec, _rng())
     assert _same(b, _snap(again.generate()))
 
 
 def test_stage_params_are_validated_at_construction(toys):
     with pytest.raises(ValueError, match=r"ToyWobbleParams.amp must be in \[0.0, 0.4\]"):
         _gen(generator_params={"amp": 0.5})
-    with pytest.raises(ValueError, match="unknown generator_params for generator "
+    with pytest.raises(ValueError, match="unknown params for generator "
                                          "'toy.wobble': \\['lobe'\\]"):
         _gen(generator_params={"lobe": 3})
     with pytest.raises(TypeError, match="must be a ToyWobbleParams"):
@@ -328,7 +321,6 @@ def test_set_scalar_takes_effect_at_the_next_generation(toys):
     assert not _same(before, after)
     fresh = _snap(_gen(generator_params={"amp": 0.3}).generate())
     assert _same(after, fresh)
-    # ParamTable.set is the same call.
     gen.params.set("generator", "amp", 0.15)
     assert _same(before, _snap(gen.generate()))
 
@@ -370,7 +362,7 @@ def test_set_rejections(toys):
         sp.set("amp", "0.1")
     with pytest.raises(ValueError, match="must be a real number"):
         sp.set("amp", True)
-    np.testing.assert_allclose(sp["amp"].numpy(), 0.15)        # nothing was written
+    np.testing.assert_allclose(sp["amp"].numpy(), 0.15)
 
 
 def test_set_rejects_an_array_on_another_device(toys):
@@ -381,7 +373,7 @@ def test_set_rejects_an_array_on_another_device(toys):
         def __str__(self):
             return "cuda:7"
 
-    other.device = OtherDevice()                   # an instance attribute of wp.array
+    other.device = OtherDevice()
     with pytest.raises(ValueError, match="is on cuda:7"):
         sp.set("amp", other)
     np.testing.assert_allclose(sp["amp"].numpy(), 0.15)
@@ -392,14 +384,12 @@ def test_masked_latch_keeps_unmasked_envs_bitwise(toys):
     base = _snap(gen.generate())
     gen.params["generator"].set("amp", 0.3)
     zero = wp.zeros(E, dtype=wp.int32, device=DEV)
-    assert _same(base, _snap(gen.generate(advance=True, mask=zero)))      # exact no-op
+    assert _same(base, _snap(gen.generate(advance=True, mask=zero)))
     mask = wp.array(np.array([1, 0, 0, 0], np.int32), dtype=wp.int32, device=DEV)
     got = _snap(gen.generate(advance=True, mask=mask))
     assert _same(base, got, envs=[1, 2, 3])
     assert not _same(base, got, envs=[0])
-    # env 0 = epoch 1 with amp 0.3; the latch only reached it.
     np.testing.assert_allclose(gen.params["generator"]["amp"].numpy(), 0.3)
-    # A full generation then latches every env.
     gen.seeds.reset_epoch()
     full = _snap(gen.generate())
     assert _same(full, _snap(_gen(generator_params={"amp": 0.3}).generate()))
@@ -585,11 +575,11 @@ def test_gen_valid_defaults_to_one_and_scratch_is_zeroed():
     registry.add(Circle)
     gen = _gen("acme.circle", scale=1.0)
     assert gen.generate().valid.numpy().tolist() == [1] * E
-    assert gen._scratch.gen_valid.numpy().tolist() == [1] * E
+    assert gen.program.tap("gen.valid", after="generator").numpy().tolist() == [1] * E
     assert (seen["scratch"] == 0).all() and seen["raw"] == 256 and seen["E"] == E
     assert seen["seed"] is gen._seed_buf
     assert seen["layout"] == Layout(E, 384, "cpu")
-    assert gen._latch is None                           # no dynamic params, no inputs
+    assert gen._latch is None
     assert list(gen.params["generator"]) == []
     with pytest.raises(RuntimeError, match="after build"):
         seen["b"].scratch("late", wp.float32, 1)
@@ -627,7 +617,7 @@ def test_capacity_rejects_unknown_keys_and_takes_any_integral(toys):
 
     registry.add(NumpyRaw)
     gen = _gen("acme.numpy_raw")
-    assert gen._generator_spec.raw_points == ToyWobble.RAW
+    assert gen.program.tap("raw.xy", after="generator").shape == (E * ToyWobble.RAW,)
     assert _same(_snap(gen.generate()), _snap(_gen().generate()))
 
 
@@ -679,20 +669,6 @@ def test_stage_builder_is_created_by_the_orchestrator_only():
                      seed=None, raw=3, outputs={}, dynamic={})
 
 
-def test_private_pipeline_helpers_refuse_a_stage_class(toys):
-    from track_gen.pipeline import _legacy_inflate as warp_pipeline
-
-    cfg = TrackGenConfig(generator="toy.wobble", device=DEV, num_envs=E)
-    gen = _gen()
-    from tests._reference_generators.warp_pipeline import _run_pipeline
-
-    with pytest.raises(TypeError, match="Stage generators run through TrackGenerator"):
-        _run_pipeline(cfg, gen._seed_buf, out=gen._track, scratch=gen._scratch,
-                                    generator_spec=ToyWobble)
-    with pytest.raises(RuntimeError, match="already built"):
-        warp_pipeline._inflate_warp_alloc(gen._config, generator_spec=gen._generator_spec)
-
-
 # ---------------------------------------------------------------------------------------
 # Capture classes
 # ---------------------------------------------------------------------------------------
@@ -726,7 +702,7 @@ def test_capture_class_may_depend_on_params():
             return CaptureClass.BOUNDED
 
     registry.add(Bounded)
-    gen = _gen("acme.bounded")             # BOUNDED: capturable (roadmap PR12)
+    gen = _gen("acme.bounded")
     assert gen._capturable is True
     assert gen.program.capture_class is CaptureClass.BOUNDED
     assert len(gen.program.segments) == 1 and gen.program.host_stage_ids == ()
@@ -783,19 +759,19 @@ def test_params_are_validated_only_for_the_selected_generator():
             return lambda ctx: ctx.fill(xy, wp.vec2f(0.0, 0.0))
 
     registry.add(S)
-    TrackGenerator(TrackGenConfig(generator="bezier", device=DEV, num_envs=1), _rng(n=1))
+    TrackGenerator(presets.track(generator="bezier", device=DEV, num_envs=1), _rng(n=1))
     assert calls == []
     _gen("acme.recording")
     assert calls == [Layout(E, 384, "cpu")]
 
 
 def test_course_passes_generator_params_through(toys):
-    from track_gen.course import Course, CourseConfig
+    from track_gen.course import Course
 
-    course = Course(CourseConfig(
-        mode="track", gen=TrackGenConfig(generator="toy.wobble", device=DEV, num_envs=2,
-                                         generator_params={"lobes": 3}),
-        seeds=3, checkpoint_spacing=0.3))
+    course = Course.track(
+        presets.track(generator="toy.wobble", device=DEV, num_envs=2,
+                      generator_params={"lobes": 3}),
+        seeds=3, checkpoint_spacing=0.3)
     assert course.generator.params["generator"].params == ToyWobbleParams(lobes=3)
     assert course.result.valid.numpy().tolist() == [1, 1]
 
@@ -805,5 +781,5 @@ def test_param_table_and_stage_params_are_read_only_mappings(toys):
     assert isinstance(gen.inputs, MappingProxyType)
     with pytest.raises(TypeError):
         gen.params["generator"]["amp"] = None                      # type: ignore[index]
-    with pytest.raises(KeyError, match="no stage 'relax'"):
-        gen.params["relax"]
+    with pytest.raises(KeyError, match="no stage 'nope'"):
+        gen.params["nope"]

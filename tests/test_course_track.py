@@ -5,19 +5,23 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import TrackGenConfig
+from track_gen import presets, tools
 
 E = 4
 SPACING = 0.6
 
 
-def _course(collision="segments", **kw):
-    from track_gen.course import Course, CourseConfig
-    cfg = CourseConfig(mode="track",
-                       gen=TrackGenConfig(num_envs=E, device="cpu"),
-                       seeds=7, collision=collision,
-                       checkpoint_spacing=SPACING, max_checkpoints=64, **kw)
-    return Course(cfg)
+def _course(collision="segments", extra=(), **kw):
+    from track_gen.course import Course
+    return Course.track(
+        presets.track(num_envs=E, device="cpu"),
+        seeds=7,
+        collision=collision,
+        checkpoint_spacing=SPACING,
+        max_checkpoints=64,
+        extra=extra,
+        **kw,
+    )
 
 
 def _buffers():
@@ -62,7 +66,7 @@ def test_lifecycle_errors():
 
 def test_import_surface():
     import track_gen
-    from track_gen.course import Course, CourseConfig, StepResult  # noqa: F401
+    from track_gen.course import Course, StepResult  # noqa: F401
     assert "course" in track_gen.__all__
 
 
@@ -120,7 +124,7 @@ def test_regenerate_refreshes_everything():
 
 
 def test_sdf_mode_rebakes_on_regenerate():
-    course = _course(collision="sdf", sdf_resolution=64)
+    course = _course(collision=tools.BandCollision("sdf", sdf_resolution=64))
     pos, orient, he = _buffers()
     course.bind(position=pos, orientation=orient, half_extents=he)
     track = course.generate()
@@ -190,13 +194,13 @@ def test_seed_array_validation():
         course.generate(seeds=wp.zeros(E + 1, dtype=wp.int32, device="cpu"))
     with pytest.raises(ValueError, match="seeds"):
         course.generate(seeds=wp.zeros(E, dtype=wp.float32, device="cpu"))
-    from track_gen.course import Course, CourseConfig
-    from track_gen import TrackGenConfig
+    from track_gen.course import Course
     with pytest.raises(ValueError, match="seeds"):
-        Course(CourseConfig(mode="track",
-                            gen=TrackGenConfig(num_envs=E, device="cpu"),
-                            seeds=wp.zeros(E + 2, dtype=wp.int32, device="cpu"),
-                            checkpoint_spacing=SPACING))
+        Course.track(
+            presets.track(num_envs=E, device="cpu"),
+            seeds=wp.zeros(E + 2, dtype=wp.int32, device="cpu"),
+            checkpoint_spacing=SPACING,
+        )
 
 
 def test_bind_validates_eagerly_before_generate():
@@ -208,7 +212,7 @@ def test_bind_validates_eagerly_before_generate():
 
 
 def test_heightfield_wiring():
-    course = _course(collision=None, heightfield_resolution=32)
+    course = _course(collision=None, extra=(tools.HeightFieldBake(32),))
     pos, _, _ = _buffers()
     course.bind(position=pos)
     track = course.generate()
@@ -218,15 +222,6 @@ def test_heightfield_wiring():
     valid = track.valid.numpy().astype(bool)
     for e in np.flatnonzero(valid):
         assert np.isfinite(g[e]).all()
-
-
-def test_heightfield_gates_mode_raises():
-    from track_gen.course import CourseConfig
-    from track_gen import GateGenConfig
-    with pytest.raises(ValueError, match="track-mode"):
-        CourseConfig(mode="gates",
-                     gen=GateGenConfig(num_envs=E, device="cpu"),
-                     heightfield_resolution=32)
 
 
 def test_facade_matches_manual_wiring():

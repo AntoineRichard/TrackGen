@@ -104,7 +104,8 @@ pytestmark = pytest.mark.cuda
 
 import warp as wp  # noqa: E402
 
-from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator  # noqa: E402
 from tests._reference_generators import warp_pipeline  # noqa: E402
 from tests._reference_generators import spec as _reference_generator_spec  # noqa: E402
 from track_gen.pipeline._binding import _StageGenerator  # noqa: E402
@@ -126,8 +127,8 @@ _MODES = ("warp", "torch")           # caller capture: Warp ScopedCapture / torc
 _CROSSING = 1 << GATE_FAIL_BITS["crossing"]
 #: Repulsive's small config (tests/test_bounded_host_cuda.py): presets kwargs, and the
 #: flat TrackGenConfig fields of the conformance kit.
-_REPULSIVE_SMALL = dict(num_points=64, generator_params={"repulsive_stages": (16, 32, 64)})
-_REPULSIVE_KIT = dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384,
+_REPULSIVE_SMALL = dict(generator_params={"repulsive_stages": (16, 32, 64)})
+_REPULSIVE_KIT = dict(generator_params={"repulsive_stages": (16, 32, 64)}, n_max=384,
                       half_width=0.1)
 
 
@@ -528,10 +529,10 @@ _TRACK_SOURCES = {"bezier": dict(generator="bezier"),
 
 def _run_pr9(kw: dict) -> None:
     """The PR9 composition (``warp_pipeline._run_pipeline``) for
-    ``TrackGenConfig(**kw)`` at :data:`SEEDS`: the frozen legacy generator spec, i.e. the
+    ``OracleConfig(**kw)`` at :data:`SEEDS`: the frozen legacy generator spec, i.e. the
     ORIGINAL kernels."""
     with _quiet():
-        cfg = TrackGenConfig(device=DEV, num_envs=E, **kw)
+        cfg = OracleConfig(device=DEV, num_envs=E, **kw)
         track, scratch = warp_pipeline._inflate_warp_alloc(
             cfg, generator_spec=_reference_generator_spec(cfg.generator))
     spec = scratch.generator_spec
@@ -1191,7 +1192,7 @@ def test_repulsive_size_reserves_width_and_copies_the_current_unit_loop():
     base.enqueue()
     wp.synchronize()
     raw1 = base.program.tap("raw.xy").numpy().reshape(E, -1, 2).copy()
-    base_scratch = base._scratch.gen.scratch
+    base_scratch = base.program._gen_scratch.scratch
     margin1 = base_scratch["scratch:generator/margin"].numpy().copy()
     sizes = _per_env(_SIZES_REPULSIVE)
     gen = _build(TrackGenerator, _track_spec(kw))
@@ -1200,7 +1201,7 @@ def test_repulsive_size_reserves_width_and_copies_the_current_unit_loop():
     gen.enqueue()
     wp.synchronize()
     raws = gen.program.tap("raw.xy").numpy().reshape(E, -1, 2)
-    scratch = gen._scratch.gen.scratch
+    scratch = gen.program._gen_scratch.scratch
     units = scratch["scratch:generator/center"].numpy().reshape(E, -1, 2)
     margins = scratch["scratch:generator/margin"].numpy()
     np.testing.assert_allclose(margins, margin1/sizes, rtol=2e-7, atol=0.)
@@ -1665,7 +1666,7 @@ def test_newly_dynamic_builtins_pass_the_kit_with_params_per_env_on_cuda(kind, n
     twin."""
     with _quiet():
         if kind == "generator":
-            report = check_generator(name, devices=[DEV], config=_REPULSIVE_KIT, num_envs=E)
+            report = check_generator(name, devices=[DEV], preset_kwargs=_REPULSIVE_KIT, num_envs=E)
         else:
             report = check_gate_generator(name, devices=[DEV])
     report.raise_for_failures()

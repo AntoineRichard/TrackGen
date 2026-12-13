@@ -1,18 +1,8 @@
-"""``presets.gates``, ``legacy.to_gate_pipeline_spec``, the gate planner rules and the
-``GateGenerator(spec)`` dispatch (roadmap PR11, CPU).
-
-The preset is the default gate pipeline as data; ``presets.gates(num_envs=E, device=d)``
-resolves to the same stages, with equal params, as ``GateGenerator(GateGenConfig(
-num_envs=E, device=d))`` and builds byte-identical GateSequences. The planner plans gate
-Programs (``BatchSpec.max_gates`` set) with the track rules plus the gate ones (per-stage
-point domains, the elevation rewiring, capacity, order compatibility, provided
-attributes, parameter agreement).
-"""
+"""``presets.gates``, the gate planner rules and the ``GateGenerator(spec)`` dispatch (CPU)."""
 from __future__ import annotations
 
 import dataclasses
 import json
-import warnings
 
 import numpy as np
 import pytest
@@ -21,10 +11,9 @@ import warp as wp
 from tests import _gate_toys as gt
 from tests._stage_toys import HILLS
 from tests._stage_toys import register as register_stage_toys
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenerator
-from track_gen.pipeline import (BatchSpec, PipelineSpec, PlanError, StageRef, build,
-                                legacy, presets)
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
 from track_gen.ops import hash32
+from track_gen.pipeline import BatchSpec, PipelineSpec, PlanError, StageRef, build
 from track_gen.plugin import Stage, registry
 from track_gen.stages import params as sp
 
@@ -56,6 +45,10 @@ def _resolved(spec) -> list:
     return [(r.kind, r.name, r.slot_id, r.params) for r in build(spec, seeds=1).spec.stages]
 
 
+def _ref(spec, sid):
+    return next(r for r in spec.stages if r.slot_id == sid)
+
+
 # ---------------------------------------------------------------------------------------
 # The preset is the default gate pipeline
 # ---------------------------------------------------------------------------------------
@@ -64,31 +57,24 @@ _NOISE = dict(z_base=0.1, z_min=0.0, z_max=1.5, z_noise_amplitude=0.5,
               z_noise_harmonics=4)
 
 
-@pytest.mark.parametrize("kw,cfg", [
-    ({}, {}),
-    (dict(generator="hull"), dict(generator="hull")),
-    (dict(generator="polar"), dict(generator="polar")),
-    (dict(generator="checkpoint", order="raw"), dict(generator="checkpoint",
-                                                     gate_ordering="raw")),
-    (dict(generator="voronoi"), dict(generator="voronoi")),
-    (dict(order="random_pairs"), dict(gate_ordering="random_pairs")),
-    (dict(elevation=("noise", _NOISE)), dict(z_profile="noise", **_NOISE)),
-    (dict(gate_solve_iters=0), dict(gate_solve_iters=0)),
-    (dict(gate_align="full_tangent", gate_width=0.05),
-     dict(gate_align="full_tangent", gate_width=0.05)),
-    (dict(min_gates=6, gate_radius=0.03, z_valid_grade=0.5, scale=1.5),
-     dict(min_gates=6, gate_radius=0.03, z_valid_grade=0.5, scale=1.5)),
-    (dict(z_base=0.5), dict(z_base=0.5)),
+@pytest.mark.parametrize("kw", [
+    {},
+    dict(generator="hull"),
+    dict(generator="polar"),
+    dict(generator="checkpoint", order="raw"),
+    dict(generator="voronoi"),
+    dict(order="random_pairs"),
+    dict(elevation=("noise", _NOISE)),
+    dict(gate_solve_iters=0),
+    dict(gate_align="full_tangent", gate_width=0.05),
+    dict(min_gates=6, gate_radius=0.03, z_valid_grade=0.5, scale=1.5),
+    dict(z_base=0.5),
 ])
-def test_the_preset_builds_byte_identical_to_the_config(kw, cfg):
+def test_preset_and_build_produce_identical_gate_sequences(kw):
     spec = _gates(**kw)
-    ref = legacy.to_gate_pipeline_spec(GateGenConfig(device=DEV, num_envs=E, **cfg))
-    assert spec.ids == ref.ids
-    assert _resolved(spec) == _resolved(ref)
     a = GateGenerator(spec, _rng())
-    b = GateGenerator(GateGenConfig(device=DEV, num_envs=E, **cfg), _rng())
     c = build(spec, seeds=_rng())
-    assert _bytes(a.generate()) == _bytes(b.generate()) == _bytes(c.run(sync=True))
+    assert _bytes(a.generate()) == _bytes(c.run(sync=True))
 
 
 def test_the_default_stage_lists():
@@ -103,7 +89,6 @@ def test_the_default_stage_lists():
     spec = _gates()
     assert (spec.stages[0].kind, spec.stages[0].name) == ("gate_generator", "bezier")
     assert spec.batch == BatchSpec(num_envs=E, device=DEV, n_max=384, max_gates=32)
-    # gate_relax.none when the float32 2r is 0 (the dd181f0 kernel returned at once)
     for kw in (dict(gate_solve_iters=0), dict(gate_radius=0.0), dict(gate_radius=1e-46)):
         assert [r.name for r in _gates(**kw).stages if r.kind == "gate_relax"] == ["none"]
 
@@ -117,8 +102,6 @@ def test_source_auto_and_explicit():
     assert (st.stages[0].kind, st.stages[1].name) == ("generator", "raw")
     assert st.stages[1].params == {"gates": 8} and st.batch.max_gates == 8
     rel = _gates(generator=gt.SUPERFORMULA, source="relaxed_stations")
-    # Since 0.2.0.dev4 the relaxed_stations sub-pipeline has the width stage (before
-    # relax): width.constant launches nothing, the PR11 trace is unchanged.
     assert rel.ids[:6] == ("generator", "resample", "width", "relax", "stations", "order")
     assert _ref(rel, "stations").name == "relaxed"
     ref = StageRef("gate_generator", "hull")
@@ -149,10 +132,6 @@ def test_selection_errors():
         _gates(order=StageRef("elevation", "flat"))
 
 
-def _ref(spec, sid):
-    return next(r for r in spec.stages if r.slot_id == sid)
-
-
 # ---------------------------------------------------------------------------------------
 # Provided attributes (acme.helix)
 # ---------------------------------------------------------------------------------------
@@ -170,40 +149,10 @@ def test_a_provider_drops_the_stages_it_provides():
                                          r"generator 'acme.helix' provides its own "
                                          r"altitudes \(z\); leave elevation at its default"):
         _gates(generator=gt.HELIX, elevation="noise")
-    _gates(generator=gt.HELIX, elevation=None)                 # flat: admitted
+    _gates(generator=gt.HELIX, elevation=None)
     with pytest.raises(ValueError, match="gate_width: gate generator 'acme.helix_posed' "
                                          "provides per-gate half_size"):
         _gates(generator=gt.HELIX_POSED, gate_width=0.05)
-
-
-def test_a_provider_through_the_config():
-    # gate_ordering=None (the default) is the generator's default order, the rule of
-    # presets.gates(order=None): "raw" for the helix.
-    cfg = GateGenConfig(generator=gt.HELIX, num_envs=E)
-    gen = GateGenerator(cfg, _rng())
-    assert cfg.gate_ordering is None and gen.config.gate_ordering is None
-    assert gen._config.gate_ordering == "raw"
-    assert _ref(legacy.to_gate_pipeline_spec(cfg), "order").name == "raw"
-    want = GateGenerator(_gates(generator=gt.HELIX), _rng())
-    assert _bytes(gen.generate()) == _bytes(want.generate())
-    # An explicit name keeps its check and message.
-    with pytest.raises(ValueError, match=r"gate generator 'acme.helix' does not support "
-                                         r"gate_ordering 'ccw'; supported: \['raw'\] \(its "
-                                         r"preferred order is 'raw'\)"):
-        GateGenerator(GateGenConfig(generator=gt.HELIX, gate_ordering="ccw"))
-    GateGenerator(GateGenConfig(generator=gt.HELIX, gate_ordering="raw"))
-    for kw, match in ((dict(z_profile="noise"), r"GateGenConfig.z_profile='noise': gate "
-                                                r"generator 'acme.helix' provides its own "
-                                                r"altitudes"),
-                      (dict(z_base=0.5), r"GateGenConfig.z_base=0.5: gate generator "
-                                         r"'acme.helix' provides its own altitudes \(z\); "
-                                         r"leave z_profile='flat' and z_base=0.0")):
-        with pytest.raises(ValueError, match=match):
-            GateGenerator(GateGenConfig(generator=gt.HELIX, **kw))
-    with pytest.raises(ValueError, match="GateGenConfig.gate_width: gate generator "
-                                         "'acme.helix_posed' provides per-gate half_size"):
-        GateGenerator(GateGenConfig(generator=gt.HELIX_POSED, gate_ordering="raw",
-                                    gate_width=0.1))
 
 
 def test_a_provided_attribute_nobody_reads_is_refused():
@@ -233,7 +182,6 @@ def test_carry_needs_order_raw():
     with pytest.raises(PlanError, match=r"gate generator 'acme.helix' does not support "
                                         r"gate_ordering 'ccw'"):
         build(spec, seeds=1)
-    # a whitelist-free provider would still be refused by the carry rule
     from tests._gate_toys import Helix
 
     class Wide(Helix):
@@ -250,33 +198,22 @@ def test_carry_needs_order_raw():
 
 def test_order_compatibility():
     for gen in ("polar", "checkpoint", "voronoi"):
-        with pytest.raises(ValueError, match=rf"gate generator '{gen}' does not support "
-                                             rf"gate_ordering 'random_pairs'; supported: "
-                                             rf"\['acme.reverse', 'ccw', 'raw'\]"):
-            GateGenerator(GateGenConfig(generator=gen, gate_ordering="random_pairs"))
         with pytest.raises(PlanError, match=rf"gate generator '{gen}' does not support "
                                             rf"gate_ordering 'random_pairs'"):
             build(_gates(generator=gen, order="random_pairs"), seeds=1)
     with pytest.raises(PlanError, match=r"supported: \['raw'\] \(its preferred order is "
                                         r"'raw'\)"):
         build(_gates(generator=gt.HELIX, order=gt.REVERSE), seeds=1)
-    # A third-party order runs with every built-in that does not exclude it.
     for gen in ("bezier", "polar"):
-        GateGenerator(GateGenConfig(generator=gen, gate_ordering=gt.REVERSE))
+        GateGenerator(_gates(generator=gen, order=gt.REVERSE))
 
 
 @pytest.mark.parametrize("gen", ["bezier", "hull", "polar", "checkpoint", "voronoi"])
 def test_the_default_ordering_of_a_builtin_is_ccw(gen):
-    """``GateGenConfig.gate_ordering=None`` resolves to 0.2.0.dev3's ``"ccw"`` for every
-    built-in: the same spec (hence bytes) as the explicit name."""
     from track_gen.stages.gates import _default_order
 
     assert _default_order(registry.get("gate_generator", gen), registry) == "ccw"
-    cfg = GateGenConfig(generator=gen, num_envs=E, device=DEV)
-    assert cfg.gate_ordering is None
-    explicit = dataclasses.replace(cfg, gate_ordering="ccw")
-    assert legacy.to_gate_pipeline_spec(cfg) == legacy.to_gate_pipeline_spec(explicit)
-    assert GateGenerator(cfg, _rng())._config.gate_ordering == "ccw"
+    assert _ref(_gates(generator=gen), "order").name == "ccw"
 
 
 def test_supported_lists_are_heads_with_only_the_builtin_orders():
@@ -286,35 +223,22 @@ def test_supported_lists_are_heads_with_only_the_builtin_orders():
         registry.unregister("order", gt.REVERSE)
         assert _supported_orderings(registry, "bezier") == ["ccw", "random_pairs"]
         assert _supported_orderings(registry, "polar") == ["ccw", "raw"]
-        with pytest.raises(ValueError, match=r"supported: \['ccw', 'raw'\] \(its preferred "
-                                             r"order is 'ccw'\)$"):
-            GateGenerator(GateGenConfig(generator="polar", gate_ordering="random_pairs"))
+        with pytest.raises(PlanError, match=r"supported: \['ccw', 'raw'\] \(its preferred "
+                                            r"order is 'ccw'\)$"):
+            GateGenerator(_gates(generator="polar", order="random_pairs"))
     assert _supported_orderings(registry, "bezier") == ["acme.reverse", "ccw",
                                                        "random_pairs"]
 
 
 def test_unknown_order_and_elevation_names():
-    with pytest.raises(ValueError, match=r"GateGenConfig.gate_ordering: unknown order "
-                                         r"'spiral'; available: \['acme.reverse', 'ccw', "
-                                         r"'random_pairs', 'raw'\]"):
-        GateGenerator(GateGenConfig(gate_ordering="spiral"))
-    with pytest.raises(ValueError, match=r"GateGenConfig.z_profile: unknown elevation "
-                                         r"'bogus'; available: \['acme.sinusoid_hills', "
-                                         r"'flat', 'noise', 'random_walk', 'uniform'\]"):
-        GateGenerator(GateGenConfig(z_profile="bogus"))
     with pytest.raises(PlanError, match=r"stage 'order' \(order.spiral\): unknown order "
                                         r"'spiral'"):
         build(_gates(order="spiral"), seeds=1)
+    with pytest.raises(PlanError, match=r"unknown elevation 'bogus'"):
+        build(_gates(elevation="bogus"), seeds=1)
 
 
 def test_capacity_errors():
-    with pytest.raises(ValueError, match=r"GateGenConfig.min_gates=20 is too large for gate "
-                                         r"generator 'polar'; generator can produce at "
-                                         r"most 12 gates."):
-        GateGenerator(GateGenConfig(generator="polar", min_gates=20))
-    with pytest.raises(ValueError, match=r"GateGenConfig.max_gates=8 is too small for gate "
-                                         r"generator 'bezier'; required max_gates 13."):
-        GateGenerator(GateGenConfig(max_gates=8, min_gates=4))
     with pytest.raises(PlanError, match=r"stage 'generator' \(gate_generator.bezier\): "
                                         r"BatchSpec.max_gates=8 is too small for gate "
                                         r"generator 'bezier'; required max_gates 13."):
@@ -335,8 +259,6 @@ def test_gate_relax_params():
 
 
 def test_parameter_agreement():
-    # Roadmap PR13d: validity.gate_default's gate_width is inert; at its default 0 it takes
-    # no part in the agreement (gate_frames alone sets the initial bar width) ...
     spec = _gates().replace("gate_frames", StageRef("gate_frames", "default",
                                                     params={"gate_width": 0.05}))
     build(spec, seeds=1)
@@ -348,18 +270,13 @@ def test_parameter_agreement():
 
 
 def test_posed_frames_need_no_check_crossing_always():
-    """Roadmap PR13d (inverted): validity.gate_default checks the bars of every env
-    that has one, so ``check_crossing`` is inert and a posed pipeline with the default
-    ``"width"`` builds and checks its crossings: the same bytes as ``"always"`` (what
-    the preset sets)."""
     always = _gates(generator=gt.HELIX_POSED)
     width = always.replace("validity", StageRef("validity", "gate_default"))
     a = GateGenerator(always, _rng())
     w = GateGenerator(width, _rng())
     seq = w.generate()
     assert _bytes(seq) == _bytes(a.generate())
-    assert np.any(seq.half_size.numpy() != 0.0)                     # real bars
-    # ... checked as the PR11 kernel with the crossing check on decides.
+    assert np.any(seq.half_size.numpy() != 0.0)
     from track_gen._kernels import warp_gate
 
     vp = dict(_ref(width, "validity").params or {})
@@ -380,19 +297,14 @@ def test_posed_frames_need_no_check_crossing_always():
 # ---------------------------------------------------------------------------------------
 
 def test_elevation_rewiring_on_gates():
-    # presets.gates(elevation=HILLS), the config shortcut and a spec edit (no ports in
-    # the ref: the planner rewires cl.* -> gates.*) are the same Program.
     by_preset = GateGenerator(_gates(elevation=HILLS), _rng())
-    by_config = GateGenerator(GateGenConfig(num_envs=E, z_profile=HILLS), _rng())
     by_edit = GateGenerator(_gates(elevation="uniform").replace(
         "elevation", StageRef("elevation", HILLS)), _rng())
     want = _bytes(by_preset.generate())
-    assert _bytes(by_config.generate()) == want == _bytes(by_edit.generate())
+    assert _bytes(by_edit.generate()) == want
     reads, writes = by_preset.program._ports["elevation"]
     assert reads == {"cum": "gates.cum", "perim": "gates.perim", "count": "gates.count"}
     assert writes == {"z": "gates.z"}
-    # z == the hills formula on the gates' own arc tables, with the stage's own salt
-    # (keyed by stage id "elevation", as on tracks): numpy within float32 rounding.
     from track_gen.plugin.stage import _salt_of
 
     p = by_preset.program
@@ -407,10 +319,9 @@ def test_elevation_rewiring_on_gates():
     for e in range(E):
         m = int(count[e])
         s = cum[e, :m] / max(float(perim[e]), 1e-9)
-        want = 0.0 + 0.2 * np.sin(2.0 * np.pi * 3.0 * s + phase[e])
-        np.testing.assert_allclose(z[e, :m], want, atol=2e-5)
+        want_z = 0.0 + 0.2 * np.sin(2.0 * np.pi * 3.0 * s + phase[e])
+        np.testing.assert_allclose(z[e, :m], want_z, atol=2e-5)
         assert np.all(z[e, m:] == 0.0) and m >= 4
-    # replacing a FLAT elevation needs the arc tables: the error says so
     with pytest.raises(PlanError, match=r"reads 'gates.cum' \(port 'cum'\), but no earlier "
                                         r"stage writes it; insert StageRef\('gate_arclen', "
                                         r"'default'\) before it"):
@@ -426,8 +337,6 @@ def _hills_phase_k(seed: wp.array(dtype=wp.int32), salt: wp.uint32,
 
 
 class _Probe(Stage):
-    """Records the layout / strides it sees and a temp_like length."""
-
     kind = "validity"
     name = "test.probe"
     reads = {"xy": "gates.xy", "anchors": "anchors.xy", "fail": "valid.fail"}
@@ -454,7 +363,6 @@ def test_per_stage_layouts():
     assert _Probe.seen == dict(stride=32, xy=32, anchors=13, tmp_gates=E * 32,
                                tmp_anchors=E * 13, per="anchors")
     assert gen.max_gates == 32 and gen.num_envs == E and gen.device == "cpu"
-    # the relaxed-stations sub-pipeline runs on N_max, the gate stages on max_gates
     rel = GateGenerator(_gates(generator=gt.SUPERFORMULA, source="relaxed_stations",
                                n_max=200), _rng())
     assert rel.program._ports["stations"][0]["xy"] == "cl.xy"
@@ -487,13 +395,11 @@ def test_domain_and_plugin_channel_rules():
                                         r"channel; a gate-domain stage reads and writes "
                                         r"gates.<pkg>.<name>"):
         build(_gates(checks=("gate_default", "test.plug")), seeds=1)
-    # an elevation port with no gate counterpart
     spec = _gates(elevation="noise").replace("elevation", StageRef(
         "elevation", "noise", ports={"count": "cl.count"}))
     with pytest.raises(PlanError, match=r"port 'count' reads 'cl.count', which has no gate "
                                         r"counterpart"):
         build(spec, seeds=1)
-    # gate channels in a track pipeline
     with pytest.raises(PlanError, match="belongs to the gate pipeline"):
         build(presets.track(num_envs=E, device=DEV, checks=("default", gt.MAX_HEIGHT)),
               seeds=1)
@@ -535,7 +441,7 @@ def test_dispatch_both_ways():
                                          r"\(BatchSpec.max_gates set, e.g. presets.gates\); "
                                          r"this spec is a track pipeline: use TrackGenerator"):
         GateGenerator(presets.track(num_envs=E, device=DEV))
-    with pytest.raises(TypeError, match="GateGenerator expects a GateGenConfig or a "
+    with pytest.raises(TypeError, match="GateGenerator expects a "
                                         "track_gen.pipeline.PipelineSpec, got dict"):
         GateGenerator({})
     with pytest.raises(PlanError, match=r"a gate generator needs a gate pipeline"):
@@ -545,70 +451,38 @@ def test_dispatch_both_ways():
         build(_gates().remove("generator"), seeds=1)
 
 
-def test_facade_spec_config_and_build_agree():
-    cfg = GateGenConfig(num_envs=E, gate_width=0.05)
-    a = GateGenerator(cfg, _rng())
-    b = GateGenerator(legacy.to_gate_pipeline_spec(cfg), _rng())
-    c = build(legacy.to_gate_pipeline_spec(cfg), seeds=_rng())
-    assert _bytes(a.generate()) == _bytes(b.generate()) == _bytes(c.run(sync=True))
-    rebuilt = GateGenerator(a.config, _rng())
+def test_facade_spec_and_build_agree():
+    spec = _gates(gate_width=0.05)
+    a = GateGenerator(spec, _rng())
+    c = build(spec, seeds=_rng())
+    assert _bytes(a.generate()) == _bytes(c.run(sync=True))
+    rebuilt = GateGenerator(a.spec, _rng())
     assert _bytes(rebuilt.generate()) == _bytes(a.generate())
-    assert b.config is b._user_config and isinstance(a.config, GateGenConfig)
+    assert a.spec is spec
     with pytest.raises(ValueError, match="pass rng= or seeds=, not both"):
-        GateGenerator(cfg, _rng(), seeds=3)
-    owned = GateGenerator(cfg)
+        GateGenerator(spec, _rng(), seeds=3)
+    owned = GateGenerator(spec)
     assert owned.seeds.seeds.numpy().tolist() == list(range(E))
-    assert _bytes(owned.generate()) == _bytes(GateGenerator(cfg, seeds=0).generate())
+    assert _bytes(owned.generate()) == _bytes(GateGenerator(spec, seeds=0).generate())
     with pytest.raises(ValueError, match=r"rng has 2 seeds but spec.batch.num_envs=3"):
         GateGenerator(_gates(), _rng(n=2))
 
 
-def test_the_facade_config_is_always_a_gate_config():
+def test_gate_stage_capacity_checks():
     from tests._plugin_toys import TOY_RING
 
     registry.add(TOY_RING)
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        legacy_gen = GateGenerator(_legacy_spec(), _rng())
-    for gen in (GateGenerator(_gates(min_gates=5), _rng()),
-                GateGenerator(_gates(generator=gt.SUPERFORMULA), _rng()), legacy_gen):
-        assert isinstance(gen._config, GateGenConfig)
-        assert gen._config.max_gates == gen.max_gates
-    assert GateGenerator(_gates(min_gates=5), _rng())._config.min_gates == 5
-    sf = GateGenerator(_gates(generator=gt.SUPERFORMULA), _rng())
-    assert sf._config.generator == gt.SUPERFORMULA and sf._config.gate_ordering == "raw"
-    assert type(sf._generator_config).__name__ == "TrackGenConfig"
-    assert legacy_gen._config.gate_ordering == "raw"
-    assert "order" in legacy_gen.program.spec.ids
-
-
-def test_a_legacy_generator_in_a_spec_keeps_its_capacity_checks():
-    from tests._plugin_toys import TOY_RING
-
-    registry.add(TOY_RING)
-    spec = _legacy_spec()
-    with warnings.catch_warnings():
-        warnings.simplefilter("ignore", DeprecationWarning)
-        small = dataclasses.replace(spec, batch=dataclasses.replace(spec.batch,
-                                                                    max_gates=6))
-        with pytest.raises(PlanError, match=r"BatchSpec.max_gates=6 is too small for gate "
-                                            r"generator 'toy.ring'; required max_gates 8."):
-            build(small, seeds=1)
-        many = spec.replace("validity", StageRef("validity", "gate_default",
-                                                 params={"min_gates": 9}))
-        many = dataclasses.replace(many, batch=dataclasses.replace(many.batch,
-                                                                   max_gates=12))
-        with pytest.raises(PlanError, match=r"min_gates=9 is too large for gate generator "
-                                            r"'toy.ring'; generator can produce at most 8"):
-            build(many, seeds=1)
-
-
-def _legacy_spec():
-    return PipelineSpec(BatchSpec(E, DEV, 384, max_gates=8), (
-        StageRef("gate_generator", "toy.ring", id="generator"),
-        StageRef("order", "raw"), StageRef("gate_relax", "spheres"), StageRef("elevation", "flat"),
-        StageRef("lift", "gates"), StageRef("tangents", "central"),
-        StageRef("gate_frames", "default"), StageRef("validity", "gate_default")))
+    spec = _gates(generator="toy.ring", order="raw", max_gates=8)
+    small = dataclasses.replace(spec, batch=dataclasses.replace(spec.batch, max_gates=6))
+    with pytest.raises(PlanError, match=r"BatchSpec.max_gates=6 is too small for gate "
+                                        r"generator 'toy.ring'; required max_gates 8."):
+        build(small, seeds=1)
+    many = spec.replace("validity", StageRef("validity", "gate_default",
+                                             params={"min_gates": 9}))
+    many = dataclasses.replace(many, batch=dataclasses.replace(many.batch, max_gates=12))
+    with pytest.raises(PlanError, match=r"min_gates=9 is too large for gate generator "
+                                        r"'toy.ring'; generator can produce at most 8"):
+        build(many, seeds=1)
 
 
 # ---------------------------------------------------------------------------------------
@@ -621,12 +495,12 @@ def test_a_provider_without_a_preferred_order_gets_its_only_order():
         preferred = {}
 
     registry.add(NoPref)
-    from track_gen.testing.conformance import _default_ordering
+    from track_gen.stages.gates import _default_order
 
     spec = _gates(generator="acme.helix_nopref")
-    assert _ref(spec, "order").name == "raw" == _default_ordering("acme.helix_nopref")
+    assert _ref(spec, "order").name == "raw" == _default_order(NoPref, registry)
     assert GateGenerator(spec, _rng()).generate().valid.numpy().any()
-    assert _ref(_gates(generator=gt.SCATTER), "order").name == "ccw"      # its preferred
+    assert _ref(_gates(generator=gt.SCATTER), "order").name == "ccw"
 
 
 def test_validity_params_in_checks_keep_the_preset_arguments():
@@ -636,7 +510,6 @@ def test_validity_params_in_checks_keep_the_preset_arguments():
         "min_gates": 6, "gate_radius": 0.03, "z_valid_grade": 0.5}
     assert _resolved(spec) == _resolved(_gates(min_gates=6, gate_radius=0.03,
                                                gate_width=0.05, z_valid_grade=0.5))
-    # The check's min_gates wins; posed generators use the same validity parameters.
     assert _ref(_gates(checks=(("gate_default", {"min_gates": 8}),)),
                 "validity").params["min_gates"] == 8
     posed = _gates(generator=gt.HELIX_POSED, checks=(("gate_default", None),))
@@ -669,8 +542,6 @@ def test_z_base():
         _gates(generator=gt.HELIX, z_base=0.5)
     with pytest.raises(ValueError, match=r"elevation.flat sets z_base=2.0 but z_base=0.5"):
         _gates(z_base=0.5, elevation=("flat", {"z_base": 2.0}))
-    # on a track, elevation.flat's z_base is refused by the preset and, before
-    # allocating, by the planner
     with pytest.raises(ValueError, match=r"elevation.flat sets z_base=1.5, which sets gate "
                                          r"altitudes"):
         presets.track(num_envs=E, device=DEV, elevation=("flat", {"z_base": 1.5}))
@@ -693,11 +564,11 @@ def test_centerline_arguments_need_a_source_that_reads_them():
                                              r"sub-pipeline .*source='stations' places the "
                                              r"stations on the raw loop"):
             _gates(generator=gt.SUPERFORMULA, **kw)
-    _gates(generator=gt.SUPERFORMULA, num_points=128, n_max=300)          # read
+    _gates(generator=gt.SUPERFORMULA, num_points=128, n_max=300)
     rel = _gates(generator=gt.SUPERFORMULA, source="relaxed_stations", relax=None,
                  half_width=0.2, spacing=0.1)
     assert _ref(rel, "relax").name == "none"
-    _gates(generator="polar", n_max=384, relax="xpbd", half_width=0.1)    # the defaults
+    _gates(generator="polar", n_max=384, relax="xpbd", half_width=0.1)
 
 
 def test_station_count_is_set_once():
@@ -715,7 +586,7 @@ def test_station_count_is_set_once():
 
 
 @pytest.mark.parametrize("source", ["stations", "relaxed_stations"])
-def test_a_legacy_generator_spec_through_stations(source):
+def test_a_plugin_generator_through_stations(source):
     from tests._plugin_toys import register_toys
 
     register_toys(registry)
@@ -765,7 +636,6 @@ def test_gate_and_track_specs_pickle():
         assert pickle.loads(pickle.dumps(spec)) == spec
     resolved = build(_gates(), seeds=1).spec
     assert pickle.loads(pickle.dumps(resolved)) == resolved
-    # A nested frozen mapping (another ref's params) pickles too, as a dict.
     inner = StageRef("relax", "xpbd", params={"a": 1})
     ref = StageRef("relax", "xpbd", params={"sub": inner.params,
                                             "seq": [inner.params, (inner.params,)]})

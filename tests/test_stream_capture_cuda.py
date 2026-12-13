@@ -19,12 +19,11 @@ pytestmark = pytest.mark.cuda
 
 import warp as wp  # noqa: E402
 
-from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
+from track_gen import PerEnvSeededRNG, presets  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402
-from tests._reference_generators import warp_pipeline  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 from track_gen.exec import LaunchContext  # noqa: E402
 
 DEV = "cuda:0"
@@ -51,9 +50,9 @@ def _poison(arr):
 
 @pytest.mark.parametrize("generator", registry.available("generator"))
 def test_track_pipeline_records_on_side_stream(generator):
-    cfg = TrackGenConfig(generator=generator, device=DEV, num_envs=E)
-    gen = TrackGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
-    twin = TrackGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
+    spec = presets.track(generator=generator, device=DEV, num_envs=E)
+    gen = TrackGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
+    twin = TrackGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
     ref = twin.generate()
     wp.synchronize()
 
@@ -80,15 +79,15 @@ def test_track_pipeline_records_on_side_stream(generator):
 
 @pytest.mark.parametrize("generator", registry.available("gate_generator"))
 def test_gate_pipeline_records_on_side_stream(generator):
-    cfg = GateGenConfig(generator=generator, device=DEV, num_envs=E, gate_width=0.05)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
-    twin = GateGenerator(cfg, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
+    spec = presets.gates(generator=generator, device=DEV, num_envs=E, gate_width=0.05)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
+    twin = GateGenerator(spec, PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV))
     ref = twin.generate()
     wp.synchronize()
 
     s = wp.Stream(DEV)
     ctx = LaunchContext(DEV, s)
-    wp.copy(gen._seed_buf, gen._rng.seeds_warp)
+    wp.copy(gen.program.seed, gen.rng.seeds_warp)
     wp.synchronize()
 
     def run():
@@ -116,14 +115,16 @@ def test_gate_pipeline_records_on_side_stream(generator):
 
 def _course(mode, seeds=5):
     if mode == "track":
-        cfg = CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
-                           seeds=seeds, collision="segments", checkpoint_spacing=0.6,
-                           max_checkpoints=64)
+        course = Course.track(
+            presets.track(num_envs=E, device=DEV),
+            seeds=seeds, collision="segments", checkpoint_spacing=0.6,
+            max_checkpoints=64,
+        )
     else:
-        cfg = CourseConfig(mode="gates",
-                           gen=GateGenConfig(num_envs=E, device=DEV, gate_width=0.2),
-                           seeds=seeds, post_radius=0.02)
-    course = Course(cfg)
+        course = Course.gates(
+            presets.gates(num_envs=E, device=DEV, gate_width=0.2),
+            seeds=seeds, collision=0.02,
+        )
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
     orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),
                       dtype=wp.quatf, device=DEV)

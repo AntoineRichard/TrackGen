@@ -121,7 +121,7 @@ def test_host_gate_stage_runs_eagerly(plugin_registry, dev):
     import warp as wp
 
     from tests._plugin_toys import TOY_RING
-    from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+    from track_gen import GateGenerator, PerEnvSeededRNG, presets
     from track_gen.plugin import CaptureClass
 
     if dev == "cuda" and not wp.is_cuda_available():
@@ -140,9 +140,9 @@ def test_host_gate_stage_runs_eagerly(plugin_registry, dev):
             return counted
 
     plugin_registry.add(HostRing)
-    cfg = GateGenConfig(generator="toy.ring", gate_ordering="raw", device=dev,
-                        num_envs=4, gate_width=0.05)
-    gen = GateGenerator(cfg, PerEnvSeededRNG(seeds=1234, num_envs=4, device=dev))
+    spec = presets.gates(generator="toy.ring", order="raw", device=dev,
+                         num_envs=4, gate_width=0.05)
+    gen = GateGenerator(spec, PerEnvSeededRNG(seeds=1234, num_envs=4, device=dev))
     assert len(calls) == 1
     first = gen.generate().position.numpy().copy()
     second = gen.generate().position.numpy().copy()

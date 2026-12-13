@@ -18,12 +18,13 @@ import numpy as np
 import pytest
 import warp as wp
 
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import PerEnvSeededRNG, TrackGenerator, presets
+from tests._oracle.config import OracleConfig
 from tests._reference_generators import warp_pipeline
 from tests._pr13c_delta import ELEVATION_LATCHES, pr13c_sequence
 from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.exec import LaunchContext
-from track_gen.pipeline import build, legacy
+from track_gen.pipeline import build
 from track_gen.plugin import registry
 from track_gen.testing import capture
 from track_gen.testing.capture import assert_caller_capturable, poison_all
@@ -34,18 +35,24 @@ pytestmark = pytest.mark.cuda
 DEV = "cuda"
 E = 8
 SPECS = {
-    "default": {},
-    "noise_no_relax": dict(relax_enable=False, z_profile="noise", z_max=0.3,
-                           z_noise_amplitude=0.2),
-    "random_walk": dict(z_profile="random_walk", z_max=0.3, z_max_step=0.5),
+    "default": ({}, {}),
+    "noise_no_relax": (
+        dict(relax=None, elevation=("noise", {"z_max": 0.3, "z_noise_amplitude": 0.2})),
+        dict(relax_enable=False, z_profile="noise", z_max=0.3, z_noise_amplitude=0.2),
+    ),
+    "random_walk": (
+        dict(elevation=("random_walk", {"z_max": 0.3, "z_max_step": 0.5})),
+        dict(z_profile="random_walk", z_max=0.3, z_max_step=0.5),
+    ),
 }
 
 
 def _spec(name, *, on_invalid=None):
-    options = dict(SPECS[name])
+    preset_kw, _ = SPECS[name]
+    options = dict(preset_kw)
     if on_invalid is not None:
         options["on_invalid"] = on_invalid
-    return legacy.to_pipeline_spec(TrackGenConfig(device=DEV, num_envs=E, **options))
+    return presets.track(device=DEV, num_envs=E, **options)
 
 
 def _twin(spec):
@@ -94,11 +101,11 @@ def test_the_program_self_graph_replays_the_eager_batch(name):
 @pytest.mark.parametrize("name", sorted(SPECS))
 def test_the_program_is_the_pr9_composition_on_cuda(name):
     # The raw composition has no invalid-output commit.
-    gen = TrackGenerator(TrackGenConfig(device=DEV, num_envs=E, on_invalid="keep",
-                                        **SPECS[name]),
-                         PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
-    cfg = gen._config
-    spec = bind_generator("generator", cfg, registry=registry).pipeline_spec
+    spec_obj = _spec(name, on_invalid="keep")
+    _, oracle_kw = SPECS[name]
+    gen = TrackGenerator(spec_obj, PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
+    cfg = OracleConfig(device=DEV, num_envs=E, on_invalid="keep", **oracle_kw)
+    spec = bind_generator(spec_obj, registry=registry).pipeline_spec
     seed = wp.empty(E, dtype=wp.int32, device=DEV)
     # A Stage generator binds its seed buffer at build (no seed copy in the trace).
     kw = {"seed": seed} if isinstance(spec, _StageGenerator) else {}

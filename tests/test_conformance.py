@@ -5,9 +5,7 @@ toys and deliberately broken toys, plus the kit's building blocks.
   ``check_gate_generator`` (CPU here; the same checks on ``cuda:0`` under the ``cuda``
   marker), and keeps the stronger promises the built-ins make on top of the contract
   (every env generator-valid with a finite raw centerline, a finite ``Track`` before
-  ``count`` for every env). These replace the per-generator contract tests that the
-  generator test modules used to duplicate (registration, raw shape / finiteness, NaN
-  padding, count range, closed loop, determinism, diversity, repeated-call stability).
+  ``count`` for every env).
 - The plugin toys (:mod:`tests._plugin_toys`, public plugin surface only) pass, through
   the opt-in pytest plugin's ``track_gen_conformance`` fixture.
 - Each broken toy (:mod:`tests._broken_toys`) fails exactly the check it breaks, with a
@@ -16,7 +14,6 @@ toys and deliberately broken toys, plus the kit's building blocks.
 from __future__ import annotations
 
 import contextvars
-import functools
 import os
 import re
 import subprocess
@@ -33,8 +30,8 @@ from warp import synchronize as _sync_bound_at_import
 from tests._broken_toys import BROKEN, EDGE, FIVE, register_broken
 from tests._plugin_toys import register_stage_toys, register_toys
 from tests.conftest import CUDA_AVAILABLE
-from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen.plugin import GeneratorSpec, registry
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets
+from track_gen.plugin import Stage, registry
 from track_gen.testing import (
     CHECKS,
     BufferSet,
@@ -57,104 +54,89 @@ from track_gen.testing import (
 )
 from track_gen.testing import capture as tg_capture
 
-# The kit's opt-in pytest plugin (the track_gen_conformance fixture), loaded the way a
-# plugin author's conftest.py loads it. Not imported here before pytest loads it, so
-# pytest can rewrite its asserts.
 pytest_plugins = ["track_gen.testing.pytest_plugin"]
 
 CPU = ["cpu"]
 CUDA = ["cuda:0"]
 
-# Repulsive's O(N^2) solver runs the kit on 8 envs at three small resolutions;
-# its default workload has separate yield/clearance coverage. A near-circle target
-# and one sampled disc make genuine early convergence attainable for both fixed kit
-# batches. The loose tolerance covers the absorbing loop without requiring the
-# default obstacle problem to converge before its budget (validity does not require it).
-_CONFIG = {"repulsive": dict(num_points=64, repulsive_stages=(16, 32, 64), N_max=384,
-                             half_width=0.1, repulsive_stall_area_tol=0.5,
-                             repulsive_grow_mult_min=1.1, repulsive_grow_mult_max=1.1,
-                             repulsive_obstacle_count_min=1,
-                             repulsive_obstacle_count_max=1)}
-# The batch the per-generator contract tests used to check (count range, finite prefix,
-# NaN padding on 64 envs); repulsive keeps the kit's default of 8.
+_PRESET_KWARGS = {
+    "repulsive": dict(
+        num_points=64,
+        n_max=384,
+        half_width=0.1,
+        generator_params=dict(
+            repulsive_stages=(16, 32, 64),
+            repulsive_stall_area_tol=0.5,
+            repulsive_grow_mult_min=1.1,
+            repulsive_grow_mult_max=1.1,
+            repulsive_obstacle_count_min=1,
+            repulsive_obstacle_count_max=1,
+        ),
+    )
+}
 _NUM_ENVS = 64
 _NUM_ENVS_SMALL = {"repulsive": 8}
 
-# Built-ins only: tests/conftest.py sets TRACK_GEN_PLUGINS=off before collection.
 TRACK = sorted(registry.available("generator"))
 GATES = sorted(registry.available("gate_generator"))
-# Every track generator at its default config, plus config variants the generator test
-# modules pin (voronoi at 64 sites, as tests/test_generate_voronoi.py's cell-count test;
-# hull and voronoi on the configs their end-to-end tests used).
-TRACK_CASES = [(n, _CONFIG.get(n)) for n in TRACK] + [
-    ("voronoi", {"voronoi_num_sites": 64, "num_points": 96, "N_max": 192}),
-    ("hull", {"num_points": 128, "N_max": 256}),
-    ("voronoi", {"num_points": 128, "N_max": 256, "half_width": 0.1})]
-# Every gate generator in its default ordering, plus the random_pairs ordering of the
-# point-family generators (its own RNG stream).
+TRACK_CASES = [(n, _PRESET_KWARGS.get(n)) for n in TRACK] + [
+    ("voronoi", {"generator_params": {"voronoi_num_sites": 64}, "num_points": 96,
+                 "n_max": 192}),
+    ("hull", {"num_points": 128, "n_max": 256}),
+    ("voronoi", {"num_points": 128, "n_max": 256, "half_width": 0.1}),
+]
 GATE_CASES = [(n, None) for n in GATES] + [
-    (n, {"gate_ordering": "random_pairs"}) for n in ("bezier", "hull") if n in GATES]
+    (n, {"order": "random_pairs"}) for n in ("bezier", "hull") if n in GATES
+]
 TOYS = [("generator", "toy.circle"), ("generator", "toy.lobed"),
         ("generator", "toy.wobble"), ("generator", "toy.wobble_host"),
         ("generator", "toy.wobble_input"), ("gate_generator", "toy.ring")]
 
-# A fragment each broken toy's failure message must contain (the defect, located).
 _DEFECT = {
-    "broken.host_sync": r"wp\.array\.numpy\(\) from tests\._broken_toys\.host_sync_generate:",
-    "broken.alloc": r"wp\.empty\(\) from tests\._broken_toys\.alloc_generate:",
+    "broken.host_sync": r"wp\.array\.numpy\(\) from tests\._broken_toys\.BrokenHostSync\.build\.<locals>\.enqueue:",
+    "broken.alloc": r"wp\.empty\(\) from tests\._broken_toys\.BrokenAlloc\.build\.<locals>\.enqueue:",
     "broken.nan": r"env 0 is marked valid \(out_valid=1\) but its raw centerline has 1 "
                   r"non-finite point",
     "broken.topology": r"tests\._broken_toys\._circle_flat_k \(from "
-                       r"tests\._broken_toys\.topology_generate:\d+\): dim \(\d+,\) vs "
+                       r"tests\._broken_toys\.BrokenTopology\.build\.<locals>\.enqueue:\d+\): dim \(\d+,\) vs "
                        r"\(\d+,\)",
     "broken.batch": r"env 0 \(seed 11\) changes when the other envs' seeds are permuted "
                     r"\(raw\.centerline",
     "broken.implicit_stream": r"wp\.launch without stream= from "
-                            r"tests\._broken_toys\.implicit_stream_generate:",
+                              r"tests\._broken_toys\.BrokenImplicitStream\.build\.<locals>\.enqueue:",
     "broken.stateful": r"generate\(\) #1 with unchanged seeds differs from the first batch",
     "broken.constant": r"env 0 is identical for seeds 11 and 1009",
     "broken.open": r"exceeds 3x the median step and 1\.5x the longest step: env 0: "
                    r"\d+\.\dx",
     "broken.global_buffer": r"tests\._broken_toys\._circle_k argument 3 \(from "
-                            r"tests\._broken_toys\.global_buffer_generate:",
+                            r"tests\._broken_toys\.BrokenGlobalBuffer\.build\.<locals>\.enqueue:",
     "broken.shared_scratch": r"2 launch argument\(s\) use the same buffer in two generator "
                              r"instances: tests\._broken_toys\._circle_k argument 3 \(from "
-                             r"tests\._broken_toys\.shared_scratch_generate:",
+                             r"tests\._broken_toys\.BrokenSharedScratch\.build\.<locals>\.enqueue:",
     "broken.unwritten": r"env 0 is marked valid \(out_valid=1\) but 1 raw point\(s\) were "
                         r"not written, first at index 255 \(it still holds the kit's poison\)",
     "broken.no_valid": r"out_valid\[e\] was not written for env\(s\) \[0, 1, 2, 3, 4, 5\] "
                        r"\.\.\. \(it still holds the kit's poison 7\)",
     "broken.tiled": r"wp\.launch_tiled without stream= from "
-                    r"tests\._broken_toys\.tiled_generate:",
-    "broken.assign": r"wp\.array\.assign\(\) from tests\._broken_toys\.assign_generate:",
+                    r"tests\._broken_toys\.BrokenTiled\.build\.<locals>\.enqueue:",
+    "broken.assign": r"wp\.array\.assign\(\) from tests\._broken_toys\.BrokenAssign\.build\.<locals>\.enqueue:",
 }
 
-
-# The BOUNDED / HOST tier checks (roadmap PR12): skipped "not applicable" for a unit
-# without a bounded loop / a HOST stage.
 _TIERS = ("bounded.absorbing", "bounded.lowering", "host.require_caller_capturable")
 _CUDA_ONLY = ("capture.caller", "capture.self_graph", "bounded.lowering")
 
 
 def _cpu_names(kind: str) -> list:
-    """The checks the kit runs on a CPU device, in order."""
     return [n for n in CHECKS[kind] if n not in _CUDA_ONLY]
 
 
-# Roadmap PR13a: the attribute checks are skipped ("no attributes") for a generator that
-# writes no per-point attribute (every built-in).
 _ATTRS = ("attributes.written", "attributes.carried")
 
 
 def _seeded(report: Report) -> bool:
-    """Whether the checked generator's output depends on its seed (roadmap PR13b:
-    ``Stage.seeded``; ``generator/external`` declares ``False``)."""
     return registry.describe(report.kind, report.name).seeded
 
 
-# Roadmap PR13c: params.per_env is skipped ("no dynamic parameters") for a unit whose
-# stage has no dynamic field nobody draws (external, most toys; roadmap PR13d: repulsive
-# and the bezier / hull gate generators have a dynamic size, so it runs for them).
 _PER_ENV = "params.per_env"
 _NO_DYNAMIC = "skipped: no dynamic parameters"
 
@@ -166,18 +148,11 @@ def _skipped_besides_tiers(report: Report) -> list:
             and not (r.name == "diversity" and not _seeded(report))]
 
 
-# The built-ins whose stage has dynamic params (roadmap PR13c; PR13d: + repulsive and the
-# bezier / hull gate generators, their size): params.per_env runs.
 _DYNAMIC_TRACK = {"bezier", "hull", "polar", "voronoi", "checkpoint", "repulsive"}
 _DYNAMIC_GATES = {"bezier", "hull", "polar", "voronoi", "checkpoint"}
 
 
 def _assert_builtin_promises(report: Report, device: str) -> None:
-    """What every built-in guarantees beyond the contract: every env is generator-valid
-    with a finite raw output, the result is finite before count for EVERY env (the
-    contract asks it of valid envs only), every track has at least one point, and a
-    different seed moves the raw output by more than rounding (a seed-dependent
-    generator: ``seeded=False`` reports ``diversity`` skipped)."""
     finite = report.result("output.finite", device).details
     assert finite["final_finite_all"], finite
     diversity = report.result("diversity", device)
@@ -210,28 +185,32 @@ def test_builtins_are_capturable_and_stream_explicit(kind, names):
         assert info.builtin and info.capturable, info
 
 
-def _case_id(name, config):
-    labels = [f"{k}={config[k]}" for k in ("gate_ordering", "voronoi_num_sites",
-                                           "num_points")
-              if k in (config or {})]
-    if config and not labels:
+def _case_id(name, preset_kwargs):
+    if not preset_kwargs:
+        return name
+    labels = []
+    if "order" in preset_kwargs:
+        labels.append(f"order={preset_kwargs['order']}")
+    gp = preset_kwargs.get("generator_params") or {}
+    if "voronoi_num_sites" in gp:
+        labels.append(f"voronoi_num_sites={gp['voronoi_num_sites']}")
+    if "num_points" in preset_kwargs:
+        labels.append(f"num_points={preset_kwargs['num_points']}")
+    if not labels:
         labels = ["small"]
     return "-".join([name] + labels)
 
 
-@pytest.mark.parametrize("name,config", TRACK_CASES,
+@pytest.mark.parametrize("name,preset_kwargs", TRACK_CASES,
                          ids=[_case_id(n, c) for n, c in TRACK_CASES])
-def test_builtin_generator_conforms_cpu(name, config):
-    report = check_generator(name, devices=CPU, config=config,
+def test_builtin_generator_conforms_cpu(name, preset_kwargs):
+    report = check_generator(name, devices=CPU, preset_kwargs=preset_kwargs,
                              num_envs=_NUM_ENVS_SMALL.get(name, _NUM_ENVS))
     report.raise_for_failures()
-    assert [r.name for r in report] == _cpu_names("generator")   # no capture.*
+    assert [r.name for r in report] == _cpu_names("generator")
     assert not _skipped_besides_tiers(report)
     per_env = report.result(_PER_ENV)
     assert per_env.skipped == (name not in _DYNAMIC_TRACK), per_env
-    # No built-in has a HOST stage; Repulsive is the BOUNDED one. Its deliberately
-    # simple conformance config must actually skip windows, so this check compares
-    # a stopped loop against the unrolled remainder instead of passing vacuously.
     assert report.result("host.require_caller_capturable").skipped
     absorbing = report.result("bounded.absorbing")
     assert absorbing.skipped == (name != "repulsive"), absorbing
@@ -242,10 +221,11 @@ def test_builtin_generator_conforms_cpu(name, config):
     _assert_builtin_promises(report, "cpu")
 
 
-@pytest.mark.parametrize("name,config", GATE_CASES,
+@pytest.mark.parametrize("name,preset_kwargs", GATE_CASES,
                          ids=[_case_id(n, c) for n, c in GATE_CASES])
-def test_builtin_gate_generator_conforms_cpu(name, config):
-    report = check_gate_generator(name, devices=CPU, config=config, num_envs=_NUM_ENVS)
+def test_builtin_gate_generator_conforms_cpu(name, preset_kwargs):
+    report = check_gate_generator(name, devices=CPU, preset_kwargs=preset_kwargs,
+                                  num_envs=_NUM_ENVS)
     report.raise_for_failures()
     assert not _skipped_besides_tiers(report)
     per_env = report.result(_PER_ENV)
@@ -253,11 +233,18 @@ def test_builtin_gate_generator_conforms_cpu(name, config):
     _assert_builtin_promises(report, "cpu")
 
 
+def test_preset_kwargs_pass_through_for_track_and_gate_checkers():
+    check_generator("polar", devices=CPU, num_envs=4,
+                    preset_kwargs={"half_width": 0.15}).raise_for_failures()
+    check_gate_generator("polar", devices=CPU, num_envs=4,
+                         preset_kwargs={"gate_width": 0.2}).raise_for_failures()
+
+
 @pytest.mark.cuda
-@pytest.mark.parametrize("name,config", TRACK_CASES,
+@pytest.mark.parametrize("name,preset_kwargs", TRACK_CASES,
                          ids=[_case_id(n, c) for n, c in TRACK_CASES])
-def test_builtin_generator_conforms_cuda(name, config):
-    report = check_generator(name, devices=CUDA, config=config,
+def test_builtin_generator_conforms_cuda(name, preset_kwargs):
+    report = check_generator(name, devices=CUDA, preset_kwargs=preset_kwargs,
                              num_envs=_NUM_ENVS_SMALL.get(name, _NUM_ENVS))
     report.raise_for_failures()
     assert report.result("capture.caller", "cuda:0").details.get("warp") == "ok"
@@ -265,10 +252,11 @@ def test_builtin_generator_conforms_cuda(name, config):
 
 
 @pytest.mark.cuda
-@pytest.mark.parametrize("name,config", GATE_CASES,
+@pytest.mark.parametrize("name,preset_kwargs", GATE_CASES,
                          ids=[_case_id(n, c) for n, c in GATE_CASES])
-def test_builtin_gate_generator_conforms_cuda(name, config):
-    report = check_gate_generator(name, devices=CUDA, config=config, num_envs=_NUM_ENVS)
+def test_builtin_gate_generator_conforms_cuda(name, preset_kwargs):
+    report = check_gate_generator(name, devices=CUDA, preset_kwargs=preset_kwargs,
+                                  num_envs=_NUM_ENVS)
     report.raise_for_failures()
     _assert_builtin_promises(report, "cuda:0")
 
@@ -288,12 +276,12 @@ def toys(plugin_registry):
 def test_plugin_toy_conforms_cpu(kind, name, toys, track_gen_conformance):
     report = track_gen_conformance(name, kind=kind, devices=CPU)
     assert report.ok and report.kind == kind and report.name == name
-    if name == "toy.wobble_host":      # capture = HOST: topology / buffers are waived
+    if name == "toy.wobble_host":
         for check in ("hot_path.topology", "hot_path.buffers"):
             r = report.result(check)
             assert r.skipped and "HOST stage(s) ['generator'] run eagerly" in r.message
         for check in ("hot_path.host_sync", "hot_path.allocation", "hot_path.stream"):
-            assert not report.result(check).skipped     # a HOST stage may not sync itself
+            assert not report.result(check).skipped
 
 
 @pytest.mark.cuda
@@ -346,7 +334,6 @@ def test_edge_toy_conforms(name, plugin_registry):
 @pytest.mark.cuda
 @pytest.mark.parametrize("name", ["broken.host_sync", "broken.alloc"])
 def test_broken_toy_cannot_be_recorded_on_cuda(name, plugin_registry):
-    """On a GPU the readback / the allocation breaks the caller's capture itself."""
     register_broken(plugin_registry)
     report = check_generator(name, devices=CUDA, capture_modes=("warp",))
     assert "capture.caller" in report.failed_names, str(report)
@@ -378,12 +365,17 @@ def test_skip_reports_checks_as_skipped(toys):
 
 
 def test_construct_failure_is_one_failed_check(plugin_registry):
-    def alloc(config):
-        raise RuntimeError("no scratch for you")
+    class BrokenBuild(Stage):
+        kind = "generator"
+        name = "broken.build_fail"
+        output = "centerline"
+        writes = {"xy": "raw.xy"}
 
-    plugin_registry.add(GeneratorSpec(name="broken.alloc_scratch", alloc_scratch=alloc,
-                                      generate=lambda *a, **k: None))
-    report = check_generator("broken.alloc_scratch", devices=CPU)
+        def build(self, b, p):
+            raise RuntimeError("no scratch for you")
+
+    plugin_registry.add(BrokenBuild)
+    report = check_generator("broken.build_fail", devices=CPU)
     assert report.failed_names == ["construct"]
     assert "RuntimeError: no scratch for you" in report.result("construct").message
     assert all(r.skipped and "construct failed" in r.message
@@ -397,8 +389,8 @@ def test_construct_failure_is_one_failed_check(plugin_registry):
     (dict(skip=("closeness",)), "unknown check"),
     (dict(skip=("construct",)), "unknown check"),
     (dict(capture_modes=("jax",)), "capture mode"),
-    (dict(config={"device": "cpu"}), "must not set"),
-    (dict(params={"lobes": 3}, config={"generator_params": {"lobes": 3}}), "not both"),
+    (dict(preset_kwargs={"device": "cpu"}), "must not set"),
+    (dict(params={"lobes": 3}, preset_kwargs={"generator_params": {"lobes": 3}}), "not both"),
 ])
 def test_bad_arguments_raise(toys, kwargs, match):
     name = "toy.lobed" if "params" in kwargs else "toy.circle"
@@ -407,22 +399,7 @@ def test_bad_arguments_raise(toys, kwargs, match):
         check_generator(name, params, devices=CPU, **kwargs)
 
 
-def test_the_origin_of_a_wrapped_generate_is_its_function(plugin_registry):
-    """A functools.partial generate counts as the function it wraps: its package is
-    probed for hot_path.stream (here: this test module, through the partial)."""
-    from tests._broken_toys import implicit_stream_generate
-
-    spec = GeneratorSpec(name="broken.partial", alloc_scratch=lambda config: None,
-                         generate=functools.partial(implicit_stream_generate))
-    plugin_registry.add(spec)
-    assert registry.describe("generator", "broken.partial").origin == "tests._broken_toys"
-    report = check_generator("broken.partial", devices=CPU, skip=("diversity",))
-    assert report.failed_names == ["hot_path.stream"], str(report)
-
-
 def test_modules_adds_probed_packages(toys):
-    """modules= extends the stream check to a helper package with another top-level
-    name (here the plugin toys' own package is probed anyway; "acme" is extra)."""
     report = check_generator("toy.circle", devices=CPU, modules=("acme",),
                              skip=("batch_independence", "determinism", "diversity",
                                    "statelessness"))
@@ -474,8 +451,6 @@ def test_check_names():
     assert "output.accepted" in CHECKS["gate_generator"]
     assert set(CHECKS["generator"]) - {"output.closed"} == \
         set(CHECKS["gate_generator"]) - {"output.accepted"}
-    # the track-pipeline stage kinds (roadmap PR10b): no diversity / output.closed /
-    # attributes (the generator's business); a width stage adds width.values (PR13a)
     for kind in ("relax", "elevation"):
         assert set(CHECKS[kind]) == set(CHECKS["generator"]) - {
             "output.closed", "diversity", *_ATTRS} | {"output.accepted", "stage.isolation"}
@@ -487,14 +462,10 @@ def test_check_names():
 
 
 # ---------------------------------------------------------------------------------------
-# check_stage over TrackGen's own relax / width / elevation / validity stages (PR10b)
+# check_stage over TrackGen's own relax / width / elevation / validity stages
 # ---------------------------------------------------------------------------------------
 
 _STAGE_KINDS = ("relax", "width", "elevation", "validity")
-
-
-# width.from_channel reads a channel the user wires (a required read port): it runs
-# with a toy generator's carried attribute (test_channel_toys_conform below).
 _NEEDS_PORTS = {("width", "from_channel")}
 
 
@@ -590,8 +561,8 @@ def test_record_mode_sees_every_category():
         a.numpy()
         wp.zeros(3, dtype=wp.int32, device="cpu")
         wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
-        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu", stream=None)  # fine
-        wp.copy(a, _arr())       # allocates (the source) and has no stream=
+        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu", stream=None)
+        wp.copy(a, _arr())
         a.zero_()
         with wp.ScopedStream(None):
             pass
@@ -647,12 +618,12 @@ def test_views_do_not_allocate():
 def test_stream_explicit_probes_only_the_listed_modules():
     a = _arr()
     with stream_explicit(("track_gen",)) as guard:
-        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")   # not track_gen code
+        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
     assert guard.ok
     with pytest.raises(HotPathViolation, match="wp.launch without stream="):
         with stream_explicit(("tests",)):
             wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
-    with stream_explicit(("tests.test_conf",)) as guard:    # a dotted prefix, not a string one
+    with stream_explicit(("tests.test_conf",)) as guard:
         wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
     assert guard.ok
 
@@ -667,9 +638,9 @@ def test_guards_are_context_local_and_restore_warp():
         t.start()
         t.join()
         with pytest.raises(HotPathViolation, match="allocation"):
-            with no_allocation():               # nested guards compose
+            with no_allocation():
                 wp.empty(1, device="cpu")
-    assert seen == [(4,)]                       # the other thread was not guarded
+    assert seen == [(4,)]
     assert (wp.launch, wp.copy, wp.synchronize, wp.array.numpy, wp.array.zero_) == real
     guard = no_host_sync()
     with guard:
@@ -693,8 +664,6 @@ def _scale_tiled_k(x: wp.array(dtype=wp.float32), s: float):
 
 
 def test_stream_check_sees_every_launch_path():
-    """launch_tiled, a recorded command, assign, a launch bound at import time, Warp's
-    defining module, and a Warp utility launching on the caller's behalf."""
     a, b = _arr(), _arr()
     i32 = _arr(4, wp.int32)
     cmd = wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu", record_cmd=True)
@@ -702,14 +671,14 @@ def test_stream_check_sees_every_launch_path():
         wp.launch_tiled(_scale_tiled_k, dim=[4], inputs=[a, 2.0], block_dim=1,
                         device="cpu")
         wp.launch_tiled(_scale_tiled_k, dim=[4], inputs=[a, 2.0], block_dim=1,
-                        device="cpu", stream=None)                       # fine
-        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu", record_cmd=True)  # fine
+                        device="cpu", stream=None)
+        wp.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu", record_cmd=True)
         cmd.launch()
-        cmd.launch(None)                                                 # fine
+        cmd.launch(None)
         b.assign(a)
         _launch_bound_at_import(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
         _warp_context.launch(_scale_k, dim=4, inputs=[a, 2.0], device="cpu")
-        wp.utils.array_cast(a, i32)          # launches inside Warp, without stream=
+        wp.utils.array_cast(a, i32)
     got = [(v.api, v.site.module) for v in guard.violations]
     assert got == [("wp.launch_tiled without stream=", __name__),
                    ("wp.Launch.launch without stream=", __name__),
@@ -717,7 +686,7 @@ def test_stream_check_sees_every_launch_path():
                    ("wp.launch without stream=", __name__),
                    ("wp.launch without stream=", __name__),
                    ("wp.launch without stream=", __name__)], got
-    assert _launch_bound_at_import is wp.launch          # restored on exit
+    assert _launch_bound_at_import is wp.launch
     assert _warp_context.launch is wp.launch
 
 
@@ -742,7 +711,7 @@ def test_host_sync_sees_array_interface_and_bound_names():
     with no_host_sync(strict=False) as guard:
         np.asarray(a)
         _sync_bound_at_import()
-        a.numpy()                         # numpy()'s own use of the interface: once
+        a.numpy()
     assert [v.api for v in guard.violations] == ["wp.array.__array_interface__",
                                                  "wp.synchronize()", "wp.array.numpy()"]
 
@@ -762,12 +731,10 @@ def test_native_objects_are_allocations():
         grid.reserve(16)
     assert [v.api for v in guard.violations] == ["wp.HashGrid()", "wp.HashGrid.reserve()"]
     assert all(v.site.module == __name__ for v in guard.violations)
-    assert guard.allocated() == []                      # only wp.arrays are listed
+    assert guard.allocated() == []
 
 
 def test_classes_stay_classes_while_a_guard_is_active():
-    """The guards patch __init__, not the class: isinstance and subclassing keep working,
-    in every thread."""
     seen = []
 
     def other_thread():
@@ -794,13 +761,11 @@ def test_warp_is_restored_when_a_guard_exits_in_another_context():
     guard.__enter__()
     contextvars.copy_context().run(guard.__exit__, None, None, None)
     assert wp.launch is real and not hasattr(wp.array.numpy, "_track_gen_testing_real")
-    with stream_explicit(("nothing",)):      # the exited guard no longer listens here
+    with stream_explicit(("nothing",)):
         a.numpy()
 
 
 def test_a_wrapper_left_by_a_foreign_patch_is_cleared_by_the_next_guard():
-    """A guard exits inside a foreign patch of the same attribute, which then restores the
-    guard's (pass-through) wrapper: the next guard replaces it instead of wrapping it."""
     real = wp.capture_launch
     guard = hot_path_guard()
     guard.__enter__()
@@ -812,7 +777,7 @@ def test_a_wrapper_left_by_a_foreign_patch_is_cleared_by_the_next_guard():
     assert stale is not real and stale._track_gen_testing_real is real
     with hot_path_guard():
         assert wp.capture_launch is not stale
-        assert wp.capture_launch._track_gen_testing_real is real   # not a double wrap
+        assert wp.capture_launch._track_gen_testing_real is real
     assert wp.capture_launch is real
 
 
@@ -825,7 +790,7 @@ def test_site_is_public():
 
 
 def test_a_real_generator_hot_path_is_clean():
-    gen = TrackGenerator(TrackGenConfig(generator="polar", device="cpu", num_envs=2),
+    gen = TrackGenerator(presets.track(generator="polar", device="cpu", num_envs=2),
                          PerEnvSeededRNG(seeds=5, num_envs=2, device="cpu"))
     with hot_path_guard() as guard:
         gen.generate()
@@ -842,7 +807,7 @@ def test_trace_records_launches_and_copies():
     with trace_launches() as t:
         wp.launch(_scale_k, dim=4, inputs=[a, 2.5], device="cpu")
         wp.copy(b, a, count=3)
-        wp.clone(a)                              # Warp's internal copy is not recorded
+        wp.clone(a)
     assert len(t) == 2 and t.kernels()[1] == "wp.copy"
     k, c = t[0], t[1]
     assert k.op == "launch" and k.kernel.endswith("._scale_k") and k.dim == (4,)
@@ -865,7 +830,7 @@ def test_topology_diff():
         return t
 
     ref = run(a, 2.0)
-    assert ref.same_topology(run(a, 2.0))           # NaN scalars compare equal
+    assert ref.same_topology(run(a, 2.0))
     assert_same_topology(ref, run(a, 2.0))
     assert "dim (3,) vs (4,)" in run(a, 2.0, dim=3).diff(ref)[0]
     assert "scalar args" in ref.diff(run(a, 3.0))[0]
@@ -941,25 +906,8 @@ def test_struct_arguments_are_flattened_and_walked():
     assert owned.locate(a.ptr) == ("s['pair'].x", 0)
 
 
-def test_buffers_of_does_not_enter_a_registry_spec(plugin_registry):
-    """A spec serves every generator built from it: what its callables close over is
-    shared, not owned."""
-    shared = _arr(16)
-
-    def alloc(config):
-        return None
-
-    def generate(*args, **kwargs):
-        return shared
-
-    spec = GeneratorSpec(name="toy.spec_closure", alloc_scratch=alloc, generate=generate,
-                         )
-    assert len(buffers_of(generate)) == 1
-    assert len(buffers_of({"spec": spec})) == 0
-
-
 def test_buffers_of_a_generator_covers_its_launches():
-    gen = TrackGenerator(TrackGenConfig(generator="bezier", device="cpu", num_envs=2),
+    gen = TrackGenerator(presets.track(generator="bezier", device="cpu", num_envs=2),
                          PerEnvSeededRNG(seeds=5, num_envs=2, device="cpu"))
     with trace_launches() as t:
         gen.generate()
@@ -974,13 +922,9 @@ def test_buffers_of_a_generator_covers_its_launches():
 # ---------------------------------------------------------------------------------------
 
 def test_the_gate_raw_anchors_are_named():
-    from track_gen import GateGenConfig, GateGenerator
-
-    gen = GateGenerator(GateGenConfig(generator="polar", device="cpu", num_envs=3),
+    gen = GateGenerator(presets.gates(generator="polar", device="cpu", num_envs=3),
                         PerEnvSeededRNG(seeds=5, num_envs=3, device="cpu"))
     anchors = gen._raw_anchors
-    # PR11: the raw output is the anchors channel (polar: 12 knots per env), not a
-    # positional scratch slot of max_gates rows.
     assert anchors is gen.program.tap("anchors.xy")
     assert anchors.dtype is wp.vec2f and anchors.shape == (3 * 12,)
 
@@ -995,7 +939,7 @@ def test_poison_is_finite_and_dtype_aware():
 
 
 def test_result_arrays():
-    gen = TrackGenerator(TrackGenConfig(device="cpu", num_envs=2),
+    gen = TrackGenerator(presets.track(device="cpu", num_envs=2),
                          PerEnvSeededRNG(seeds=5, num_envs=2, device="cpu"))
     arrays = tg_capture.result_arrays(gen.generate())
     assert {"center", "valid", "count", "truncated", "generation"} <= set(arrays)
@@ -1003,7 +947,7 @@ def test_result_arrays():
 
 
 def test_assert_caller_capturable_needs_a_cuda_producer():
-    gen = TrackGenerator(TrackGenConfig(device="cpu", num_envs=2),
+    gen = TrackGenerator(presets.track(device="cpu", num_envs=2),
                          PerEnvSeededRNG(seeds=5, num_envs=2, device="cpu"))
     with pytest.raises(ValueError, match="CUDA producer"):
         assert_caller_capturable(gen)
@@ -1014,23 +958,21 @@ def test_assert_caller_capturable_needs_a_cuda_producer():
 @pytest.mark.cuda
 @pytest.mark.parametrize("kind", ["track", "gate"])
 def test_assert_caller_capturable_on_a_builtin(kind):
-    from track_gen import GateGenConfig, GateGenerator
-
     rng = PerEnvSeededRNG(seeds=11, num_envs=4, device="cuda:0")
     if kind == "track":
-        gen = TrackGenerator(TrackGenConfig(generator="polar", device="cuda:0", num_envs=4),
+        gen = TrackGenerator(presets.track(generator="polar", device="cuda:0", num_envs=4),
                              rng)
     else:
-        gen = GateGenerator(GateGenConfig(generator="polar", device="cuda:0", num_envs=4,
+        gen = GateGenerator(presets.gates(generator="polar", device="cuda:0", num_envs=4,
                                           gate_width=0.05), rng)
     status = assert_caller_capturable(gen)
     assert status["warp"] == "ok"
     assert set(status) == {"warp", "external", "torch"}
-    assert gen.graph is None                   # recordings never self-capture
+    assert gen.graph is None
 
 
 # ---------------------------------------------------------------------------------------
-# Roadmap PR13a: attributes and widths (tests/_channel_toys.py)
+# Attributes and widths (tests/_channel_toys.py)
 # ---------------------------------------------------------------------------------------
 
 @pytest.fixture
@@ -1048,22 +990,16 @@ def test_channel_toy_generators_conform(name, channel_toys):
     report.raise_for_failures()
     assert not report.result("attributes.written").skipped, str(report)
     carried = report.result("attributes.carried")
-    # helix_loop / pinch provide raw.z / raw.half_width (written, carried into the
-    # Track's own fields): no exported attribute to check
     assert carried.skipped == (name in ("acme.helix_loop", "acme.pinch")), str(report)
     if name == "acme.ribbon":
         assert report.result("attributes.carried").details["exported"] == sorted(
             ["acme.grip", "acme.lane", "acme.surface_id", "acme.theta", "acme.xy_copy"])
-    if name == "acme.helix_loop":                 # raw.z: written, none exported
+    if name == "acme.helix_loop":
         assert report.result("attributes.written").passed
-    # half_width is an optional Track field the kit checks (shape, padding)
     assert report.result("output.padding").passed
 
 
 def test_a_generator_that_does_not_write_gen_valid_conforms(channel_toys):
-    """``gen.valid`` is an optional write (the binding sets it to 1 once, at build): the
-    kit does not poison it for a generator that leaves it out (the HelixLoop example of
-    writing-a-generator.rst writes only ``raw.xy`` and ``raw.z``)."""
     from tests import _channel_toys as toys
 
     class HelixNoValid(toys.HelixLoop):
@@ -1072,7 +1008,7 @@ def test_a_generator_that_does_not_write_gen_valid_conforms(channel_toys):
 
         def build(self, b, p):
             xy, z = b.write("xy", wp.vec2f, per="raw"), b.write("z")
-            ok = b.scratch("ok", wp.int32, (b.E,))    # the kernel's flag, not gen.valid
+            ok = b.scratch("ok", wp.int32, (b.E,))
             salt, seed, n = b.salt("phase"), b.seed, toys.RAW
             height, base, waves = b.param("height"), b.param("base"), float(p.waves)
             r = 1.0 * b.scale
@@ -1134,7 +1070,7 @@ def test_track_gen_does_not_import_the_kit_and_the_kit_does_not_import_torch():
         "import sys, track_gen",
         "assert 'track_gen.testing' not in sys.modules",
         "import track_gen.testing",
-        "assert 'pytest' not in sys.modules       # only the opt-in plugin needs it",
+        "assert 'pytest' not in sys.modules",
         "import track_gen.testing.pytest_plugin",
         "leaked = sorted(m for m in sys.modules if m == 'torch' or m.startswith('torch.'))",
         "assert not leaked, leaked",

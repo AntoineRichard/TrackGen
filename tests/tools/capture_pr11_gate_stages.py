@@ -146,9 +146,32 @@ def launch_rows(trace) -> list:
 
 
 def _config(kw: dict):
-    from track_gen import GateGenConfig
+    from tests._legacy_gate_pr11 import RefGateConfig
 
-    return keep_config(GateGenConfig, num_envs=E, device="cpu", **kw)
+    return keep_config(RefGateConfig, num_envs=E, device="cpu", **kw)
+
+
+def to_gate_spec(kw: dict, *, num_envs: int = E, device: str = "cpu",
+                 on_invalid: str = "keep"):
+    """Translate a CASES dict (flat reference kwargs) into a ``presets.gates`` spec."""
+    from track_gen import presets
+
+    d = dict(kw)
+    z_profile = d.pop("z_profile", "flat")
+    z_keys = ("z_base", "z_min", "z_max", "z_max_step",
+              "z_noise_amplitude", "z_noise_harmonics", "z_control_points")
+    z_params = {k: d.pop(k) for k in z_keys if k in d}
+    order = d.pop("gate_ordering", None)
+    if z_profile == "flat":
+        elevation = "flat"
+        z_base = float(z_params.get("z_base", 0.0))
+    else:
+        elevation = (z_profile, z_params) if z_params else z_profile
+        z_base = 0.0
+    return presets.gates(
+        num_envs=num_envs, device=device, on_invalid=on_invalid,
+        order=order, elevation=elevation, z_base=z_base, **d,
+    )
 
 
 def _rng():
@@ -165,7 +188,7 @@ def capture_head(kw: dict, *, legacy: bool = False) -> dict:
     from tests import _legacy_gate_pr11 as reference
 
     cfg = _config(kw)
-    gen = GateGenerator(cfg, _rng())
+    gen = GateGenerator(to_gate_spec(kw), _rng())
     seq = gen.generate()
     if legacy:
         keys = reference.run_reference_legacy(cfg, registry.get("gate_generator", cfg.generator), SEEDS)
@@ -192,7 +215,7 @@ def capture_launches(kw: dict) -> list:
     from track_gen import GateGenerator
     from track_gen.testing import trace_launches
 
-    gen = GateGenerator(_config(kw), _rng())
+    gen = GateGenerator(to_gate_spec(kw), _rng())
     with trace_launches() as trace:
         gen.generate()
     return launch_rows(trace)

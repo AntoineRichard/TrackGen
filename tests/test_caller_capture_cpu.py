@@ -29,12 +29,12 @@ import warp as wp
 
 from tests._fake_cuda import FakeCuda, FakeGraph, FakeStream, patch_facade_seeds
 from tests.conftest import override_spec
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
+from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools
 from track_gen import course as course_mod
 from track_gen._types import runtime
 from track_gen._kernels import warp_pipeline
-from track_gen.plugin import CaptureClass, Stage, GeneratorSpec, registry
-from track_gen.course import Course, CourseConfig
+from track_gen.plugin import CaptureClass, Stage, registry
+from track_gen.course import Course
 from track_gen.exec import (
     CaptureError,
     GraphRunner,
@@ -86,15 +86,15 @@ def _flat(arr) -> np.ndarray:
     return np.nan_to_num(np.asarray(arr.numpy(), dtype=np.float64).reshape(-1))
 
 
-def _track_cfg(**kw) -> TrackGenConfig:
+def _track_cfg(**kw):
     kw.setdefault("num_envs", E)
-    return TrackGenConfig(device="cpu", **kw)
+    return presets.track(device="cpu", **kw)
 
 
-def _gate_cfg(**kw) -> GateGenConfig:
+def _gate_cfg(**kw):
     kw.setdefault("num_envs", E)
     kw.setdefault("gate_width", 0.2)
-    return GateGenConfig(device="cpu", **kw)
+    return presets.gates(device="cpu", **kw)
 
 
 def _rng(seed=3, n=E, device="cpu"):
@@ -540,11 +540,10 @@ _Run = types.SimpleNamespace
 
 
 def _fake_track_facade(monkeypatch, capturable=True):
-    """TrackGenerator runs a track_gen.pipeline Program (PR10a): the seam is a
+    """TrackGenerator runs a track_gen.pipeline Program: the seam is a
     generator-only PipelineSpec (the planner's Track-writer rule is lifted for it) and a
-    fake result Track; the fake generator records the context of every pipeline run
-    (its ctx=, or the ambient scope of a legacy spec)."""
-    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef, legacy, planner
+    fake result Track; the fake generator records the context of every pipeline run."""
+    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef
     from track_gen.stages import track as stages_track
 
     runs: list = []
@@ -553,27 +552,37 @@ def _fake_track_facade(monkeypatch, capturable=True):
         ctx = ctx if ctx is not None else LaunchContext.for_call("cuda")
         runs.append(_Run(stream=ctx.stream, capturing=ctx.capturing))
 
-    _put(GeneratorSpec(
-        name="tests.fake", alloc_scratch=lambda config: object(),
-        generate=generate, capturable=capturable))
+    class FakeTrack(Stage):
+        name = "tests.fake"
+        kind = "generator"
+        output = "centerline"
+        capture = CaptureClass.STATIC if capturable else CaptureClass.HOST
+        writes = {"xy": "raw.xy", "valid": "gen.valid"}
+
+        def capacity(self, p, layout):
+            return {"raw": 16}
+
+        def build(self, b, p):
+            b.write("xy", wp.vec2f, per="raw")
+            b.write("valid", wp.int32)
+            return lambda ctx: generate(ctx=ctx)
+
+    _put(FakeTrack)
     # Storage is faked with the pipeline body: padding has no device effect here.
     track = types.SimpleNamespace(generation=None, half_width=object())
     monkeypatch.setattr(LaunchContext, "fill", lambda ctx, arr, value: None)
-    monkeypatch.setattr(legacy, "_to_pipeline_spec", lambda cfg, binding: PipelineSpec(
-        BatchSpec(1, "cuda", cfg.N_max), (StageRef("generator", "tests.fake"),)))
     monkeypatch.setattr(stages_track, "_alloc_track", lambda layout: track)
     from track_gen.pipeline import _validate as _val
     monkeypatch.setattr(_val, "_check_exports", lambda writers: None)
-    cfg = TrackGenConfig(generator="tests.fake", device="cuda", num_envs=1)
-    return cfg, runs, track, TrackGenerator
+    spec = PipelineSpec(BatchSpec(1, "cuda", 384),
+                        (StageRef("generator", "tests.fake"),))
+    return spec, runs, track, TrackGenerator
 
 
 def _fake_gate_facade(monkeypatch, capturable=True):
-    """GateGenerator runs a gate Program (PR11): the seam is a generator-only gate spec
-    (the planner's GateSequence-writer rule is lifted for it) and a fake result; the
-    fake (legacy) gate generator records the context of every pipeline run (its ctx=,
-    or the ambient scope of a legacy spec)."""
-    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef, legacy, planner
+    """GateGenerator runs a gate Program: the seam is a generator-only gate spec
+    (the planner's GateSequence-writer rule is lifted for it) and a fake result."""
+    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef
     from track_gen.stages import gates as stages_gates
 
     runs: list = []
@@ -600,15 +609,12 @@ def _fake_gate_facade(monkeypatch, capturable=True):
 
     _put(FakeGate)
     seq = types.SimpleNamespace(generation=None)
-    monkeypatch.setattr(legacy, "_to_gate_pipeline_spec",
-                        lambda cfg, binding, registry=None: PipelineSpec(
-                            BatchSpec(1, "cuda", 384, max_gates=int(cfg.max_gates)),
-                            (StageRef("gate_generator", "tests.fake", id="generator"),)))
     monkeypatch.setattr(stages_gates, "_alloc_gate_sequence", lambda layout: seq)
     from track_gen.pipeline import _validate as _val
     monkeypatch.setattr(_val, "_check_gate_exports", lambda writers: None)
-    cfg = GateGenConfig(generator="tests.fake", device="cuda", num_envs=1)
-    return cfg, runs, seq, GateGenerator
+    spec = PipelineSpec(BatchSpec(1, "cuda", 384, max_gates=32),
+                        (StageRef("gate_generator", "tests.fake", id="generator"),))
+    return spec, runs, seq, GateGenerator
 
 
 _FACADES = [_fake_track_facade, _fake_gate_facade]
@@ -720,9 +726,7 @@ def test_facade_construction_refuses_a_capturing_current_stream_before_allocatin
     from track_gen.stages import gates as stages_gates
     from track_gen.stages import track as stages_track
 
-    from track_gen.pipeline import _legacy_inflate as _li
-    for mod, name in ((_li, "_inflate_warp_alloc"),
-                      (stages_gates, "_alloc_gate_sequence"),
+    for mod, name in ((stages_gates, "_alloc_gate_sequence"),
                       (stages_track, "_alloc_track")):
         real = getattr(mod, name)
         monkeypatch.setattr(mod, name,
@@ -739,10 +743,9 @@ def test_course_construction_refuses_a_capture_before_allocating(monkeypatch):
     fake.current.is_capturing = True
     monkeypatch.setattr(course_mod, "PerEnvSeededRNG",
                         lambda *a, **k: pytest.fail("allocated under a capture"))
-    cfg = CourseConfig(mode="track", gen=TrackGenConfig(device="cuda", num_envs=E),
-                       collision="segments", checkpoint_spacing=0.6)
-    with pytest.raises(CaptureError, match="course"):
-        Course(cfg)
+    with pytest.raises(CaptureError, match="outside any CUDA graph capture"):
+        Course.track(presets.track(device="cuda", num_envs=E),
+                     collision="segments", checkpoint_spacing=0.6)
 
 
 # ---------------------------------------------------------------------------------------
@@ -844,47 +847,31 @@ def test_facade_stream_argument_must_be_a_wp_stream(cls, cfg):
 
 
 @pytest.mark.parametrize("which", ["track", "gate"])
-def test_config_is_a_deep_snapshot(which):
-    make_cfg, cls, fields = ((_track_cfg, TrackGenerator, _TRACK_FIELDS) if which == "track"
-                             else (_gate_cfg, GateGenerator, _GATE_FIELDS))
-    @dataclasses.dataclass(frozen=True)
-    class WithMetadata(type(make_cfg())):
-        metadata: dict = dataclasses.field(default_factory=lambda: {"knobs": [1, 2]})
-
-    cfg = WithMetadata(**dataclasses.asdict(make_cfg()))
-    gen = cls(cfg, _rng(21))
-    ref = cls(make_cfg(), _rng(21)).generate().clone()
+def test_spec_is_immutable(which):
+    make_spec, cls, fields = ((_track_cfg, TrackGenerator, _TRACK_FIELDS) if which == "track"
+                              else (_gate_cfg, GateGenerator, _GATE_FIELDS))
+    spec = make_spec()
+    gen = cls(spec, _rng(21))
+    ref = cls(make_spec(), _rng(21)).generate().clone()
     with pytest.raises(dataclasses.FrozenInstanceError):
-        cfg.scale = 3.0
-    cfg.metadata["knobs"].append(3)
-    leaked = gen.config
-    with pytest.raises(dataclasses.FrozenInstanceError):
-        leaked.scale = 123.0
-    leaked.metadata["knobs"].append(4)
-    assert leaked is not gen.config and leaked != gen.config
-    assert gen.config.metadata == {"knobs": [1, 2]}
-    assert type(gen.config) is WithMetadata
+        spec.batch = spec.batch
+    assert gen.spec == spec
     _assert_same(gen.generate(), ref, fields)
 
 
 @pytest.mark.parametrize("which", ["track", "gate"])
-def test_config_with_a_device_object(which):
-    """``device=wp.get_device(...)`` (a ctypes-backed object deepcopy cannot copy) is
-    accepted: the snapshot shares the Device and copies everything else."""
+def test_spec_with_a_device_object(which):
+    """``device=wp.get_device(...)`` is canonicalized cleanly on BatchSpec."""
     dev = wp.get_device("cpu")
     if which == "track":
-        cfg, ref_cfg, cls, fields = (TrackGenConfig(device=dev, num_envs=E), _track_cfg(),
-                                     TrackGenerator, _TRACK_FIELDS)
+        spec, ref_spec, cls, fields = (presets.track(device=dev, num_envs=E), _track_cfg(),
+                                       TrackGenerator, _TRACK_FIELDS)
     else:
-        cfg, ref_cfg, cls, fields = (GateGenConfig(device=dev, num_envs=E, gate_width=0.2),
-                                     _gate_cfg(), GateGenerator, _GATE_FIELDS)
-    gen = cls(cfg, _rng(21))
-    snap = gen.config
-    assert snap.device is dev and snap == cfg and snap is not cfg
-    changed = dataclasses.replace(cfg, num_envs=E + 1)
-    assert changed.num_envs == E + 1 and changed.device is dev
-    assert gen.config.num_envs == E
-    _assert_same(gen.generate(), cls(ref_cfg, _rng(21)).generate(), fields)
+        spec, ref_spec, cls, fields = (presets.gates(device=dev, num_envs=E, gate_width=0.2),
+                                       _gate_cfg(), GateGenerator, _GATE_FIELDS)
+    gen = cls(spec, _rng(21))
+    assert gen.spec == spec
+    _assert_same(gen.generate(), cls(ref_spec, _rng(21)).generate(), fields)
 
 
 # ---------------------------------------------------------------------------------------
@@ -892,19 +879,18 @@ def test_config_with_a_device_object(which):
 # ---------------------------------------------------------------------------------------
 
 def _course(mode="track", seeds=7, **kw):
+    rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device="cpu") if isinstance(seeds, int) else seeds
     if mode == "track":
         kw.setdefault("collision", "segments")
         kw.setdefault("checkpoint_spacing", 0.6)
         kw.setdefault("max_checkpoints", 64)
-        cfg = CourseConfig(mode="track", gen=_track_cfg(), seeds=seeds, **kw)
-    else:
-        kw.setdefault("post_radius", 0.02)
-        cfg = CourseConfig(mode="gates", gen=_gate_cfg(), seeds=seeds, **kw)
-    return Course(cfg)
+        return Course.track(_track_cfg(), seeds=rng, **kw)
+    kw.setdefault("collision", 0.02)
+    return Course.gates(_gate_cfg(), seeds=rng, **kw)
 
 
 def _assert_course_same(a: Course, b: Course) -> None:
-    if a._cfg.mode == "track":
+    if isinstance(a.generator, TrackGenerator):
         _assert_same(a.result, b.result, _TRACK_FIELDS)
         np.testing.assert_array_equal(a.checkpoints.count.numpy(), b.checkpoints.count.numpy())
         np.testing.assert_array_equal(_flat(a.checkpoints.position),
@@ -919,10 +905,10 @@ def _assert_course_same(a: Course, b: Course) -> None:
 
 @pytest.mark.parametrize("mode,kw", [
     ("track", dict(collision="segments")),
-    ("track", dict(collision="sdf", sdf_resolution=16, heightfield_resolution=16)),
-    ("gates", dict(post_radius=0.02)),
-    ("gates", dict(post_radius=0.0, frame_collision=True, agent_radius=0.05,
-                   frame_thickness=0.02, frame_depth=0.02)),
+    ("track", dict(collision=tools.BandCollision("sdf", sdf_resolution=16),
+                   extra=[tools.HeightFieldBake(16)])),
+    ("gates", dict(collision=0.02)),
+    ("gates", dict(collision=tools.FrameCollision(0.05, 0.02, 0.02))),
 ])
 def test_course_subtools_exist_right_after_construction(mode, kw):
     c = _course(mode, **kw)
@@ -930,7 +916,7 @@ def test_course_subtools_exist_right_after_construction(mode, kw):
     assert c.collision is not None
     if mode == "track":
         assert c.checkpoint_sampler is not None and c.result is c.generator._track
-        assert (kw.get("heightfield_resolution") is None) == (c.heightfield is None)
+        assert ("extra" not in kw) == (c.heightfield is None)
     else:
         assert c.course_line is not None and c.localizer is not None
         assert c.result is c.generator._gate_sequence
@@ -1022,14 +1008,13 @@ def test_course_non_capturable_generate_raises_before_reseeding(monkeypatch):
 @pytest.mark.parametrize("mode", ["track", "gates"])
 def test_course_with_a_device_object(mode):
     dev = wp.get_device("cpu")
+    rng = PerEnvSeededRNG(seeds=7, num_envs=E, device=dev)
     if mode == "track":
-        cfg = CourseConfig(mode="track", gen=TrackGenConfig(device=dev, num_envs=E), seeds=7,
-                           collision="segments", checkpoint_spacing=0.6, max_checkpoints=64)
+        c = Course.track(presets.track(device=dev, num_envs=E), seeds=rng,
+                         collision="segments", checkpoint_spacing=0.6, max_checkpoints=64)
     else:
-        cfg = CourseConfig(mode="gates",
-                           gen=GateGenConfig(device=dev, num_envs=E, gate_width=0.2),
-                           seeds=7, post_radius=0.02)
-    c = Course(cfg)
+        c = Course.gates(presets.gates(device=dev, num_envs=E, gate_width=0.2),
+                         seeds=rng, collision=0.02)
     _assert_course_same(c, _course(mode, seeds=7))
     c.generate(seeds=99)
     _assert_course_same(c, _course(mode, seeds=99))

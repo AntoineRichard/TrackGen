@@ -46,7 +46,7 @@ import warp as wp  # noqa: E402
 from tests._gate_toys import acme_gates_entry_point  # noqa: E402
 from tests._plugin_toys import TOY_RING, install_entry_points  # noqa: E402
 from tests._stage_toys import acme_entry_point  # noqa: E402
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG  # noqa: E402
+from track_gen import GateGenerator, PerEnvSeededRNG  # noqa: E402
 from track_gen._kernels.warp_gate import _safe_normalize3  # noqa: E402
 from track_gen.pipeline import GATE_FAIL_BITS, presets  # noqa: E402
 from track_gen.plugin import POLICY_ENV, registry  # noqa: E402
@@ -83,8 +83,9 @@ _NORMALIZING = ("polar", "checkpoint", "voronoi")   # preferred["normalize"] = "
 # built-in gate stage is recorded.
 _VARIANTS = {
     "flat": {"gate_width": 0.05},
-    "3d": {"gate_width": 0.05, "z_profile": "noise", "z_base": 0.1, "z_max": 1.5,
-           "z_noise_amplitude": 0.5, "z_noise_harmonics": 4,
+    "3d": {"gate_width": 0.05,
+           "elevation": ("noise", {"z_base": 0.1, "z_max": 1.5,
+                                   "z_noise_amplitude": 0.5, "z_noise_harmonics": 4}),
            "gate_align": "full_tangent", "gate_solve_iters": 0},
 }
 
@@ -326,17 +327,17 @@ def test_builtin_ordering_matrix_is_complete():
                          ids=[f"{g}-{o}" for g, o in BUILTIN_ORDERINGS])
 def test_builtin_gate_generator_and_ordering_record_into_caller_capture(
         generator, ordering, variant):
-    """Each built-in gate generator with each supported ordering, through the config
-    path (``GateGenerator(GateGenConfig(...))`` -> ``legacy.to_gate_pipeline_spec``):
-    the Program holds the anchors stage, ``order.<ordering>``, ``normalize.extent``
-    exactly for the normalizing generators, and ``gate_relax.spheres`` / ``.none``;
-    ``generate(stream=s)`` records into the caller's capture and every replay into
-    poisoned outputs equals the eager twin, before and after a reseed. On the flat
-    variant the conformance kit's recording (torch modes included) agrees."""
-    cfg = GateGenConfig(device=DEV, num_envs=E, generator=generator,
-                        gate_ordering=ordering, **_VARIANTS[variant])
+    """Each built-in gate generator with each supported ordering, through
+    ``presets.gates``: the Program holds the anchors stage, ``order.<ordering>``,
+    ``normalize.extent`` exactly for the normalizing generators, and
+    ``gate_relax.spheres`` / ``.none``; ``generate(stream=s)`` records into the caller's
+    capture and every replay into poisoned outputs equals the eager twin, before and
+    after a reseed. On the flat variant the conformance kit's recording (torch modes
+    included) agrees."""
+    spec = presets.gates(device=DEV, num_envs=E, generator=generator,
+                         order=ordering, **_VARIANTS[variant])
     label = f"{generator}/{ordering}/{variant}"
-    gen, *_ = _record_replay_reseed(cfg, label)
+    gen, *_ = _record_replay_reseed(spec, label)
     spec = gen.program.spec
     assert (_ref(spec, "generator").kind, _ref(spec, "generator").name) == \
         ("gate_generator", generator), spec.ids
@@ -350,9 +351,9 @@ def test_builtin_gate_generator_and_ordering_record_into_caller_capture(
 
 def test_gate_stage_plugin_records_into_caller_capture():
     registry.add(TOY_RING)
-    cfg = GateGenConfig(device=DEV, num_envs=E, generator="toy.ring", gate_ordering="raw",
-                        gate_width=0.05)
-    gen, *_ = _record_replay_reseed(cfg, "toy.ring")
+    spec = presets.gates(device=DEV, num_envs=E, generator="toy.ring", order="raw",
+                         gate_width=0.05)
+    gen, *_ = _record_replay_reseed(spec, "toy.ring")
     assert "order" in gen.program.spec.ids
 
 
@@ -375,11 +376,9 @@ def _superformula(source: str = "auto", **kw):
 _TOY_PIPELINES = {
     "helix": (lambda: _gates(generator=HELIX), ("gate_generator", HELIX)),
     "helix_posed": (lambda: _gates(generator=HELIX_POSED), ("gate_generator", HELIX_POSED)),
-    "scatter-reverse": (lambda: GateGenConfig(device=DEV, num_envs=E, generator=SCATTER,
-                                              gate_ordering=REVERSE, gate_width=0.05),
+    "scatter-reverse": (lambda: _gates(generator=SCATTER, order=REVERSE, gate_width=0.05),
                         ("order", REVERSE)),
-    "bezier-reverse": (lambda: GateGenConfig(device=DEV, num_envs=E, generator="bezier",
-                                             gate_ordering=REVERSE, gate_width=0.05),
+    "bezier-reverse": (lambda: _gates(generator="bezier", order=REVERSE, gate_width=0.05),
                        ("order", REVERSE)),
     "superformula-stations": (lambda: _superformula(), ("stations", "raw")),
     "superformula-relaxed": (lambda: _superformula("relaxed_stations"),

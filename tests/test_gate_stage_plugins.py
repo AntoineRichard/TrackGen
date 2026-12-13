@@ -27,7 +27,7 @@ from tests._plugin_toys import (TOY_RING, FakeDist, FakeEntryPoint, install_entr
                                 register_toys)
 from tests._stage_toys import HILLS, HillsParams, SinusoidHills
 from tests._stage_toys import register as register_stage_toys
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+from track_gen import GateGenerator, PerEnvSeededRNG
 from track_gen._kernels.collision_geom import _safe_normalize3
 from track_gen.pipeline import GATE_FAIL_BITS, presets
 from track_gen.plugin import POLICY_ENV, Params, Stage, registry
@@ -200,9 +200,9 @@ def test_reverse_on_stations_scatter_and_bezier():
     a = raw.program.tap("gates.xy", after="order").numpy().reshape(E, 12, 2)
     b = rev.program.tap("gates.xy", after="order").numpy().reshape(E, 12, 2)
     assert a[:, ::-1].tobytes() == b.tobytes()
-    for cfg in (GateGenConfig(num_envs=E, generator=gt.SCATTER, gate_ordering=gt.REVERSE),
-                GateGenConfig(num_envs=E, generator="bezier", gate_ordering=gt.REVERSE)):
-        gen = GateGenerator(cfg, _rng())
+    for spec in (presets.gates(num_envs=E, device=DEV, generator=gt.SCATTER, order=gt.REVERSE),
+                 presets.gates(num_envs=E, device=DEV, generator="bezier", order=gt.REVERSE)):
+        gen = GateGenerator(spec, _rng())
         gen.generate()
         assert (gen.program.spec.stages[1].kind, gen.program.spec.stages[1].name) == \
             ("order", gt.REVERSE)
@@ -374,7 +374,7 @@ def test_a_broken_anchors_plugin_is_quarantined(monkeypatch):
             registry.available("gate_generator")
         assert "must name exactly the anchors attributes" in registry.quarantined["broken"]
         with pytest.raises(Exception, match="quarantined"):
-            GateGenerator(GateGenConfig(generator="broken.g", num_envs=2))
+            GateGenerator(presets.gates(generator="broken.g", num_envs=2, device=DEV))
 
 
 # ---------------------------------------------------------------------------------------
@@ -394,50 +394,38 @@ def test_registering_a_gate_stage_is_silent(monkeypatch):
             assert "toy.ring" in registry.available("gate_generator")
 
 
-
-
 @pytest.mark.parametrize("supported,want", [({"raw"}, "raw"),
                                             ({"ccw", "raw", "random_pairs"}, "ccw")])
-def test_gate_stage_params_read_the_resolved_default_ordering(supported, want):
-    seen = []
-
-    @dataclasses.dataclass(frozen=True)
-    class RingParams(Params):
-        @classmethod
-        def from_legacy(cls, config):
-            seen.append(config.gate_ordering)
-            return cls()
-
+def test_gate_stage_default_ordering_resolves_in_preset(supported, want):
     class Ring(TOY_RING):
         name = "toy.ring_seen"
-        Params = RingParams
         orderings = frozenset(supported)
         preferred = {}
 
     registry.add(Ring)
-    cfg = GateGenConfig(generator="toy.ring_seen", num_envs=2)
-    gen = GateGenerator(cfg)
+    spec = presets.gates(generator="toy.ring_seen", num_envs=2, device=DEV)
+    gen = GateGenerator(spec)
     gen.generate()
-    assert cfg.gate_ordering is None and gen._config.gate_ordering == want
-    assert seen and set(seen) == {want}
+    order_ref = next(s for s in gen.spec.stages if s.kind == "order")
+    assert order_ref.name == want
 
 
 def test_course_with_a_provider_and_the_default_ordering():
-    """``CourseConfig`` with a generator that accepts only ``"raw"`` and no explicit
-    ``gate_ordering``: the config default resolves to the generator's order."""
-    from track_gen.course import Course, CourseConfig
+    """``Course.gates`` with a generator that accepts only ``"raw"`` and no explicit
+    ``order``: the preset default resolves to the generator's order."""
+    from track_gen.course import Course
 
-    course = Course(CourseConfig(mode="gates", gen=GateGenConfig(
-        generator=gt.HELIX, gate_width=0.05, num_envs=2, device=DEV), seeds=1,
-        post_radius=0.02))
-    assert course.generator._config.gate_ordering == "raw"
+    course = Course.gates(
+        presets.gates(generator=gt.HELIX, gate_width=0.05, num_envs=2, device=DEV),
+        seeds=1, collision=0.02,
+    )
+    order_ref = next(s for s in course.generator.spec.stages if s.kind == "order")
+    assert order_ref.name == "raw"
     assert course.generator._gate_sequence.valid.numpy().any()
 
 
-
-
 # ---------------------------------------------------------------------------------------
-# Elevation plugins on gates: the conformance kit and from_legacy(GateGenConfig)
+# Elevation plugins on gates: the conformance kit
 # ---------------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("name,params", [(HILLS, None), ("uniform", {"z_max": 1.0})])
@@ -458,34 +446,13 @@ def test_check_stage_pipeline_argument_is_checked():
         check_stage("order", "raw", pipeline="track")
 
 
-def test_a_track_from_legacy_on_gates_names_the_missing_field():
-    @dataclasses.dataclass(frozen=True, kw_only=True)
-    class TrackOnlyParams(HillsParams):
-        @classmethod
-        def from_legacy(cls, cfg):
-            return cls(waves=int(cfg.num_points) // 64)     # a TrackGenConfig-only field
-
-    class TrackOnlyHills(SinusoidHills):
-        name = "acme.hills_track_only"
-        Params = TrackOnlyParams
-
-    registry.add(TrackOnlyHills)
-    with pytest.raises(ValueError, match=r"GateGenConfig.z_profile='acme.hills_track_only':"
-                                         r" TrackOnlyHills.Params.from_legacy\(\) received "
-                                         r"a GateGenConfig and read 'num_points'"):
-        GateGenerator(GateGenConfig(z_profile="acme.hills_track_only", num_envs=2))
-    # presets.gates(elevation=...) passes the params explicitly: no from_legacy.
-    _gen(elevation="acme.hills_track_only")
-
-
 def test_course_with_a_half_size_provider_is_deferred():
-    """Deferred (CHANGELOG): ``Course`` requires ``gen.gate_width > 0`` while a
-    ``half_size`` provider refuses any ``gate_width``."""
-    from track_gen.course import Course, CourseConfig
+    """Deferred: ``Course.gates`` requires ``gate_width > 0`` while a ``half_size``
+    provider refuses any ``gate_width``."""
+    from track_gen.course import Course
 
-    gen = dict(generator=gt.HELIX_POSED, num_envs=2, device=DEV)
-    with pytest.raises(ValueError, match="gates mode requires gen.gate_width > 0"):
-        CourseConfig(mode="gates", gen=GateGenConfig(**gen), seeds=1, post_radius=0.02)
     with pytest.raises(ValueError, match="'acme.helix_posed' provides per-gate half_size"):
-        Course(CourseConfig(mode="gates", gen=GateGenConfig(gate_width=0.05, **gen),
-                            seeds=1, post_radius=0.02))
+        Course.gates(
+            presets.gates(generator=gt.HELIX_POSED, gate_width=0.05, num_envs=2, device=DEV),
+            seeds=1, collision=0.02,
+        )

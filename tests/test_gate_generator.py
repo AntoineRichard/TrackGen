@@ -1,10 +1,9 @@
 import pytest
 import torch
 
-from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG
+from track_gen import GateGenerator, PerEnvSeededRNG, presets
 from track_gen.plugin import Stage, registry
 from tests._warp_compare import to_t
-
 
 
 def _gate_stage(name, capacity, orderings=("ccw",), build=None):
@@ -22,6 +21,7 @@ def _gate_stage(name, capacity, orderings=("ccw",), build=None):
     GateStage.name = name
     GateStage.orderings = frozenset(orderings)
     return GateStage
+
 
 def _make_rng(num_envs: int, seed: int = 0, device: str = "cpu"):
     return PerEnvSeededRNG(seeds=seed, num_envs=num_envs, device=device)
@@ -45,55 +45,58 @@ def _assert_generated_gate_fields_are_finite(gates, num_envs: int, max_gates: in
 
 
 def test_gate_generator_rng_is_optional_and_exclusive_with_seeds():
-    # PR11: GateGenerator(config_or_spec, rng=None, *, seeds=None) mirrors TrackGenerator
-    # (the spec's signature): no rng -> owned seeds 0..E-1; rng and seeds together raise.
-    cfg = GateGenConfig(num_envs=3)
-    gen = GateGenerator(cfg)
+    spec = presets.gates(num_envs=3, device="cpu")
+    gen = GateGenerator(spec)
     assert gen.seeds.seeds.numpy().tolist() == [0, 1, 2]
-    twin = GateGenerator(cfg, PerEnvSeededRNG(seeds=0, num_envs=3, device="cpu"))
+    twin = GateGenerator(spec, PerEnvSeededRNG(seeds=0, num_envs=3, device="cpu"))
     assert gen.generate().position.numpy().tobytes() == \
         twin.generate().position.numpy().tobytes()
     with pytest.raises(ValueError, match="pass rng= or seeds=, not both"):
-        GateGenerator(cfg, _make_rng(3), seeds=7)
+        GateGenerator(spec, _make_rng(3), seeds=7)
 
 
 def test_gate_generator_unknown_generator_raises_before_warp_gate_import():
-    cfg = GateGenConfig(generator="does-not-exist")
-    rng = PerEnvSeededRNG(seeds=0, num_envs=cfg.num_envs, device=cfg.device)
-    with pytest.raises(ValueError, match="unknown gate generator"):
-        GateGenerator(cfg, rng)
+    with pytest.raises(ValueError, match="unknown"):
+        spec = presets.gates(generator="does-not-exist", num_envs=1, device="cpu")
+        GateGenerator(spec, _make_rng(1))
 
 
 def test_gate_generator_unsupported_ordering_raises(plugin_registry):
     plugin_registry.add(_gate_stage("tests.fake", 4))
-    cfg = GateGenConfig(generator="tests.fake", gate_ordering="raw")
-    rng = PerEnvSeededRNG(seeds=0, num_envs=cfg.num_envs, device=cfg.device)
-    with pytest.raises(ValueError, match="does not support gate_ordering"):
-        GateGenerator(cfg, rng)
+    with pytest.raises(ValueError, match="does not support"):
+        spec = presets.gates(generator="tests.fake", order="raw", num_envs=1, device="cpu")
+        GateGenerator(spec, _make_rng(1))
 
 
 @pytest.mark.parametrize(
-    ("cfg_kwargs", "producible"),
+    ("generator", "gen_params", "producible"),
     [
-        ({"generator": "bezier", "max_num_points": 13}, 13),
-        ({"generator": "hull", "max_num_points": 13}, 13),
-        ({"generator": "polar", "polar_num_knots": 12}, 12),
-        ({"generator": "voronoi", "voronoi_control_points": 12, "voronoi_num_sites": 12}, 12),
-        ({"generator": "checkpoint", "checkpoint_count": 12}, 12),
+        ("bezier", {"max_num_points": 13}, 13),
+        ("hull", {"max_num_points": 13}, 13),
+        ("polar", {"polar_num_knots": 12}, 12),
+        ("voronoi", {"voronoi_control_points": 12, "voronoi_num_sites": 12}, 12),
+        ("checkpoint", {"checkpoint_count": 12}, 12),
     ],
 )
-def test_gate_generator_rejects_unreachable_min_gates(cfg_kwargs, producible):
-    cfg = GateGenConfig(min_gates=20, max_gates=32, gate_radius=0.0, **cfg_kwargs)
+def test_gate_generator_rejects_unreachable_min_gates(generator, gen_params, producible):
+    spec = presets.gates(
+        generator=generator,
+        generator_params=gen_params,
+        min_gates=20,
+        max_gates=32,
+        gate_radius=0.0,
+        num_envs=1,
+        device="cpu",
+    )
     with pytest.raises(ValueError, match=rf"min_gates.*{producible}"):
-        GateGenerator(cfg, _make_rng(cfg.num_envs, seed=13))
+        GateGenerator(spec, _make_rng(1, seed=13))
 
 
 def test_gate_generator_rejects_too_small_max_gates(plugin_registry):
     plugin_registry.add(_gate_stage("tests.fake", 64))
-    cfg = GateGenConfig(generator="tests.fake", max_gates=32)
-    rng = PerEnvSeededRNG(seeds=0, num_envs=cfg.num_envs, device=cfg.device)
+    spec = presets.gates(generator="tests.fake", max_gates=32, num_envs=1, device="cpu")
     with pytest.raises(ValueError, match="max_gates"):
-        GateGenerator(cfg, rng)
+        GateGenerator(spec, _make_rng(1))
 
 
 def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatch, plugin_registry):
@@ -106,14 +109,11 @@ def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatc
     import warp as wp
 
     from tests._fake_cuda import FakeCuda, patch_facade_seeds
-    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef, legacy, planner
+    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef
     from track_gen.stages import gates as stages_gates
 
     fake = FakeCuda(monkeypatch)
     calls = []
-
-    def generate(seeds_wp, config, out, scratch, ctx=None):
-        calls.append((ctx.stream, ctx.capturing))
 
     def build(b, p):
         b.write("xy", wp.vec2f, per="anchors")
@@ -122,19 +122,10 @@ def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatc
 
     plugin_registry.add(_gate_stage("tests.fake-cuda", 4, build=build))
 
-    # PR11: GateGenerator runs a gate Program. The seam is a generator-only gate spec
-    # (the planner's GateSequence-writer rule is lifted for it) and a fake result; the
-    # legacy generator records the context of every pipeline run.
-    monkeypatch.setattr(legacy, "_to_gate_pipeline_spec",
-                        lambda cfg, binding, registry=None: PipelineSpec(
-                            BatchSpec(1, "cuda", 384, max_gates=int(cfg.max_gates)),
-                            (StageRef("gate_generator", "tests.fake-cuda",
-                                      id="generator"),)))
     monkeypatch.setattr(stages_gates, "_alloc_gate_sequence",
                         lambda layout: types.SimpleNamespace(generation=None))
     from track_gen.pipeline import _validate as _val
     monkeypatch.setattr(_val, "_check_gate_exports", lambda writers: None)
-    # The real SeedState allocates on the (fake) device: stand it in.
     patch_facade_seeds(monkeypatch)
     monkeypatch.setattr(wp, "empty", lambda *args, **kwargs: object())
     monkeypatch.setattr(wp, "zeros", lambda *args, **kwargs: object())
@@ -142,10 +133,12 @@ def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatc
     monkeypatch.setattr(wp, "synchronize",
                         lambda: pytest.fail("generate() must not synchronize every device"))
 
-    cfg = GateGenConfig(generator="tests.fake-cuda", device="cuda", num_envs=1)
-    # seeds_warp.shape[0] must match num_envs (checked at construction).
+    spec = PipelineSpec(
+        BatchSpec(1, "cuda", 384, max_gates=32),
+        (StageRef("gate_generator", "tests.fake-cuda", id="generator"),),
+    )
     rng = type("Rng", (), {"seeds_warp": type("Seeds", (), {"shape": (1,)})()})()
-    gen = GateGenerator(cfg, rng)
+    gen = GateGenerator(spec, rng)
 
     # Construction: one real eager pass on the resolved (current) stream, no graph.
     assert calls == [(fake.current, False)]
@@ -171,21 +164,21 @@ def test_cuda_prepares_at_construction_then_captures_once_and_replays(monkeypatc
 @pytest.mark.parametrize("ordering", ["ccw", "random_pairs"])
 def test_point_family_gate_generators_emit_finite_native_gates(generator, ordering):
     E, G = 8, 32
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator=generator,
-        gate_ordering=ordering,
+        order=ordering,
         num_envs=E,
         max_gates=G,
         device="cpu",
         gate_radius=0.0,
     )
-    gates = GateGenerator(cfg, _make_rng(E, seed=31)).generate(E)
+    gates = GateGenerator(spec, _make_rng(E, seed=31)).generate(E)
     position = to_t(gates.position).view(E, G, 3)
     count = to_t(gates.count)
     valid = to_t(gates.valid).bool()
 
     assert valid.all()
-    assert torch.all(count >= cfg.min_gates)
+    assert torch.all(count >= 4)
     _assert_generated_gate_fields_are_finite(gates, E, G)
     for e in range(E):
         c = int(count[e])
@@ -203,85 +196,94 @@ def test_point_family_gate_generators_emit_finite_native_gates(generator, orderi
 def test_structured_gate_generators_emit_finite_native_gates(generator, orderings):
     E, G = 6, 32
     for ordering in orderings:
-        cfg = GateGenConfig(
+        spec = presets.gates(
             generator=generator,
-            gate_ordering=ordering,
+            order=ordering,
             num_envs=E,
             max_gates=G,
             device="cpu",
             gate_radius=0.0,
         )
-        gates = GateGenerator(cfg, _make_rng(E, seed=71)).generate(E)
+        gates = GateGenerator(spec, _make_rng(E, seed=71)).generate(E)
         count = to_t(gates.count)
         valid = to_t(gates.valid).bool()
         assert valid.all()
         _assert_generated_gate_fields_are_finite(gates, E, G)
         for e in range(E):
             c = int(count[e])
-            assert c >= cfg.min_gates
+            assert c >= 4
 
 
 def test_polar_gate_generator_capacity_uses_clamped_knot_count():
-    cfg = GateGenConfig(generator="polar", polar_num_knots=3, max_gates=3, min_gates=2)
-    rng = PerEnvSeededRNG(seeds=0, num_envs=cfg.num_envs, device=cfg.device)
+    spec = presets.gates(
+        generator="polar",
+        generator_params={"polar_num_knots": 3},
+        max_gates=3,
+        min_gates=2,
+        num_envs=1,
+        device="cpu",
+    )
     with pytest.raises(ValueError, match="max_gates"):
-        GateGenerator(cfg, rng)
+        GateGenerator(spec, _make_rng(1))
 
 
 @pytest.mark.parametrize(
-    ("cfg_kwargs", "required"),
+    ("generator", "gen_params", "max_gates", "required"),
     [
-        ({"generator": "polar", "polar_num_knots": 3, "max_gates": 4}, 4),
-        (
-            {
-                "generator": "voronoi",
-                "voronoi_control_points": 7,
-                "voronoi_num_sites": 7,
-                "max_gates": 7,
-            },
-            7,
-        ),
-        ({"generator": "checkpoint", "checkpoint_count": 5, "max_gates": 5}, 5),
+        ("polar", {"polar_num_knots": 3}, 4, 4),
+        ("voronoi", {"voronoi_control_points": 7, "voronoi_num_sites": 7}, 7, 7),
+        ("checkpoint", {"checkpoint_count": 5}, 5, 5),
     ],
 )
-def test_structured_gate_generators_succeed_at_tight_capacity(cfg_kwargs, required):
-    cfg = GateGenConfig(num_envs=3, gate_radius=0.0, **cfg_kwargs)
-    gates = GateGenerator(cfg, _make_rng(cfg.num_envs, seed=83)).generate(cfg.num_envs)
+def test_structured_gate_generators_succeed_at_tight_capacity(
+    generator, gen_params, max_gates, required
+):
+    spec = presets.gates(
+        generator=generator,
+        generator_params=gen_params,
+        max_gates=max_gates,
+        num_envs=3,
+        device="cpu",
+        gate_radius=0.0,
+    )
+    gates = GateGenerator(spec, _make_rng(3, seed=83)).generate(3)
     count = to_t(gates.count)
     assert torch.equal(count, torch.full_like(count, required))
 
 
 @pytest.mark.parametrize("generator", ["polar", "voronoi", "checkpoint"])
 def test_structured_gate_generators_reject_random_pairs_ordering(generator):
-    cfg = GateGenConfig(generator=generator, gate_ordering="random_pairs")
-    with pytest.raises(ValueError, match="does not support gate_ordering"):
-        GateGenerator(cfg, _make_rng(cfg.num_envs, seed=97))
+    with pytest.raises(ValueError, match="does not support"):
+        spec = presets.gates(
+            generator=generator, order="random_pairs", num_envs=1, device="cpu"
+        )
+        GateGenerator(spec, _make_rng(1, seed=97))
 
 
 @pytest.mark.parametrize("generator", ["bezier", "hull"])
 def test_point_family_gate_generators_reject_too_small_max_gates(generator):
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator=generator,
+        generator_params={"max_num_points": 13},
         num_envs=1,
         max_gates=8,
-        max_num_points=13,
         device="cpu",
     )
     with pytest.raises(ValueError, match="max_gates"):
-        GateGenerator(cfg, _make_rng(1, seed=7))
+        GateGenerator(spec, _make_rng(1, seed=7))
 
 
 def test_gate_generator_cpu_reuses_output_instance_and_buffers():
     E, G = 2, 32
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator="bezier",
-        gate_ordering="ccw",
+        order="ccw",
         num_envs=E,
         max_gates=G,
         device="cpu",
         gate_radius=0.0,
     )
-    gen = GateGenerator(cfg, _make_rng(E, seed=41))
+    gen = GateGenerator(spec, _make_rng(E, seed=41))
 
     first = gen.generate(E)
     ptr = first.position.ptr
@@ -294,7 +296,6 @@ def test_gate_generator_cpu_reuses_output_instance_and_buffers():
 
 
 def test_gate_generator_sphere_solve_repairs_overlapping_native_points(plugin_registry):
-    import types
     import warp as wp
 
     def build(b, p):
@@ -312,7 +313,7 @@ def test_gate_generator_sphere_solve_repairs_overlapping_native_points(plugin_re
 
     base_kwargs = dict(
         generator="tests.overlap",
-        gate_ordering="raw",
+        order="raw",
         num_envs=1,
         min_gates=2,
         max_gates=4,
@@ -320,15 +321,15 @@ def test_gate_generator_sphere_solve_repairs_overlapping_native_points(plugin_re
         device="cpu",
     )
 
-    raw_cfg = GateGenConfig(gate_solve_iters=0, on_invalid="keep", **base_kwargs)
-    raw_gates = GateGenerator(raw_cfg, _make_rng(1, seed=53)).generate()
+    raw_spec = presets.gates(gate_solve_iters=0, on_invalid="keep", **base_kwargs)
+    raw_gates = GateGenerator(raw_spec, _make_rng(1, seed=53)).generate()
     raw_position = to_t(raw_gates.position).view(1, 4, 3)
     raw_distance = torch.linalg.norm(raw_position[0, 1] - raw_position[0, 0])
     assert to_t(raw_gates.valid).bool().tolist() == [False]
     assert raw_distance < 0.2
 
-    solved_cfg = GateGenConfig(gate_solve_iters=1, **base_kwargs)
-    gates = GateGenerator(solved_cfg, _make_rng(1, seed=53)).generate()
+    solved_spec = presets.gates(gate_solve_iters=1, **base_kwargs)
+    gates = GateGenerator(solved_spec, _make_rng(1, seed=53)).generate()
 
     position = to_t(gates.position).view(1, 4, 3)
     tangent = to_t(gates.tangent).view(1, 4, 3)
@@ -343,15 +344,15 @@ def test_gate_generator_sphere_solve_repairs_overlapping_native_points(plugin_re
 @pytest.mark.parametrize("generator", ["bezier", "hull"])
 def test_point_family_gate_generators_cuda_capture_reuses_output(generator):
     E, G = 2, 32
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator=generator,
-        gate_ordering="ccw",
+        order="ccw",
         num_envs=E,
         max_gates=G,
         device="cuda:0",
         gate_radius=0.0,
     )
-    gen = GateGenerator(cfg, _make_rng(E, seed=41, device="cuda:0"))
+    gen = GateGenerator(spec, _make_rng(E, seed=41, device="cuda:0"))
 
     first = gen.generate(E)
     ptr = first.position.ptr
@@ -386,14 +387,14 @@ def test_gate_generator_invalidates_zero_count_from_native_generator(plugin_regi
     plugin_registry.add(_gate_stage("tests.zero-count", 2, build=build))
 
     E, G = 3, 2
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator="tests.zero-count",
         num_envs=E,
         min_gates=2,
         max_gates=G,
         device="cpu",
     )
-    gates = GateGenerator(cfg, _make_rng(E, seed=101)).generate()
+    gates = GateGenerator(spec, _make_rng(E, seed=101)).generate()
 
     count = to_t(gates.count)
     assert torch.equal(count, torch.zeros_like(count))
@@ -403,63 +404,57 @@ def test_gate_generator_invalidates_zero_count_from_native_generator(plugin_regi
 
 def test_gate_generator_invalidates_large_gate_radius():
     E = 4
-    cfg = GateGenConfig(
+    spec = presets.gates(
         generator="checkpoint",
-        gate_ordering="raw",
+        order="raw",
         num_envs=E,
         max_gates=32,
         gate_radius=50.0,
         gate_solve_iters=0,
         device="cpu",
     )
-    gates = GateGenerator(cfg, _make_rng(E, seed=5)).generate(E)
+    gates = GateGenerator(spec, _make_rng(E, seed=5)).generate(E)
     assert not to_t(gates.valid).bool().any()
 
 
 def test_generate_wrong_batch_raises():
-    cfg = GateGenConfig(num_envs=4, device="cpu")
-    gen = GateGenerator(cfg, _make_rng(4))
+    spec = presets.gates(num_envs=4, device="cpu")
+    gen = GateGenerator(spec, _make_rng(4))
     with pytest.raises(ValueError):
         gen.generate(5)
 
 
 def test_generate_rejects_sequence_ids():
-    cfg = GateGenConfig(num_envs=4, device="cpu")
-    gen = GateGenerator(cfg, _make_rng(4))
+    spec = presets.gates(num_envs=4, device="cpu")
+    gen = GateGenerator(spec, _make_rng(4))
     with pytest.raises(TypeError, match="does not accept explicit environment ids"):
         gen.generate([0, 1, 2, 3])
 
 
 def test_clone_is_isolated_from_in_place_regenerate():
-    # Exercises the GateSequence aliasing contract: generate() overwrites the same
-    # instance in place, while clone() snapshots a fully-owned copy. Mutating the rng
-    # seeds between calls is what makes the in-place overwrite observable.
     import numpy as np
     import warp as wp
 
     E, G = 4, 32
-    cfg = GateGenConfig(
-        generator="bezier", gate_ordering="ccw", num_envs=E, max_gates=G,
+    spec = presets.gates(
+        generator="bezier", order="ccw", num_envs=E, max_gates=G,
         device="cpu", gate_radius=0.0,
     )
     seeds = wp.array(np.arange(E) + 1, dtype=wp.int32, device="cpu")
     rng = PerEnvSeededRNG(seeds=seeds, num_envs=E, device="cpu")
-    gen = GateGenerator(cfg, rng)
+    gen = GateGenerator(spec, rng)
 
     first = gen.generate(E)
     snapshot = first.clone()
     snapshot_pos = to_t(snapshot.position).clone()
 
-    # clone() is a value-preserving deep copy, not an alias.
     assert snapshot.position.ptr != first.position.ptr
     assert torch.allclose(to_t(first.position), snapshot_pos, equal_nan=True)
 
-    # Change the per-env seeds and regenerate: the shared instance is overwritten...
     wp.copy(rng.seeds_warp, wp.array(np.arange(E) + 9999, dtype=wp.int32, device="cpu"))
     second = gen.generate(E)
     assert second is first
     assert not torch.allclose(to_t(second.position), snapshot_pos, equal_nan=True)
-    # ...but the earlier clone snapshot is untouched.
     assert torch.allclose(to_t(snapshot.position), snapshot_pos, equal_nan=True)
 
 
@@ -477,15 +472,12 @@ def _segments_properly_cross(a, b, c, d):
 
 
 def test_gate_width_flows_through_real_generator_without_crossing_bars():
-    # The gate_width collision path is only otherwise tested on hand-built sequences.
-    # Run a positive width end-to-end through a real generator and verify both the
-    # endpoint geometry and (independently) the non-crossing guarantee for valid envs.
     E, G, width = 6, 32, 0.03
-    cfg = GateGenConfig(
-        generator="checkpoint", gate_ordering="ccw", num_envs=E, max_gates=G,
+    spec = presets.gates(
+        generator="checkpoint", order="ccw", num_envs=E, max_gates=G,
         device="cpu", gate_radius=0.02, gate_width=width,
     )
-    gates = GateGenerator(cfg, _make_rng(E, seed=123)).generate(E)
+    gates = GateGenerator(spec, _make_rng(E, seed=123)).generate(E)
     pos = to_t(gates.position).view(E, G, 3)
     tan = to_t(gates.tangent).view(E, G, 3)
     left = to_t(gates.left).view(E, G, 3)
@@ -496,7 +488,6 @@ def test_gate_width_flows_through_real_generator_without_crossing_bars():
     assert valid.any(), "expected at least one valid env with gate_width > 0"
     for e in range(E):
         c = int(count[e])
-        # Planar left axis: the unit tangent rotated +90 deg about +z.
         nrm = torch.stack([-tan[e, :c, 1], tan[e, :c, 0],
                            torch.zeros(c)], dim=-1)
         assert torch.allclose(left[e, :c], pos[e, :c] + 0.5 * width * nrm, atol=1e-5)
@@ -510,7 +501,7 @@ def test_gate_width_flows_through_real_generator_without_crossing_bars():
 
 
 def test_gate_generator_rejects_rng_env_count_mismatch():
-    cfg = GateGenConfig(num_envs=4, device="cpu")
-    rng = PerEnvSeededRNG(seeds=0, num_envs=3, device="cpu")  # wrong env count
+    spec = presets.gates(num_envs=4, device="cpu")
+    rng = PerEnvSeededRNG(seeds=0, num_envs=3, device="cpu")
     with pytest.raises(ValueError, match="seeds"):
-        GateGenerator(cfg, rng)
+        GateGenerator(spec, rng)

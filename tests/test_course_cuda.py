@@ -12,22 +12,19 @@ import pytest
 pytestmark = pytest.mark.cuda
 
 import warp as wp  # noqa: E402
-from track_gen import TrackGenConfig  # noqa: E402
-from track_gen.course import Course, CourseConfig  # noqa: E402
+from track_gen import presets, tools  # noqa: E402
+from track_gen.course import Course  # noqa: E402
 
 DEV = "cuda:0"
 E = 8
 
 
-def _cfg(seeds=5):
-    return CourseConfig(mode="track",
-                        gen=TrackGenConfig(num_envs=E, device=DEV),
-                        seeds=seeds, collision="segments",
-                        checkpoint_spacing=0.6, max_checkpoints=64)
-
-
 def _bound_course(seeds=5):
-    course = Course(_cfg(seeds))
+    course = Course.track(
+        presets.track(num_envs=E, device=DEV),
+        seeds=seeds, collision="segments",
+        checkpoint_spacing=0.6, max_checkpoints=64,
+    )
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
     orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),
                       dtype=wp.quatf, device=DEV)
@@ -59,11 +56,11 @@ def test_heightfield_bake_joins_the_regeneration_graph():
     first cuda generate() the grid is captured, and a poisoned buffer is
     recomputed on the replayed regeneration (proving capture-safety)."""
     from track_gen.heightfield import HeightFieldBaker
-    cfg = CourseConfig(mode="track",
-                       gen=TrackGenConfig(num_envs=E, device=DEV),
-                       seeds=5, collision=None, heightfield_resolution=32,
-                       checkpoint_spacing=0.6, max_checkpoints=64)
-    course = Course(cfg)
+    course = Course.track(
+        presets.track(num_envs=E, device=DEV),
+        seeds=5, collision=None, extra=(tools.HeightFieldBake(32),),
+        checkpoint_spacing=0.6, max_checkpoints=64,
+    )
     course.bind(position=wp.zeros(E, dtype=wp.vec3f, device=DEV))
     course.generate()
     assert course.graph is not None
@@ -123,11 +120,11 @@ def test_user_captured_step_matches_eager_twin():
 def test_cuda_alias_device_binds_and_steps():
     """Regression: device='cuda' (the alias, not 'cuda:0') must construct,
     bind cuda:0 buffers, generate, and step without a device-mismatch raise."""
-    cfg = CourseConfig(mode="track",
-                       gen=TrackGenConfig(num_envs=E, device="cuda"),
-                       seeds=3, collision="segments",
-                       checkpoint_spacing=0.6, max_checkpoints=64)
-    course = Course(cfg)
+    course = Course.track(
+        presets.track(num_envs=E, device="cuda"),
+        seeds=3, collision="segments",
+        checkpoint_spacing=0.6, max_checkpoints=64,
+    )
     pos = wp.zeros(E, dtype=wp.vec3f, device="cuda:0")
     orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),
                       dtype=wp.quatf, device="cuda:0")

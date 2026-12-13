@@ -86,11 +86,10 @@ pytestmark = pytest.mark.cuda
 import warp as wp  # noqa: E402
 
 from tests import _legacy_gate_pr11 as gate_ref  # noqa: E402
+from tests._oracle.config import OracleConfig  # noqa: E402
 from track_gen import (  # noqa: E402
-    GateGenConfig,
     GateGenerator,
     PerEnvSeededRNG,
-    TrackGenConfig,
     TrackGenerator,
 )
 from tests._reference_generators import warp_pipeline  # noqa: E402
@@ -342,19 +341,48 @@ def _rng(seeds=SEEDS) -> PerEnvSeededRNG:
                                           device=DEV), num_envs=len(seeds), device=DEV)
 
 
-def _track_cfg(kw: dict) -> TrackGenConfig:
+_Z_KEYS = frozenset({"z_base", "z_min", "z_max", "z_max_step", "z_control_points",
+                     "z_noise_amplitude", "z_noise_harmonics"})
+_TRACK_CORE_KEYS = frozenset({"generator", "scale", "num_points", "n_max", "half_width",
+                              "on_invalid", "size", "generator_params", "checks"})
+_GATE_CORE_KEYS = frozenset({"generator", "scale", "max_gates", "min_gates", "gate_radius",
+                             "gate_width", "gate_solve_iters", "gate_align", "on_invalid",
+                             "size", "generator_params", "order"})
+
+
+def _track_cfg(kw: dict) -> OracleConfig:
     """Keep raw invalid rows for the scalar-kernel geometry comparisons."""
     kw = dict(kw)
     kw.setdefault("on_invalid", "keep")
-    return TrackGenConfig(device=DEV, num_envs=E, **kw)
+    return OracleConfig(device=DEV, num_envs=E, **kw)
+
+
+def _track_spec_from_kw(kw: dict):
+    kw = dict(kw)
+    kw.setdefault("on_invalid", "keep")
+    if "N_max" in kw:
+        kw["n_max"] = kw.pop("N_max")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    z_valid_grade = kw.pop("z_valid_grade", None)
+    core = {k: kw.pop(k) for k in list(kw) if k in _TRACK_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    if z_valid_grade is not None:
+        core["checks"] = (("default", {"z_valid_grade": z_valid_grade}),)
+    return presets.track(device=DEV, num_envs=E, **core)
 
 
 def _stage_track(kw: dict, sets=(), *, trace=None) -> "tuple[TrackGenerator, dict]":
-    """``TrackGenerator(TrackGenConfig(**kw))`` at :data:`SEEDS` (the built-in Stage,
+    """``TrackGenerator(presets.track(...))`` at :data:`SEEDS` (the built-in Stage,
     hence the twins), each ``(stage id, field, value)`` of ``sets`` written with
     ``StageParams.set`` (a scalar, or an ``[E]`` array), then one eager ``enqueue()``
     at epoch 0 (traced into ``trace`` when given). Returns ``(gen, snapshot)``."""
-    gen = TrackGenerator(_track_cfg(kw), _rng())
+    gen = TrackGenerator(_track_spec_from_kw(kw), _rng())
     keep = []
     for sid, field, value in sets:
         src = _dev(value) if isinstance(value, np.ndarray) else float(value)
@@ -827,11 +855,28 @@ _GATE_CASES = [(g, o, z) for g in _GATE_KNOBS for o in ("ccw", "raw")
                for z in _GATE_ELEVATIONS]
 
 
-def _gate_cfg(kw: dict) -> GateGenConfig:
+def _gate_cfg(kw: dict) -> gate_ref.RefGateConfig:
     """Keep raw invalid rows for the frozen gate-reference comparisons."""
     kw = dict(kw)
     kw.setdefault("on_invalid", "keep")
-    return GateGenConfig(num_envs=E, device=DEV, **kw)
+    return gate_ref.RefGateConfig(num_envs=E, device=DEV, **kw)
+
+
+def _gate_spec_from_kw(kw: dict):
+    kw = dict(kw)
+    kw.setdefault("on_invalid", "keep")
+    if "gate_ordering" in kw:
+        kw["order"] = kw.pop("gate_ordering")
+    z_profile = kw.pop("z_profile", None)
+    z_params = {k: kw.pop(k) for k in list(kw) if k in _Z_KEYS}
+    core = {k: kw.pop(k) for k in list(kw) if k in _GATE_CORE_KEYS}
+    if kw:
+        gp = dict(core.get("generator_params") or {})
+        gp.update(kw)
+        core["generator_params"] = gp
+    if z_profile is not None:
+        core["elevation"] = (z_profile, z_params) if z_params else z_profile
+    return presets.gates(num_envs=E, device=DEV, **core)
 
 
 def _gate_reference(kw: dict) -> dict:
@@ -847,7 +892,7 @@ def _gate_reference(kw: dict) -> dict:
                          ids=[f"{g}-{o}-{z}" for g, o, z in _GATE_CASES])
 def test_gate_generator_per_env_knobs_match_the_frozen_pr11_reference(gen_name, ordering,
                                                                       elev):
-    """A ``GateGenerator(GateGenConfig)`` on ``cuda:0``: at the default knobs its batch
+    """A ``GateGenerator(presets.gates(...))`` on ``cuda:0``: at the default knobs its batch
     equals the frozen PR11 reference (precondition, reported separately); then every
     dynamic knob of the gate generator (and of the elevation) is set per env (each knob
     its own permutation of four in-range values) and ``enqueue()``: env ``e`` equals
@@ -865,7 +910,7 @@ def test_gate_generator_per_env_knobs_match_the_frozen_pr11_reference(gen_name, 
             _declared("elevation", zkw["z_profile"], f)
     label = f"{gen_name}/{ordering}/{elev}"
 
-    gen = GateGenerator(_gate_cfg(base), _rng())
+    gen = GateGenerator(_gate_spec_from_kw(base), _rng())
     out = gen.enqueue()
     wp.synchronize()
     default_ref = _gate_reference(base)

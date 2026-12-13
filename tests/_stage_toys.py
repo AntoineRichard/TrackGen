@@ -113,10 +113,6 @@ class HillsParams(plugin.Params):
     waves: int = plugin.static(3, lo=1, doc="hills per loop")
     base: float = plugin.static(0.0, doc="baseline altitude")
 
-    @classmethod
-    def from_legacy(cls, cfg):
-        return cls(base=float(cfg.z_base))
-
 
 class SinusoidHills(plugin.Stage):
     kind = "elevation"

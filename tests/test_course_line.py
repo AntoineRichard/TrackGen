@@ -1,10 +1,11 @@
 import numpy as np
 import warp as wp
 
+from track_gen import presets
 from track_gen._kernels.course_line import CourseLine
 from track_gen._facades.gate_generator import GateGenerator
 from track_gen._kernels.rng_utils import PerEnvSeededRNG
-from track_gen._types import GateGenConfig, Layout
+from track_gen._types import Layout
 from track_gen.results import GateSequence
 
 E = 4
@@ -57,18 +58,18 @@ def test_n_lt_3_marks_invalid_zero_count():
     assert np.isnan(center).all()
 
 
-def _seq(**kw):
-    cfg = GateGenConfig(device="cpu", num_envs=E, gate_width=0.05, **kw)
+def _seq(elevation="flat"):
+    spec = presets.gates(device="cpu", num_envs=E, gate_width=0.05, elevation=elevation)
     rng = PerEnvSeededRNG(seeds=3, num_envs=E, device="cpu")
-    return GateGenerator(cfg, rng).generate(), cfg
+    return GateGenerator(spec, rng).generate(), spec
 
 
 def test_interpolates_gate_anchors():
-    seq, cfg = _seq(z_profile="random_walk", z_base=1.0, z_min=0.2,
-                    z_max=2.0, z_max_step=0.4)
+    seq, spec = _seq(elevation=("random_walk", {"z_base": 1.0, "z_min": 0.2,
+                                                "z_max": 2.0, "z_max_step": 0.4}))
     line = CourseLine(seq, samples_per_gate=8)
     line.refresh()
-    G, spg = int(cfg.max_gates), 8
+    G, spg = int(spec.batch.max_gates), 8
     n_max = G * spg
     ctr = line.centerline.center.numpy().reshape(E, n_max, 3)
     gp = seq.position.numpy().reshape(E, G, 3)
@@ -80,10 +81,10 @@ def test_interpolates_gate_anchors():
 
 
 def test_arclen_monotone_and_closed():
-    seq, cfg = _seq(z_profile="uniform", z_min=0.5, z_max=1.5)
+    seq, spec = _seq(elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
     line = CourseLine(seq, samples_per_gate=8)
     line.refresh()
-    n_max = int(cfg.max_gates) * 8
+    n_max = int(spec.batch.max_gates) * 8
     arc = line.centerline.arclen.numpy().reshape(E, n_max)
     length = line.centerline.length.numpy()
     cnt = line.centerline.count.numpy()
@@ -95,14 +96,12 @@ def test_arclen_monotone_and_closed():
 
 
 def test_refresh_tracks_regeneration():
-    seq, cfg = _seq(z_profile="uniform", z_min=0.5, z_max=1.5)
+    seq, spec = _seq(elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
     line = CourseLine(seq, samples_per_gate=4)
     line.refresh()
     before = line.centerline.center.numpy().copy()
-    # GateGenerator overwrites in place on regenerate; rerun + refresh
-    # (fresh rng advance via new seeds)
     rng2 = PerEnvSeededRNG(seeds=99, num_envs=E, device="cpu")
-    seq2 = GateGenerator(cfg, rng2).generate()
+    seq2 = GateGenerator(spec, rng2).generate()
     line2 = CourseLine(seq2, samples_per_gate=4)
     line2.refresh()
     assert not np.allclose(before, line2.centerline.center.numpy(), equal_nan=True)

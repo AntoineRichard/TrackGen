@@ -5,8 +5,6 @@ The historical filename identifies its coverage family; values use the current k
 """
 from __future__ import annotations
 
-from tests.tools._golden_config import keep_config
-
 import hashlib
 import json
 import platform
@@ -26,7 +24,7 @@ DEV = "cpu"
 E = 6
 STEPS = 40
 
-#: name -> (mode, CourseConfig keywords): the PR14 E8 variants plus the defaulted
+#: name -> (mode, kwargs): the PR14 E8 variants plus the defaulted
 #: capacities (the plan bound, 70 at spacing 0.5; the elevated readback).
 CASES = {
     "track[segments]": ("track", dict(collision="segments", checkpoint_spacing=0.5,
@@ -69,15 +67,15 @@ def _i32(a) -> "wp.array":
     return wp.array(np.asarray(a, np.int32), dtype=wp.int32, device=DEV)
 
 
-def _gen_cfg(mode: str):
-    from track_gen import GateGenConfig, TrackGenConfig
+def _gen_spec(mode: str):
+    from track_gen import presets
 
     if mode == "track":
-        return keep_config(TrackGenConfig, num_envs=E, device=DEV)
+        return presets.track(num_envs=E, device=DEV, on_invalid="keep")
     if mode == "track-elev":
-        return keep_config(TrackGenConfig, num_envs=E, device=DEV, z_profile="uniform", z_min=0.0,
-                              z_max=2.0)
-    return keep_config(GateGenConfig, num_envs=E, device=DEV, gate_width=0.3)
+        return presets.track(num_envs=E, device=DEV, on_invalid="keep",
+                             elevation=("uniform", {"z_min": 0.0, "z_max": 2.0}))
+    return presets.gates(num_envs=E, device=DEV, gate_width=0.3, on_invalid="keep")
 
 
 def _state(c) -> dict:
@@ -127,16 +125,6 @@ def _roles(c, extra=()):
     names = ["gen", "rng", "regen_mask", "regen_flag", "reset_all", "reseed"] + \
         [f"comp{i}" for i in range(len(c._components))] + \
         [f"x{i}" for i in range(len(extra))]
-    # The private inflation view now aliases the elevation's parameter arrays. Keep
-    # their original latch roles so that adding a second alias changes no trace digest.
-    gen = c.generator
-    dyn = getattr(getattr(getattr(gen, "_scratch", None), "inflate", None), "z_dyn", None)
-    if dyn:
-        pointers = {int(a.ptr) for a in dyn.values()}
-        for i, (_, work) in enumerate(gen._program._pairs):
-            if int(work.ptr) in pointers:
-                objs.insert(0, work)
-                names.insert(0, f"gen._program._pairs[{i}][1]")
     return buffers_of(*objs, root=names)
 
 
@@ -183,8 +171,8 @@ def _bind(c, B: int):
     return pos, None, [pos]
 
 
-def _positions(c, s: int) -> np.ndarray:
-    if c._cfg.mode == "track":
+def _positions(c, mode: str, s: int) -> np.ndarray:
+    if mode != "gates":
         pts, cnt = c.result.center, c.result.count
     else:
         pts, cnt = c.course_line.centerline.center, c.course_line.centerline.count
@@ -223,18 +211,56 @@ def _calls(s: int, seeds_arr) -> list:
     return calls
 
 
+def _build_course(mode: str, kw: dict):
+    from track_gen import PerEnvSeededRNG, tools
+    from track_gen.course import Course
+
+    spec = _gen_spec(mode)
+    rng = PerEnvSeededRNG(seeds=11, num_envs=E, device=DEV)
+    if mode != "gates":
+        col = kw.get("collision")
+        if col is not None and ("sdf_resolution" in kw or "max_boxes" in kw):
+            col = tools.BandCollision(
+                col,
+                sdf_resolution=kw.get("sdf_resolution", 256),
+                max_boxes=kw.get("max_boxes", 1),
+                size_hi=None,
+            )
+        extra = [tools.HeightFieldBake(kw["heightfield_resolution"], size_hi=None)] \
+            if "heightfield_resolution" in kw else []
+        return Course.track(
+            spec,
+            checkpoint_spacing=kw["checkpoint_spacing"],
+            collision=col,
+            max_checkpoints=kw.get("max_checkpoints"),
+            extra=extra,
+            seeds=rng,
+        )
+    if kw.get("frame_collision"):
+        col = tools.FrameCollision(kw["agent_radius"], kw["frame_thickness"],
+                                   kw["frame_depth"])
+    elif "post_radius" in kw:
+        col = tools.DiscCollision(kw["post_radius"], max_boxes=kw.get("max_boxes", 1)) \
+            if "max_boxes" in kw else kw["post_radius"]
+    else:
+        col = None
+    return Course.gates(
+        spec,
+        collision=col,
+        localize_window=kw.get("localize_window"),
+        seeds=rng,
+    )
+
+
 def run_case(name: str) -> "tuple[dict, dict]":
     """``(digests, topologies)`` of one case: ``digests`` = ``{"construct", "calls":
     {call: digest}, "state": [per-step digest], "final": {field: digest},
     "max_checkpoints"}``; ``topologies`` = ``call -> topology`` (diagnostics)."""
-    from track_gen.course import Course, CourseConfig
     from track_gen.testing import trace_launches
 
     mode, kw = CASES[name]
-    cfg = CourseConfig(mode="gates" if mode == "gates" else "track", gen=_gen_cfg(mode),
-                       seeds=11, **kw)
     with trace_launches() as tc:
-        c = Course(cfg)
+        c = _build_course(mode, kw)
     B = int(kw.get("max_boxes", 1))
     pos, bp, bound = _bind(c, B)
     c._g_m1 = _i32([1, 0, 1, 0, 0, 1])
@@ -246,7 +272,7 @@ def run_case(name: str) -> "tuple[dict, dict]":
     out = {"construct": d, "calls": {}, "state": [],
            "max_checkpoints": getattr(c.checkpoint_sampler, "max_checkpoints", None)}
     for s in range(STEPS):
-        x = _positions(c, s)
+        x = _positions(c, mode, s)
         wp.copy(pos, wp.array(x, dtype=wp.vec3f, device=DEV))
         if bp is not None:
             wp.copy(bp, wp.array(np.repeat(x, B, axis=0), dtype=wp.vec3f, device=DEV))

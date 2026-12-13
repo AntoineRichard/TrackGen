@@ -23,12 +23,12 @@ name                       defect                                failing check
 ``broken.no_valid``        never writes ``out_valid``            ``output.shape``
 ``broken.tiled``           ``wp.launch_tiled`` without           ``hot_path.stream``
                            ``stream=``
-``broken.assign``          ``out_centerline.assign(staging)``    ``hot_path.stream``
+``broken.assign``          ``xy.assign(staging)``                ``hot_path.stream``
 =========================  ====================================  ========================
 
 The first five are the ones the conformance spec names (:data:`FIVE`). Apart from its
 defect each one is :mod:`tests._plugin_toys`' ``toy.circle`` (a jittered circle of
-``num_points`` points per env, keyed by the env's seed), so every other check passes.
+``b.raw`` points per env, keyed by the env's seed), so every other check passes.
 
 :data:`EDGE` holds toys that look unusual but honour the contract, so every check must
 pass: ``edge.stadium`` (a loop closed by one of its two long straights),
@@ -42,10 +42,9 @@ import itertools
 
 import warp as wp
 
-from track_gen.exec import LaunchContext, resolve
-from track_gen.plugin import GeneratorSpec
+from track_gen.plugin import Stage
 
-_RADIUS = 0.6      # in units of config.scale, as toy.circle
+_RADIUS = 0.6      # in units of b.scale, as toy.circle
 
 
 @wp.func
@@ -218,100 +217,138 @@ def _circle_struct_k(seeds: wp.array(dtype=wp.int32), n: int, radius: float,
         valid[e] = 1
 
 
-def _alloc_none(config):
-    return None
+class _BaseToy(Stage):
+    kind = "generator"
+    output = "centerline"
+    writes = {"xy": "raw.xy", "valid": "gen.valid"}
+
+    @staticmethod
+    def _ports(b):
+        return (
+            b.write("xy", wp.vec2f, per="raw"),
+            b.write("valid", wp.int32),
+            b.E,
+            b.raw,
+            _RADIUS * float(b.scale),
+        )
 
 
-def _shape(config) -> "tuple[int, int, float]":
-    return int(config.num_envs), int(config.num_points), _RADIUS * float(config.scale)
+class BrokenHostSync(_BaseToy):
+    name = "broken.host_sync"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            if int(seeds.numpy().min()) < -2**31:      # the defect: a host readback
+                raise AssertionError("unreachable")
+            ctx.launch(_circle_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
-def host_sync_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                       ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    if int(seeds_wp.numpy().min()) < -2**31:      # the defect: a host readback
-        raise AssertionError("unreachable")
-    ctx.launch(_circle_k, (E, N), [seeds_wp, N, radius, out_centerline, out_valid_wp])
+class BrokenAlloc(_BaseToy):
+    name = "broken.alloc"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+
+        def enqueue(ctx):
+            staging = wp.empty(E * N, dtype=wp.vec2f, device=dev)  # the defect
+            ctx.launch(_circle_k, (E, N), [seeds, N, radius, staging, ok])
+            ctx.copy(xy, staging)
+        return enqueue
 
 
-def alloc_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                   ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    staging = wp.empty(E * N, dtype=wp.vec2f, device=str(config.device))  # the defect
-    ctx.launch(_circle_k, (E, N), [seeds_wp, N, radius, staging, out_valid_wp])
-    ctx.copy(out_centerline, staging)
+class BrokenNan(_BaseToy):
+    name = "broken.nan"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            ctx.launch(_circle_nan_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
-def nan_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                 ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_nan_k, (E, N), [seeds_wp, N, radius, out_centerline, out_valid_wp])
+class BrokenTopology(_BaseToy):
+    name = "broken.topology"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+        calls = itertools.count()
+
+        def enqueue(ctx):
+            extra = next(calls) % 2               # the defect: dims follow a counter
+            ctx.launch(_circle_flat_k, E * N + extra, [seeds, N, E * N, radius, xy, ok])
+        return enqueue
 
 
-class _Counter:
-    """Per-generator call counter (held in the scratch the spec allocates)."""
+class BrokenBatch(_BaseToy):
+    name = "broken.batch"
 
-    def __init__(self) -> None:
-        self.calls = itertools.count()
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
 
-
-def topology_alloc(config):
-    return _Counter()
-
-
-def topology_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                      ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    extra = next(scratch.calls) % 2               # the defect: dims follow a counter
-    ctx.launch(_circle_flat_k, E * N + extra,
-               [seeds_wp, N, E * N, radius, out_centerline, out_valid_wp])
+        def enqueue(ctx):
+            ctx.launch(_circle_neighbour_k, (E, N), [seeds, N, E, radius, xy, ok])
+        return enqueue
 
 
-def batch_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                   ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_neighbour_k, (E, N),
-               [seeds_wp, N, E, radius, out_centerline, out_valid_wp])
+class BrokenImplicitStream(_BaseToy):
+    name = "broken.implicit_stream"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+
+        def enqueue(ctx):
+            # the defect: bypasses ctx and omits stream=
+            wp.launch(_circle_k, dim=(E, N),
+                      inputs=[seeds, N, radius, xy, ok],
+                      device=dev)
+        return enqueue
 
 
-def implicit_stream_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch, *, ctx) -> None:
-    E, N, radius = _shape(config)
-    # the defect: bypasses ctx and omits stream=
-    wp.launch(_circle_k, dim=(E, N),
-              inputs=[seeds_wp, N, radius, out_centerline, out_valid_wp],
-              device=str(config.device))
+class BrokenStateful(_BaseToy):
+    name = "broken.stateful"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+        counter = wp.zeros(1, dtype=wp.int32, device=str(b.device))
+
+        def enqueue(ctx):
+            ctx.launch(_circle_offset_k, (E, N), [seeds, counter, N, radius, xy, ok])
+            ctx.launch(_bump_k, 1, [counter])     # hidden state, carried to the next call
+        return enqueue
 
 
-def stateful_alloc(config):
-    return wp.zeros(1, dtype=wp.int32, device=str(config.device))
+class BrokenConstant(_BaseToy):
+    name = "broken.constant"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+
+        def enqueue(ctx):
+            ctx.launch(_circle_constant_k, (E, N), [N, radius, xy, ok])
+        return enqueue
 
 
-def stateful_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                      ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_offset_k, (E, N),
-               [seeds_wp, scratch, N, radius, out_centerline, out_valid_wp])
-    ctx.launch(_bump_k, 1, [scratch])            # hidden state, carried to the next call
+class BrokenOpen(_BaseToy):
+    name = "broken.open"
 
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
 
-def constant_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                      ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_constant_k, (E, N), [N, radius, out_centerline, out_valid_wp])
-
-
-def open_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                  ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_half_circle_k, (E, N), [seeds_wp, N, radius, out_centerline, out_valid_wp])
+        def enqueue(ctx):
+            ctx.launch(_half_circle_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
 # the defect: staging buffers shared by every generator instance (allocated at
@@ -319,20 +356,21 @@ def open_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
 _SHARED: dict = {}
 
 
-def global_buffer_alloc(config):
-    key = (str(config.device), int(config.num_envs) * int(config.num_points))
-    if key not in _SHARED:
-        _SHARED[key] = wp.empty(key[1], dtype=wp.vec2f, device=key[0])
-    return None
+class BrokenGlobalBuffer(_BaseToy):
+    name = "broken.global_buffer"
 
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+        key = (dev, E * N)
+        if key not in _SHARED:
+            _SHARED[key] = wp.empty(E * N, dtype=wp.vec2f, device=dev)
+        staging = _SHARED[key]
 
-def global_buffer_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                           ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    staging = _SHARED[(str(config.device), E * N)]
-    ctx.launch(_circle_k, (E, N), [seeds_wp, N, radius, staging, out_valid_wp])
-    ctx.copy(out_centerline, staging)
+        def enqueue(ctx):
+            ctx.launch(_circle_k, (E, N), [seeds, N, radius, staging, ok])
+            ctx.copy(xy, staging)
+        return enqueue
 
 
 class _SharedStaging:
@@ -342,149 +380,138 @@ class _SharedStaging:
         self.buf = buf
 
 
-def shared_scratch_alloc(config):
-    key = ("scratch", str(config.device), int(config.num_envs) * int(config.num_points))
-    if key not in _SHARED:
-        _SHARED[key] = wp.empty(key[2], dtype=wp.vec2f, device=key[1])
-    return _SharedStaging(_SHARED[key])          # the defect: the buffer is shared
+class BrokenSharedScratch(_BaseToy):
+    name = "broken.shared_scratch"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+        key = ("scratch", dev, E * N)
+        if key not in _SHARED:
+            _SHARED[key] = wp.empty(E * N, dtype=wp.vec2f, device=dev)
+        scratch = _SharedStaging(_SHARED[key])   # the defect: the buffer is shared
+
+        def enqueue(ctx):
+            ctx.launch(_circle_k, (E, N), [seeds, N, radius, scratch.buf, ok])
+            ctx.copy(xy, scratch.buf)
+        return enqueue
 
 
-def shared_scratch_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                            ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_k, (E, N), [seeds_wp, N, radius, scratch.buf, out_valid_wp])
-    ctx.copy(out_centerline, scratch.buf)
+class BrokenUnwritten(_BaseToy):
+    name = "broken.unwritten"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            ctx.launch(_circle_short_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
-def unwritten_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                       ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_short_k, (E, N), [seeds_wp, N, radius, out_centerline, out_valid_wp])
+class BrokenNoValid(_BaseToy):
+    name = "broken.no_valid"
+
+    def build(self, b, p):
+        xy, _ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            ctx.launch(_circle_points_k, (E, N), [seeds, N, radius, xy])
+        return enqueue
 
 
-def no_valid_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                      ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_points_k, (E, N), [seeds_wp, N, radius, out_centerline])
+class BrokenTiled(_BaseToy):
+    name = "broken.tiled"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+
+        def enqueue(ctx):
+            # the defect: a tiled launch without stream= (lands on Warp's current stream)
+            wp.launch_tiled(_circle_tiled_k, dim=[E * N], block_dim=1,
+                            inputs=[seeds, N, radius, xy, ok],
+                            device=dev)
+        return enqueue
 
 
-def tiled_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                   ctx: "LaunchContext | None" = None) -> None:
-    E, N, radius = _shape(config)
-    # the defect: a tiled launch without stream= (it lands on Warp's current stream)
-    wp.launch_tiled(_circle_tiled_k, dim=[E * N], block_dim=1,
-                    inputs=[seeds_wp, N, radius, out_centerline, out_valid_wp],
-                    device=str(config.device))
+class BrokenAssign(_BaseToy):
+    name = "broken.assign"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+        staging = wp.empty(E * N, dtype=wp.vec2f, device=dev)
+
+        def enqueue(ctx):
+            ctx.launch(_circle_k, (E, N), [seeds, N, radius, staging, ok])
+            xy.assign(staging)            # the defect: a copy on Warp's current stream
+        return enqueue
 
 
-def staging_alloc(config):
-    return wp.empty(int(config.num_envs) * int(config.num_points), dtype=wp.vec2f,
-                    device=str(config.device))
+class EdgeStadium(_BaseToy):
+    name = "edge.stadium"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            ctx.launch(_stadium_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
-def assign_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                    ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_k, (E, N), [seeds_wp, N, radius, scratch, out_valid_wp])
-    out_centerline.assign(scratch)        # the defect: a copy on Warp's current stream
+class EdgeRejecting(_BaseToy):
+    name = "edge.rejecting"
+
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds = b.seed
+
+        def enqueue(ctx):
+            ctx.launch(_circle_rejecting_k, (E, N), [seeds, N, radius, xy, ok])
+        return enqueue
 
 
-def stadium_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                     ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_stadium_k, (E, N), [seeds_wp, N, radius, out_centerline, out_valid_wp])
+class EdgeStructScratch(_BaseToy):
+    name = "edge.struct_scratch"
 
+    def build(self, b, p):
+        xy, ok, E, N, radius = self._ports(b)
+        seeds, dev = b.seed, str(b.device)
+        staging = _Staging()
+        staging.xy = wp.empty(E * N, dtype=wp.vec2f, device=dev)
 
-def rejecting_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                       ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_rejecting_k, (E, N),
-               [seeds_wp, N, radius, out_centerline, out_valid_wp])
-
-
-def struct_scratch_alloc(config):
-    staging = _Staging()
-    staging.xy = staging_alloc(config)
-    return staging
-
-
-def struct_scratch_generate(seeds_wp, config, out_centerline, out_valid_wp, scratch,
-                            ctx: "LaunchContext | None" = None) -> None:
-    ctx = resolve(ctx, str(config.device))
-    E, N, radius = _shape(config)
-    ctx.launch(_circle_struct_k, (E, N), [seeds_wp, N, radius, scratch, out_valid_wp])
-    ctx.copy(out_centerline, scratch.xy)
+        def enqueue(ctx):
+            ctx.launch(_circle_struct_k, (E, N), [seeds, N, radius, staging, ok])
+            ctx.copy(xy, staging.xy)
+        return enqueue
 
 
 BROKEN = {
-    "broken.host_sync": (GeneratorSpec(name="broken.host_sync", alloc_scratch=_alloc_none,
-                                       generate=host_sync_generate),
-                         "hot_path.host_sync"),
-    "broken.alloc": (GeneratorSpec(name="broken.alloc", alloc_scratch=_alloc_none,
-                                   generate=alloc_generate),
-                     "hot_path.allocation"),
-    "broken.nan": (GeneratorSpec(name="broken.nan", alloc_scratch=_alloc_none,
-                                 generate=nan_generate),
-                   "output.finite"),
-    "broken.topology": (GeneratorSpec(name="broken.topology", alloc_scratch=topology_alloc,
-                                      generate=topology_generate),
-                        "hot_path.topology"),
-    "broken.batch": (GeneratorSpec(name="broken.batch", alloc_scratch=_alloc_none,
-                                   generate=batch_generate),
-                     "batch_independence"),
-    "broken.implicit_stream": (GeneratorSpec(name="broken.implicit_stream",
-                                           alloc_scratch=_alloc_none,
-                                           generate=implicit_stream_generate),
-                             "hot_path.stream"),
-    "broken.stateful": (GeneratorSpec(name="broken.stateful", alloc_scratch=stateful_alloc,
-                                      generate=stateful_generate),
-                        "statelessness"),
-    "broken.constant": (GeneratorSpec(name="broken.constant", alloc_scratch=_alloc_none,
-                                      generate=constant_generate),
-                        "diversity"),
-    "broken.open": (GeneratorSpec(name="broken.open", alloc_scratch=_alloc_none,
-                                  generate=open_generate),
-                    "output.closed"),
-    "broken.global_buffer": (GeneratorSpec(name="broken.global_buffer",
-                                           alloc_scratch=global_buffer_alloc,
-                                           generate=global_buffer_generate,
-                                           ),
-                             "hot_path.buffers"),
-    "broken.shared_scratch": (GeneratorSpec(name="broken.shared_scratch",
-                                            alloc_scratch=shared_scratch_alloc,
-                                            generate=shared_scratch_generate,
-                                            ),
-                              "hot_path.buffers"),
-    "broken.unwritten": (GeneratorSpec(name="broken.unwritten", alloc_scratch=_alloc_none,
-                                       generate=unwritten_generate),
-                         "output.finite"),
-    "broken.no_valid": (GeneratorSpec(name="broken.no_valid", alloc_scratch=_alloc_none,
-                                      generate=no_valid_generate),
-                        "output.shape"),
-    "broken.tiled": (GeneratorSpec(name="broken.tiled", alloc_scratch=_alloc_none,
-                                   generate=tiled_generate),
-                     "hot_path.stream"),
-    "broken.assign": (GeneratorSpec(name="broken.assign", alloc_scratch=staging_alloc,
-                                    generate=assign_generate),
-                      "hot_path.stream"),
+    "broken.host_sync": (BrokenHostSync, "hot_path.host_sync"),
+    "broken.alloc": (BrokenAlloc, "hot_path.allocation"),
+    "broken.nan": (BrokenNan, "output.finite"),
+    "broken.topology": (BrokenTopology, "hot_path.topology"),
+    "broken.batch": (BrokenBatch, "batch_independence"),
+    "broken.implicit_stream": (BrokenImplicitStream, "hot_path.stream"),
+    "broken.stateful": (BrokenStateful, "statelessness"),
+    "broken.constant": (BrokenConstant, "diversity"),
+    "broken.open": (BrokenOpen, "output.closed"),
+    "broken.global_buffer": (BrokenGlobalBuffer, "hot_path.buffers"),
+    "broken.shared_scratch": (BrokenSharedScratch, "hot_path.buffers"),
+    "broken.unwritten": (BrokenUnwritten, "output.finite"),
+    "broken.no_valid": (BrokenNoValid, "output.shape"),
+    "broken.tiled": (BrokenTiled, "hot_path.stream"),
+    "broken.assign": (BrokenAssign, "hot_path.stream"),
 }
 
 #: Toys that look unusual but honour the contract: every check passes.
 EDGE = {
-    "edge.stadium": GeneratorSpec(name="edge.stadium", alloc_scratch=_alloc_none,
-                                  generate=stadium_generate),
-    "edge.rejecting": GeneratorSpec(name="edge.rejecting", alloc_scratch=_alloc_none,
-                                    generate=rejecting_generate),
-    "edge.struct_scratch": GeneratorSpec(name="edge.struct_scratch",
-                                         alloc_scratch=struct_scratch_alloc,
-                                         generate=struct_scratch_generate,
-                                         ),
+    "edge.stadium": EdgeStadium,
+    "edge.rejecting": EdgeRejecting,
+    "edge.struct_scratch": EdgeStructScratch,
 }
 
 #: The five toys the conformance spec names (the others are extras).
@@ -494,7 +521,7 @@ FIVE = ("broken.host_sync", "broken.alloc", "broken.nan", "broken.topology",
 
 def register_broken(reg) -> None:
     """Register every broken toy and every edge toy (a plugin ``register(reg)``)."""
-    for spec, _ in BROKEN.values():
-        reg.add(spec)
-    for spec in EDGE.values():
-        reg.add(spec)
+    for stage_cls, _ in BROKEN.values():
+        reg.add(stage_cls)
+    for stage_cls in EDGE.values():
+        reg.add(stage_cls)

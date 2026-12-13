@@ -4,13 +4,14 @@ def test_full_public_api_is_reexported():
     for name in (
         "PerEnvSeededRNG",
         "TrackGenerator",
-        "TrackGenConfig",
         "Track",
         "GateGenerator",
-        "GateGenConfig",
         "GateSequence",
+        "presets",
     ):
         assert hasattr(track_gen, name), f"track_gen.{name} is not exported"
+    for removed in ("TrackGenConfig", "GateGenConfig", "CourseConfig", "GeneratorSpec"):
+        assert not hasattr(track_gen, removed), f"track_gen.{removed} must be removed"
 
 
 def test_generate_tracks_warp_is_removed():
