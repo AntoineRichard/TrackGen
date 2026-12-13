@@ -107,8 +107,8 @@ def test_config_gate_shape_equals_preset():
 def test_config_validation():
     gcfg = GateGenConfig(num_envs=E, device=DEV, gate_width=0.9)
     with pytest.raises(ValueError, match="gate_shape"):
-        CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV), checkpoint_spacing=0.5,
-                     gate_shape=SquareFrame())
+        CourseConfig(mode="track", gen=TrackGenConfig(num_envs=E, device=DEV),
+                     checkpoint_spacing=0.5, gate_shape=SquareFrame())
     with pytest.raises(ValueError, match="agent_radius"):
         CourseConfig(mode="gates", gen=gcfg, gate_shape=SquareFrame())
     with pytest.raises(ValueError, match="post_radius"):
@@ -116,9 +116,6 @@ def test_config_validation():
                      post_radius=0.1)
     with pytest.raises(ValueError, match="agent_radius"):
         CourseConfig(mode="gates", gen=gcfg, agent_radius=0.05)
-    with pytest.raises(ValueError, match="frame_collision"):
-        CourseConfig(mode="gates", gen=gcfg, gate_shape=SquareFrame(), agent_radius=0.05,
-                     frame_collision=True, frame_thickness=0.05, frame_depth=0.05)
     with pytest.raises(TypeError, match="gate_shape: shape must be a GateShape"):
         CourseConfig(mode="gates", gen=gcfg, gate_shape="square", agent_radius=0.05)
     with pytest.raises(ValueError, match="gate_shape: invalid SquareFrame.*border"):
@@ -131,9 +128,9 @@ def test_component_validation():
         tools.GateCollision("square", 0.05)
     with pytest.raises(ValueError, match="GateCollision: invalid RoundFrame"):
         tools.GateCollision(RoundFrame(depth=0.0), 0.05)
-    with pytest.raises(ValueError, match="radius"):
+    with pytest.raises(ValueError, match="GateCollision: radius"):
         tools.GateCollision(SquareFrame(), 0.0)
-    with pytest.raises(ValueError, match="window"):
+    with pytest.raises(ValueError, match="GateCollision: window"):
         tools.GateCollision(SquareFrame(), 0.05, window=0)
     with pytest.raises(TypeError, match="Progress: shape must be a GateShape"):
         tools.Progress(shape="round")

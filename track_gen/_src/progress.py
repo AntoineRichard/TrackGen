@@ -501,7 +501,7 @@ class ProgressTracker:
 
         Exposes the tracker's live ``_next`` buffer (updated in place by every
         ``update()``) for consumers that window their queries around the
-        current target checkpoint (e.g. ``FrameChecker.bind_window``). Do NOT
+        current target checkpoint (e.g. ``GateSDFChecker.bind_window``). Do NOT
         mutate — the tracker owns this state.
         """
         return self._next

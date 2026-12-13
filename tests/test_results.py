@@ -36,7 +36,7 @@ from track_gen.testing.capture import result_arrays
 from track_gen.testing.contract import hot_path_guard
 from track_gen.testing.trace import trace_launches
 
-from track_gen._src.collision_frames import FrameChecker  # noqa: E402
+from track_gen.collision import GateSDFChecker, SquareFrame  # noqa: E402
 
 DEV = "cpu"
 E = 4
@@ -235,7 +235,7 @@ _TRACK_CONSUMERS = {
 }
 _GATE_CONSUMERS = {
     "CourseLine": (lambda g: CourseLine(g), ("position", "count", "valid", "generation")),
-    "FrameChecker": (lambda g: FrameChecker(g, E, 0.05, 0.01, 0.01),
+    "GateSDFChecker": (lambda g: GateSDFChecker(g, E, SquareFrame(0.01, 0.01), 0.05),
                      ("position", "orientation", "half_size", "count", "valid")),
     "CheckpointSet.from_gates": (lambda g: CheckpointSet.from_gates(g),
                                  ("position", "left", "right", "forward", "half_size",
@@ -280,10 +280,10 @@ def test_a_utility_accepts_a_mismatch_in_a_field_it_does_not_read(track, consume
     make(bad)                                             # ... but not where it reads
 
 
-def test_frame_checker_cross_checks_num_envs(gates):
-    with pytest.raises(ValueError, match=r"FrameChecker: num_envs=3, but the gates hold 4 "
-                                         r"envs"):
-        FrameChecker(gates, 3, 0.05, 0.01, 0.01)
+def test_gate_sdf_checker_cross_checks_num_envs(gates):
+    with pytest.raises(ValueError, match=r"GateSDFChecker: num_envs=3, but the gates hold "
+                                         r"4 envs"):
+        GateSDFChecker(gates, 3, SquareFrame(0.01, 0.01), 0.05)
 
 
 # ---------------------------------------------------------------------------------------
@@ -959,7 +959,7 @@ def test_every_track_utility_refuses_an_open_source(track, consumer):
         make(_opened(track))
 
 
-@pytest.mark.parametrize("consumer", ["CourseLine", "FrameChecker"])
+@pytest.mark.parametrize("consumer", ["CourseLine", "GateSDFChecker"])
 def test_gate_utilities_refuse_an_open_source(gates, consumer):
     make, _ = _GATE_CONSUMERS[consumer]
     with pytest.raises(ValueError, match=rf"^{consumer} supports closed loops only"):
@@ -968,7 +968,7 @@ def test_gate_utilities_refuse_an_open_source(gates, consumer):
 
 def test_components_declare_their_topology():
     for cls in (CollisionChecker, PropSampler, CheckpointSampler, HeightFieldBaker,
-                TrackLocalizer, CourseLine, FrameChecker):
+                TrackLocalizer, CourseLine, GateSDFChecker):
         assert cls.topology == "closed", cls
 
 

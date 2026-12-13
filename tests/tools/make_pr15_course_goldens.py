@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 import warp as wp
 
+from track_gen.collision import SquareFrame
+
 GOLDEN = Path(__file__).resolve().parents[1] / "goldens" / "pr15_course.json"
 #: The platform-independent entry: the launch digests of every case.
 TOPOLOGY = "topology"
@@ -43,8 +45,8 @@ CASES = {
                                                     checkpoint_spacing=0.5)),
     "gates[posts]": ("gates", dict(post_radius=0.03, localize_window=3)),
     "gates[posts,2 boxes]": ("gates", dict(post_radius=0.03, max_boxes=2)),
-    "gates[frames]": ("gates", dict(frame_collision=True, agent_radius=0.05,
-                                    frame_thickness=0.02, frame_depth=0.02)),
+    "gates[gate_sdf]": ("gates", dict(gate_shape=SquareFrame(0.02, 0.02),
+                                      agent_radius=0.05)),
     "gates[none]": ("gates", dict()),
 }
 

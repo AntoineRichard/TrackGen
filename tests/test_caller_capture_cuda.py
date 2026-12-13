@@ -41,14 +41,14 @@ from track_gen.plugin import CaptureClass, GeneratorSpec, registry  # noqa: E402
 from track_gen._src import warp_pipeline  # noqa: E402
 from track_gen._src.gate_generator import GateGenerator  # noqa: E402
 from track_gen._src.track_generator import TrackGenerator  # noqa: E402
-from track_gen.collision import RoundFrame  # noqa: E402
+from track_gen.collision import RoundFrame, SquareFrame  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 
 DEV = "cuda:0"
 E = 8
 _KINDS = ("track", "gate")
-_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames",
+_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-gate_sdf",
                     "gates-shape")
 
 
@@ -561,15 +561,15 @@ def _course_cfg(variant: str, seeds) -> CourseConfig:
     if variant == "gates-shape":   # GateCollision + shaped Progress (RoundFrame)
         return CourseConfig(mode="gates", gen=gcfg, seeds=seeds,
                             gate_shape=RoundFrame(border=0.05), agent_radius=0.05)
-    assert variant == "gates-frames", variant
-    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds, frame_collision=True,
-                        agent_radius=0.05, frame_thickness=0.05, frame_depth=0.05)
+    assert variant == "gates-gate_sdf", variant
+    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds,
+                        gate_shape=SquareFrame(0.05, 0.05), agent_radius=0.05)
 
 
 def _bound_course(variant: str, seeds=5):
     course = Course(_course_cfg(variant, seeds))
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
-    if variant in ("gates-frames", "gates-shape"):
+    if variant in ("gates-gate_sdf", "gates-shape"):
         course.bind(pos)
     else:
         orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),

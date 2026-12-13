@@ -33,6 +33,7 @@ from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenCon
 from track_gen._src import course as course_mod
 from track_gen._src import runtime, warp_pipeline
 from track_gen.plugin import CaptureClass, Stage, GeneratorSpec, registry
+from track_gen.collision import SquareFrame
 from track_gen.course import Course, CourseConfig
 from track_gen.exec import (
     CaptureError,
@@ -917,8 +918,8 @@ def _assert_course_same(a: Course, b: Course) -> None:
     ("track", dict(collision="segments")),
     ("track", dict(collision="sdf", sdf_resolution=16, heightfield_resolution=16)),
     ("gates", dict(post_radius=0.02)),
-    ("gates", dict(post_radius=0.0, frame_collision=True, agent_radius=0.05,
-                   frame_thickness=0.02, frame_depth=0.02)),
+    ("gates", dict(post_radius=0.0, gate_shape=SquareFrame(0.02, 0.02),
+                   agent_radius=0.05)),
 ])
 def test_course_subtools_exist_right_after_construction(mode, kw):
     c = _course(mode, **kw)

@@ -182,20 +182,20 @@ def collect_cases():
     for i, x in enumerate((.5,.375,.3)):
         discs.append(dict(position=[x,0], radius=.125, half_extents=[.25,.12],
                           hit=int(contact.hit.numpy()[i]), depth=float(contact.depth.numpy()[i])))
-    # FrameChecker is the implementation wrapped by public tools.FrameCollision.
-    from track_gen._src.collision_frames import FrameChecker
+    # GateSDFChecker is the implementation wrapped by public tools.GateCollision.
+    from track_gen.collision import GateSDFChecker, SquareFrame
     seq = SimpleNamespace(position=_array([[0,0,0]], wp.vec3f),
                           orientation=_array([[0,0,0,1]], wp.quatf),
                           half_size=_array([1.], wp.float32),
                           count=_array([1], wp.int32), valid=_array([1], wp.int32),
                           layout=Layout(1,1,"cpu"))
-    checker = FrameChecker(seq, 1, radius=.1, frame_thickness=.1, frame_depth=.1, window=1)
+    checker = GateSDFChecker(seq, 1, SquareFrame(.1, .1), radius=.1, window=1)
     checker.bind_window(_array([0], wp.int32))
-    frames = []
+    gate_sdf = []
     for p in ([0,0,0], [0,1.05,0], [0,0,1.05]):
         checker.bind_inputs(_array([p], wp.vec3f))
         contact = checker.query()
-        frames.append(dict(position=p, hit=int(contact.hit.numpy()[0]),
+        gate_sdf.append(dict(position=p, hit=int(contact.hit.numpy()[0]),
                            depth=float(contact.depth.numpy()[0])))
     assert validity[0]["valid"] == 1 and validity[-1]["fail_mask"] & 128
     assert [p["crossings"] for p in predicates] == [1,0,0]
@@ -203,7 +203,7 @@ def collect_cases():
     assert footprints[1]["contact"]["distance"] == 0.
     assert [p["contact"]["oob"] for p in sdf] == [1,0,1]
     return dict(validity=validity, predicates=predicates, footprints=footprints,
-                sdf=sdf, discs=discs, frames=frames)
+                sdf=sdf, discs=discs, gate_sdf=gate_sdf)
 
 
 def _axes(ax):
@@ -334,7 +334,7 @@ def render(cases, out_dir):
     ax=axs[1]
     for x,y,w,h in [(-1.1,-1.1,.1,2.2),(1.,-1.1,.1,2.2),(-1.1,-1.1,2.2,.1),(-1.1,1.,2.2,.1)]:
         ax.add_patch(Rectangle((x,y),w,h,facecolor=BLUE))
-    for row in cases["frames"]:
+    for row in cases["gate_sdf"]:
         y,z=row["position"][1:]
         ax.add_patch(Circle((y,z),.1,facecolor=RED if row["hit"] else GREEN,alpha=.45))
         ax.text(y+.13,z-.12,f"hit={row['hit']}, depth={row['depth']:.2f}",fontsize=8)

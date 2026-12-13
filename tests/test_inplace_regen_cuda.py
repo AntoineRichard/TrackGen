@@ -47,6 +47,7 @@ import warp as wp  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig  # noqa: E402
 from track_gen._src.gate_generator import GateGenerator  # noqa: E402
 from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen.collision import SquareFrame  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.exec import _compat as tg_compat  # noqa: E402
 
@@ -54,7 +55,7 @@ DEV = "cuda:0"
 E = 8
 _KINDS = ("track", "gate")
 _GEOMETRY = {"track": "center", "gate": "position"}
-_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames")
+_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-gate_sdf")
 
 _ZERO = np.zeros(E, np.int32)
 # Mixed mask: neighbours differ, so a write that leaks across an env boundary shows up.
@@ -503,17 +504,17 @@ def _course_cfg(variant: str, seeds) -> CourseConfig:
                             gen=GateGenConfig(num_envs=E, device=DEV, gate_width=0.2,
                                               scale=3.0, **kw),
                             seeds=seeds, post_radius=0.02)
-    assert variant == "gates-frames", variant
+    assert variant == "gates-gate_sdf", variant
     gcfg = GateGenConfig(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
                          z_profile="uniform", z_min=0.5, z_max=1.5)
-    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds, frame_collision=True,
-                        agent_radius=0.05, frame_thickness=0.05, frame_depth=0.05)
+    return CourseConfig(mode="gates", gen=gcfg, seeds=seeds,
+                        gate_shape=SquareFrame(0.05, 0.05), agent_radius=0.05)
 
 
 def _bound_course(variant: str, seeds=5):
     course = Course(_course_cfg(variant, seeds))
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
-    if variant == "gates-frames":
+    if variant == "gates-gate_sdf":
         course.bind(pos)
     else:
         orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),

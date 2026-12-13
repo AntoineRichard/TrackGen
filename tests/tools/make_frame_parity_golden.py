@@ -13,7 +13,11 @@ with the gate arrays, positions and ``next_cp`` to ``tests/goldens/frame_parity_
 
 No sample is excluded: the 0.3 hits are compared exactly against the new checker.
 
-Run: ``.venv/bin/python -m tests.tools.make_frame_parity_golden``.
+Run: ``.venv/bin/python -m tests.tools.make_frame_parity_golden``. ``FrameChecker`` was
+removed in 0.4, so this needs the 0.3 tree to re-run: restore it first (for example
+``git checkout v0.3.0 -- track_gen/_src/collision_frames.py``) and drop it again after.
+The import lives inside ``main()``, so importing this module (and test collection) never
+needs it.
 """
 from __future__ import annotations
 

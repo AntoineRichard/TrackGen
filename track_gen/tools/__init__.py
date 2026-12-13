@@ -29,7 +29,7 @@ synchronize, so a ``Course`` (or your sim loop) can record them into a CUDA grap
 
 The built-in adapters each wrap one 0.x utility (``adapter.utility``; the legacy classes
 keep every name): :class:`BandCollision` (``CollisionChecker``), :class:`DiscCollision`
-(``DiscChecker``), :class:`FrameCollision` (``FrameChecker``), :class:`GateCollision`
+(``DiscChecker``), :class:`GateCollision`
 (``GateSDFChecker``), :class:`Props`
 (``PropSampler``), :class:`Checkpoints` (``CheckpointSampler``),
 :class:`GateCheckpoints` (``CheckpointSet.from_gates``), :class:`Progress`
@@ -39,8 +39,8 @@ keep every name): :class:`BandCollision` (``CollisionChecker``), :class:`DiscCol
 checks a component (yours or a built-in) against the contract.
 """
 from ._adapters import (BandCollision, CenterlineFromGates, Checkpoints, DiscCollision,
-                        FrameCollision, GateCheckpoints, GateCollision, HeightFieldBake,
-                        Localizer, Progress, Props)
+                        GateCheckpoints, GateCollision, HeightFieldBake, Localizer, Progress,
+                        Props)
 from ._component import Component, ComponentContext, InputSpec
 
 __all__ = [
@@ -50,7 +50,6 @@ __all__ = [
     "Component",
     "ComponentContext",
     "DiscCollision",
-    "FrameCollision",
     "GateCheckpoints",
     "GateCollision",
     "HeightFieldBake",

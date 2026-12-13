@@ -33,7 +33,7 @@ and the shipped CPU suites; the CPU lane only collects this module):
    heightfield, the DEFAULT ``max_checkpoints``: the plan bound, 58 at spacing 0.6),
    track with two envs driven invalid (size 8: truncation; the sentinel table checked
    after every replay on every env invalid at that step, which the done rule gives a
-   new course), gates with posts + a warm localizer, gates with frames.
+   new course), gates with posts + a warm localizer, gates with an SDF gate shape.
 3. **Invalid-env sentinels under capture** (an invalid env reads exactly like a poisoned
    one): every utility built on K (half the envs failed by the commit's own kernel at
    ``poison=0``: geometry kept, ``valid = 0``) and on P (the same envs committed at
@@ -90,7 +90,7 @@ from tests import _component_toys as _toys  # noqa: E402
 from tests._pr14_base_kernels import BASE_KERNELS as _BASE  # noqa: E402
 from tests._results_helpers import MinimalCenterline  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig, tools  # noqa: E402
-from track_gen._src.collision_frames import FrameChecker  # noqa: E402
+from track_gen.collision import GateSDFChecker, SquareFrame  # noqa: E402
 from track_gen._src.collision_sdf import _box_query_sdf_k  # noqa: E402
 from track_gen._src.course_line import CourseLine, _line_frames_k  # noqa: E402
 from track_gen._src.gate_generator import GateGenerator  # noqa: E402
@@ -748,7 +748,7 @@ def test_curvature_and_speed_profile_match_the_base_kernels_for_valid_envs(z):
 # ---------------------------------------------------------------------------------------
 
 _RL_STEPS = 200
-_TWIN_VARIANTS = ("track", "track-invalid", "gates-posts", "gates-frames")
+_TWIN_VARIANTS = ("track", "track-invalid", "gates-posts", "gates-gate_sdf")
 #: The envs the track-invalid variant drives at size 8 (truncated: invalid, but for a
 #: rare regeneration that fits).
 _INVALID_ENVS = (2, 5)
@@ -772,11 +772,11 @@ def _twin_cfg(variant: str, seeds: int = 5) -> CourseConfig:
     if variant == "gates-posts":
         return CourseConfig(mode="gates", gen=GateGenConfig(**gcfg), seeds=seeds,
                             post_radius=0.02, localize_window=4)
-    assert variant == "gates-frames", variant
+    assert variant == "gates-gate_sdf", variant
     gcfg.update(z_profile="uniform", z_min=0.5, z_max=1.5)
     return CourseConfig(mode="gates", gen=GateGenConfig(**gcfg), seeds=seeds,
-                        frame_collision=True, agent_radius=0.05, frame_thickness=0.05,
-                        frame_depth=0.05, localize_window=4)
+                        gate_shape=SquareFrame(0.05, 0.05), agent_radius=0.05,
+                        localize_window=4)
 
 
 def _twin_course(variant: str) -> Course:
@@ -798,7 +798,7 @@ class _Agents:
 
     def __init__(self, course: Course, variant: str) -> None:
         mode = "track" if variant.startswith("track") else "gates"
-        self.frames = variant == "gates-frames"
+        self.gate_sdf = variant == "gates-gate_sdf"
         self.line = course.result if mode == "track" else course.course_line.centerline
         self.n_max = int(self.line.center.shape[0]) // E
         # Below one checkpoint spacing per step (track: ~10 samples between checkpoints
@@ -819,7 +819,7 @@ class _Agents:
         wp.synchronize()   # uploads ran on Warp's current stream; moves may use another
 
     def bind(self, course: Course) -> None:
-        if self.frames:
+        if self.gate_sdf:
             course.bind(self.pos)
         else:
             course.bind(position=self.pos, orientation=self.orient, half_extents=self.he)
@@ -1141,10 +1141,9 @@ class _GateUtilities:
                                  orientation=inp.orient, half_extents=inp.he)
         self.cps = CheckpointSet.from_gates(src)
         self.tracker = ProgressTracker(self.cps, position=inp.pos)
-        self.frames = FrameChecker(src, E, radius=0.05, frame_thickness=0.02,
-                                   frame_depth=0.02)
-        self.frames.bind_inputs(inp.pos)
-        self.frames.bind_window(self.tracker.result.next_checkpoint)
+        self.gate_sdf = GateSDFChecker(src, E, SquareFrame(0.02, 0.02), radius=0.05)
+        self.gate_sdf.bind_inputs(inp.pos)
+        self.gate_sdf.bind_window(self.tracker.result.next_checkpoint)
         self.line.refresh()
         wp.synchronize()
         self.loc = TrackLocalizer(self.line.centerline, warm_window=2, position=inp.pos)
@@ -1153,14 +1152,14 @@ class _GateUtilities:
         self.line.refresh(ctx=ctx)
         self.discs.query(ctx=ctx)
         self.tracker.update(ctx=ctx)
-        self.frames.query(ctx=ctx)
+        self.gate_sdf.query(ctx=ctx)
         self.loc.query(ctx=ctx)
 
     def written(self) -> dict:
         return {**_arrays(self.line.centerline, "line"),
                 **_arrays(self.discs.result, "discs"),
                 **_arrays(self.tracker.result, "events"),
-                **_arrays(self.frames.result, "frames"),
+                **_arrays(self.gate_sdf.result, "gate_sdf"),
                 **_arrays(self.loc.result, "frame")}
 
     def outputs(self) -> dict:
@@ -1227,7 +1226,7 @@ def _assert_gate_sentinels(u: _GateUtilities, label: str) -> None:
     assert (_host(d.hit)[J] == 0).all(), f"{label}: discs hit"
     assert (_host(d.disc)[J] == -1).all(), f"{label}: discs disc"
     assert (_host(d.depth)[J] == 0.0).all() and np.isnan(_rows(d.nearest)[J]).all(), label
-    fr = u.frames.result
+    fr = u.gate_sdf.result
     assert (_host(fr.hit)[J] == 0).all() and (_host(fr.depth)[J] == 0.0).all(), label
     _assert_frozen_events(u.tracker, J, label)
     _assert_nan_frame(u.loc, J, label)

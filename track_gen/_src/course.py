@@ -19,8 +19,7 @@ the caller's burden. Three front doors build one:
     ``HeightFieldBake``;
   - ``mode="gates"``: GateGenerator -> ``GateCheckpoints`` (``CheckpointSet.from_gates``)
     -> ``CenterlineFromGates`` (``CourseLine``: the 3D spline centerline through the
-    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``GateCollision`` /
-    ``FrameCollision``
+    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``GateCollision``
     -> ``Localizer`` (``TrackLocalizer`` on the line: ``step()`` returns the per-env
     :class:`TrackFrame`).
 
@@ -83,7 +82,6 @@ from ..tools._component import _order, _per_step, _route, _user_stacklevel
 from .checkpoints import CheckpointSampler, CheckpointSet  # noqa: F401 - 0.x names
 from .collision import BoxContact, CollisionChecker
 from .collision_discs import DiscChecker, DiscContact
-from .collision_frames import FrameChecker, FrameContact
 from .collision_gate_sdf import GateContact, GateSDFChecker
 from .course_line import CourseLine
 from .gate_generator import GateGenerator
@@ -151,26 +149,13 @@ class CourseConfig:
         (10% of each env's larger AABB extent). ``None`` (default) means no heightfield.
     post_radius : float
         Gates mode only: > 0 enables ``DiscChecker`` gate-post collision.
-    frame_collision : bool
-        Gates mode only: ``True`` enables ``FrameChecker`` sphere-vs-gate-frame
-        collision (each square gate = four thin oriented frame members).
-        Mutually exclusive with ``post_radius > 0`` (choose discs OR frames);
-        requires ``frame_thickness``, ``frame_depth`` and ``agent_radius`` all
-        > 0.
-    frame_thickness : float
-        Gates mode with ``frame_collision`` only (required, > 0): thickness of
-        the frame members (their extent across the opening plane).
-    frame_depth : float
-        Gates mode with ``frame_collision`` only (required, > 0): depth of the
-        frame members along the gate-forward axis.
     gate_shape : GateShape or None
         Gates mode only: a :class:`~track_gen.collision.GateShape` enables
         ``GateSDFChecker`` sphere-vs-gate-shape collision, and progress counts a
         crossing only through the shape's opening. Mutually exclusive with
-        ``post_radius > 0`` and with ``frame_collision``; requires
-        ``agent_radius > 0``.
+        ``post_radius > 0``; requires ``agent_radius > 0``.
     agent_radius : float
-        Gates mode with ``gate_shape`` or ``frame_collision`` only (required, > 0):
+        Gates mode with ``gate_shape`` only (required, > 0):
         the agent sphere radius (posts are exclusive, so this cannot ride
         ``post_radius``).
     checkpoint_spacing : float or None
@@ -206,9 +191,6 @@ class CourseConfig:
     sdf_resolution: "int | None" = None
     heightfield_resolution: "int | None" = None
     post_radius: float = 0.0
-    frame_collision: bool = False
-    frame_thickness: float = 0.0
-    frame_depth: float = 0.0
     gate_shape: "GateShape | None" = None
     agent_radius: float = 0.0
     checkpoint_spacing: "float | None" = None
@@ -232,19 +214,14 @@ class CourseConfig:
                 raise ValueError(
                     "post_radius applies to gates mode only (got "
                     f"{self.post_radius!r})")
-            if self.frame_collision:
-                raise ValueError(
-                    "frame_collision applies to gates mode only (got "
-                    f"{self.frame_collision!r})")
             if self.gate_shape is not None:
                 raise ValueError(
                     "gate_shape applies to gates mode only (got "
                     f"{self.gate_shape!r})")
-            for _name in ("frame_thickness", "frame_depth", "agent_radius"):
-                if float(getattr(self, _name)) != 0.0:
-                    raise ValueError(
-                        f"{_name} applies to gates mode only (got "
-                        f"{getattr(self, _name)!r})")
+            if float(self.agent_radius) != 0.0:
+                raise ValueError(
+                    "agent_radius applies to gates mode only (got "
+                    f"{self.agent_radius!r})")
             if self.collision not in (None, "segments", "sdf"):
                 raise ValueError(
                     "collision must be one of {None, 'segments', 'sdf'}, got "
@@ -301,11 +278,6 @@ class CourseConfig:
             if not (float(self.post_radius) >= 0.0):
                 raise ValueError(
                     f"post_radius must be >= 0, got {self.post_radius!r}")
-            if self.frame_collision and float(self.post_radius) > 0.0:
-                raise ValueError(
-                    "frame_collision and post_radius > 0 are mutually "
-                    "exclusive: choose gate-post discs OR gate frames (got "
-                    f"post_radius={self.post_radius!r})")
             if self.gate_shape is not None:
                 for _member in ("sdf", "opening"):   # early: before anything is built
                     _checked_shape(self.gate_shape, "gate_shape", _member)
@@ -314,30 +286,14 @@ class CourseConfig:
                         "gate_shape and post_radius > 0 are mutually exclusive: "
                         "choose gate-post discs OR gate shapes (got "
                         f"post_radius={self.post_radius!r})")
-                if self.frame_collision:
-                    raise ValueError(
-                        "gate_shape and frame_collision are mutually exclusive: "
-                        "choose gate shapes OR gate frames")
                 if not (float(self.agent_radius) > 0.0):
                     raise ValueError(
                         "gate_shape requires agent_radius > 0, got "
                         f"{self.agent_radius!r}")
-            elif self.frame_collision:
-                for _name in ("frame_thickness", "frame_depth", "agent_radius"):
-                    if not (float(getattr(self, _name)) > 0.0):
-                        raise ValueError(
-                            f"frame_collision requires {_name} > 0, got "
-                            f"{getattr(self, _name)!r}")
-            else:
-                for _name in ("frame_thickness", "frame_depth"):
-                    if float(getattr(self, _name)) != 0.0:
-                        raise ValueError(
-                            f"{_name} requires frame_collision=True (got "
-                            f"{getattr(self, _name)!r})")
-                if float(self.agent_radius) != 0.0:
-                    raise ValueError(
-                        "agent_radius requires gate_shape (or frame_collision=True) "
-                        f"(got {self.agent_radius!r})")
+            elif float(self.agent_radius) != 0.0:
+                raise ValueError(
+                    "agent_radius requires gate_shape "
+                    f"(got {self.agent_radius!r})")
             if not (float(self.gen.gate_width) > 0.0):
                 raise ValueError(
                     "gates mode requires gen.gate_width > 0: a width-0 gate "
@@ -361,7 +317,7 @@ class CourseConfig:
                 raise ValueError(
                     "max_boxes > 1 is a collision-query stride but this course "
                     "has no box/disc collision checker (track: set collision; "
-                    "gates: set post_radius > 0 — gate_shape / frame_collision use "
+                    "gates: set post_radius > 0 — gate_shape uses "
                     "sphere binding and ignore max_boxes), got "
                     f"max_boxes={self.max_boxes!r}")
 
@@ -421,8 +377,7 @@ class StepResult:
         Progress events for this step: ``res["progress"]`` (``None`` on a course without
         a component named ``progress``).
     contacts : object or None
-        Collision result (a ``BoxContact``, a ``DiscContact``, a ``GateContact`` or a
-        ``FrameContact``):
+        Collision result (a ``BoxContact``, a ``DiscContact``, or a ``GateContact``):
         ``res["collision"]`` (``None`` when the course has no component named
         ``collision``).
     frame : TrackFrame or None
@@ -442,7 +397,7 @@ class StepResult:
     """
 
     events: ProgressEvents
-    contacts: "BoxContact | DiscContact | GateContact | FrameContact | None"
+    contacts: "BoxContact | DiscContact | GateContact | None"
     frame: "TrackFrame | None"
     valid: "wp.array | None" = None
 
@@ -1021,7 +976,7 @@ class Course:
         self._is_cuda = dev.is_cuda
         self._gen_inputs = gen_inputs
         self.collision: \
-            "CollisionChecker | DiscChecker | GateSDFChecker | FrameChecker | None" = None
+            "CollisionChecker | DiscChecker | GateSDFChecker | None" = None
         self.course_line: "CourseLine | None" = None
         self.localizer: "TrackLocalizer | None" = None
         self.heightfield: "HeightFieldBaker | None" = None
@@ -1221,10 +1176,10 @@ class Course:
         if self._cfg is None:
             return any("orientation" in dict(getattr(c, "inputs", {}) or {})
                        for c in self._components)
-        # Gate-shape and frame collision bind a sphere (position only) — no oriented-box
+        # Gate-shape collision binds a sphere (position only) — no oriented-box
         # yaw/half_extents buffers — so they are deliberately excluded here.
         cfg = self._cfg
-        if cfg.mode == "gates" and (cfg.gate_shape is not None or cfg.frame_collision):
+        if cfg.mode == "gates" and cfg.gate_shape is not None:
             return False
         return (cfg.mode == "track" and cfg.collision is not None) or \
                (cfg.mode == "gates" and cfg.post_radius > 0.0)
@@ -1824,9 +1779,6 @@ def _components_for(cfg: CourseConfig) -> list:
         comps.append(_tools.DiscCollision(cfg.post_radius, max_boxes=cfg.max_boxes))
     elif cfg.gate_shape is not None:
         comps.append(_tools.GateCollision(cfg.gate_shape, cfg.agent_radius))
-    elif cfg.frame_collision:
-        comps.append(_tools.FrameCollision(cfg.agent_radius, cfg.frame_thickness,
-                                           cfg.frame_depth))
     comps.append(_tools.Localizer(warm_window=cfg.localize_window, source="centerline"))
     return comps
 

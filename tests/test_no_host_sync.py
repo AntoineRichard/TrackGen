@@ -54,7 +54,8 @@ from track_gen._src import (
 from track_gen._src.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen._src.collision import CollisionChecker
 from track_gen._src.collision_discs import DiscChecker
-from track_gen._src.collision_frames import FrameChecker
+from track_gen._src.collision_gate_sdf import GateSDFChecker
+from track_gen.collision import SquareFrame
 from track_gen._src.course import Course, CourseConfig
 from track_gen._src.course_line import CourseLine
 from track_gen._src.gate_generator import GateGenerator
@@ -311,10 +312,9 @@ def _discs():
     return checker.query
 
 
-def _frames():
+def _gate_sdf():
     seq = _gate_gen().generate()
-    checker = FrameChecker(seq, num_envs=E, radius=0.05, frame_thickness=0.02,
-                           frame_depth=0.02)
+    checker = GateSDFChecker(seq, E, SquareFrame(0.02, 0.02), radius=0.05)
     tracker = ProgressTracker(CheckpointSet.from_gates(seq), position=_vec3(E))
     checker.bind_inputs(_vec3(E))
     checker.bind_window(tracker.next_checkpoint_state)
@@ -895,13 +895,13 @@ DRIVERS = {
     "commit[_commit_envs]": _commit_envs_driver,
     "course_line": _course_line,
     "discs": _discs,
-    "frames": _frames,
+    "gate_sdf": _gate_sdf,
     "course[track,segments]": _course("track", collision="segments",
                                       heightfield_resolution=16),
     "course[track,sdf]": _course("track", collision="sdf", sdf_resolution=16),
     "course[gates,posts]": _course("gates", post_radius=0.02),
-    "course[gates,frames]": _course("gates", frame_collision=True, agent_radius=0.05,
-                                    frame_thickness=0.02, frame_depth=0.02),
+    "course[gates,gate_sdf]": _course("gates", gate_shape=SquareFrame(0.02, 0.02),
+                                      agent_radius=0.05),
     "generate[track]": _facade_generate(TrackGenerator),
     "generate[gates]": _facade_generate(GateGenerator),
     "regenerate[track,segments]": _course_regenerate("track", collision="segments",
@@ -909,10 +909,9 @@ DRIVERS = {
     "regenerate[track,sdf]": _course_regenerate("track", collision="sdf",
                                                 sdf_resolution=16),
     "regenerate[gates,posts]": _course_regenerate("gates", post_radius=0.02),
-    "regenerate[gates,frames]": _course_regenerate("gates", frame_collision=True,
-                                                   agent_radius=0.05,
-                                                   frame_thickness=0.02,
-                                                   frame_depth=0.02),
+    "regenerate[gates,gate_sdf]": _course_regenerate("gates",
+                                                     gate_shape=SquareFrame(0.02, 0.02),
+                                                     agent_radius=0.05),
     "advance[track]": _facade_advance(TrackGenerator),
     "advance[gates]": _facade_advance(GateGenerator),
     "regenerate_masked[track,segments]": _course_masked("track", collision="segments",
@@ -921,10 +920,8 @@ DRIVERS = {
                                                    sdf_resolution=16),
     "regenerate_masked[gates,posts]": _course_masked("gates", post_radius=0.02,
                                                      localize_window=2),
-    "regenerate_masked[gates,frames]": _course_masked("gates", frame_collision=True,
-                                                      agent_radius=0.05,
-                                                      frame_thickness=0.02,
-                                                      frame_depth=0.02),
+    "regenerate_masked[gates,gate_sdf]": _course_masked(
+        "gates", gate_shape=SquareFrame(0.02, 0.02), agent_radius=0.05),
     "seed_state": _seed_state,
     "rng[sample_out]": _rng_sample_out,
     "wrappers[geometry]": _geometry_wrappers,
