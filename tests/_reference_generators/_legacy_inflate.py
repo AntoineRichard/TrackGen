@@ -1,9 +1,7 @@
-"""PR9 reference inflation composition (``_Scratch``, ``_inflate_warp_alloc``,
-``_inflate_warp``).
+"""PR9 reference inflation composition (``RelaxScratch``, ``InflateScratch``,
+``_Scratch``, ``_inflate_warp_alloc``, ``_inflate_warp``).
 
-Kept in :mod:`track_gen.pipeline._legacy_inflate` (L4) as the byte-identity reference for
-parity tests and ``TrackGenerator._scratch`` view construction, so the pure-Warp kernel
-module ``warp_pipeline.py`` stays in L2c with zero imports of ``plugin`` or ``pipeline``.
+Test-only byte-identity reference for parity tests.
 """
 from __future__ import annotations
 
@@ -11,22 +9,19 @@ import warp as wp
 
 from track_gen._kernels import warp_zprofile
 from track_gen._kernels.warp_pipeline import (
-    InflateScratch,
-    RelaxScratch,
     _arclength,
-    _count_fill,
     _initialize,
     _lift_track_k,
     _lift_track_zvar_k,
     _resample_uniform,
     _track_frames3_k,
-    _width_fill,
     _winding,
     frame_curvature,
     offset,
     validity_inplace,
 )
 from track_gen.exec.context import LaunchContext, resolve as _resolve_ctx
+from track_gen.ops.fill import _fill_f32_k as _width_fill, _fill_i32_k as _count_fill
 from track_gen.pipeline._binding import _StageGenerator
 from track_gen.plugin.stage import _is_stage
 from track_gen.results import Layout, Track
@@ -41,6 +36,80 @@ __all__ = [
     "_registered_generator_spec",
     "_reject_stage_class",
 ]
+
+
+class RelaxScratch:
+    """Pre-allocated relaxation buffers (band/L0 setup + XPBD solve) for reference tests."""
+
+    __slots__ = (
+        "relaxed", "band", "L0", "xpbd_db", "cheb_prev",
+        "sep_cache_idx", "sep_cache_count", "sep_cache_overflow",
+    )
+
+    def __init__(
+        self,
+        relaxed: "wp.array",
+        band: "wp.array",
+        L0: "wp.array",
+        xpbd_db: "wp.array",
+        cheb_prev: "wp.array | None" = None,
+        sep_cache_idx: "wp.array | None" = None,
+        sep_cache_count: "wp.array | None" = None,
+        sep_cache_overflow: "wp.array | None" = None,
+    ) -> None:
+        self.relaxed = relaxed
+        self.band = band
+        self.L0 = L0
+        self.xpbd_db = xpbd_db
+        self.cheb_prev = cheb_prev
+        self.sep_cache_idx = sep_cache_idx
+        self.sep_cache_count = sep_cache_count
+        self.sep_cache_overflow = sep_cache_overflow
+
+
+class InflateScratch:
+    """Pre-allocated inflation buffers (offset / frame-curvature / validity) for reference tests."""
+
+    __slots__ = ("area_a", "area_b", "kappa", "w",
+                 "out2", "ctr2", "inn2", "tan2", "nrm2", "z",
+                 "knot_cum", "knot_count", "knot_z", "z_dyn", "fail", "hw_out")
+
+    def __init__(
+        self,
+        area_a: "wp.array",
+        area_b: "wp.array",
+        kappa: "wp.array",
+        w: "wp.array",
+        out2: "wp.array | None" = None,
+        ctr2: "wp.array | None" = None,
+        inn2: "wp.array | None" = None,
+        tan2: "wp.array | None" = None,
+        nrm2: "wp.array | None" = None,
+        z: "wp.array | None" = None,
+        knot_cum: "wp.array | None" = None,
+        knot_count: "wp.array | None" = None,
+        knot_z: "wp.array | None" = None,
+        fail: "wp.array | None" = None,
+        hw_out: "wp.array | None" = None,
+    ) -> None:
+        self.area_a = area_a
+        self.area_b = area_b
+        self.kappa = kappa
+        self.w = w
+        self.out2 = out2
+        self.ctr2 = ctr2
+        self.inn2 = inn2
+        self.tan2 = tan2
+        self.nrm2 = nrm2
+        self.z = z
+        self.knot_cum = knot_cum
+        self.knot_count = knot_count
+        self.knot_z = knot_z
+        self.z_dyn = None
+        if fail is None and isinstance(area_a, wp.array):
+            fail = wp.empty(area_a.shape[0], dtype=wp.int32, device=area_a.device)
+        self.fail = fail
+        self.hw_out = hw_out
 
 
 class _Scratch:

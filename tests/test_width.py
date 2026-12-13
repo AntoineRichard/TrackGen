@@ -571,7 +571,7 @@ def test_legacy_offset_and_inflate_without_hw_out_allocate_nothing():
     gen = _gen(_track(num_envs=2))
     _, s = _legacy_inflate._inflate_warp_alloc(cfg)
     stag = s.inflate
-    dev3 = warp_pipeline.InflateScratch(
+    dev3 = _legacy_inflate.InflateScratch(
         area_a=stag.area_a, area_b=stag.area_b, kappa=stag.kappa, w=stag.w,
         out2=stag.out2, ctr2=stag.ctr2, inn2=stag.inn2, tan2=stag.tan2, nrm2=stag.nrm2,
         z=stag.z, fail=stag.fail)

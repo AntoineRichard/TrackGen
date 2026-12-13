@@ -15,7 +15,7 @@ import warp as wp
 from .collision_geom import _is_nan3
 from ..exec.context import (LaunchContext, _call_context, _note_rebind,  # noqa: F401
                             _probe_recorded)
-from .._types.runtime import _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from .._types.runtime import _init
 from ..ops.check import check_array as _check_arr
 from ..results import HasGateFrames, _check_and_bind
 

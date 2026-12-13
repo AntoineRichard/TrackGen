@@ -26,18 +26,9 @@ from .warp_relax import _separation_band  # noqa: F401  (used inside _validity_k
 import warp as wp
 
 from ..exec.context import LaunchContext, resolve as _resolve_ctx
-# The shared primitives live in the public track_gen.ops; the legacy wrappers below keep
-# their names/signatures and delegate to the ops' private launchers. The device
-# functions/kernels are re-imported under their historical names so _validity_k resolves
-# them and legacy plugins can keep using _pipe._ccw / _pipe._count_fill / _pipe._thickness_k.
 from ..ops import resample as _ops_resample
 from ..ops.check import check_array as _check_array
-from ..ops.fill import _fill_f32_k as _width_fill, _fill_i32_k as _count_fill
 from ..ops import geometry as _geometry_ops
-# _init/_sync are the shared runtime helpers. Wrappers call ctx.sync() after their
-# launches; it is a debug-only no-op unless TRACKGEN_DEBUG_SYNC=1 (see runtime._sync), so
-# every wrapper is host-sync-free and safe to record into a caller's CUDA graph. The names
-# stay importable from here because generator plugins call _pipe._initialize() / _pipe._sync().
 from .._types.runtime import _init as _initialize
 
 
@@ -593,120 +584,6 @@ def _winding(
     ctx.launch(_winding_k, E,
                [center_wp, n_max, count_wp, out_winding])
     ctx.sync()
-
-
-class RelaxScratch:
-    """Pre-allocated relaxation buffers (band/L0 setup + XPBD solve; warp_relax stage).
-
-    relaxed:  [E*N_max] vec2f — xpbd_solve output / _resample_uniform input on the generate
-              path (written by xpbd_solve, read-then-overwritten by _resample_uniform which
-              writes directly into out.center).
-    band:     [E] int32 — band_l0_inplace output (excluded-neighbour half-window).
-    L0:       [E] float32 — band_l0_inplace output (rest segment length per env).
-    xpbd_db:  [E*N_max] vec2f — xpbd_solve position ping-pong scratch.
-    cheb_prev: [E*N_max] vec2f — xpbd_solve previous-iterate buffer for Chebyshev
-              acceleration; None when relax_accel == "none".
-    sep_cache_idx/count/overflow: optional fixed-size separation candidate cache.
-    """
-
-    __slots__ = (
-        "relaxed", "band", "L0", "xpbd_db", "cheb_prev",
-        "sep_cache_idx", "sep_cache_count", "sep_cache_overflow",
-    )
-
-    def __init__(
-        self,
-        relaxed: "wp.array",
-        band: "wp.array",
-        L0: "wp.array",
-        xpbd_db: "wp.array",
-        cheb_prev: "wp.array | None" = None,
-        sep_cache_idx: "wp.array | None" = None,
-        sep_cache_count: "wp.array | None" = None,
-        sep_cache_overflow: "wp.array | None" = None,
-    ) -> None:
-        self.relaxed = relaxed
-        self.band = band
-        self.L0 = L0
-        self.xpbd_db = xpbd_db
-        self.cheb_prev = cheb_prev
-        self.sep_cache_idx = sep_cache_idx
-        self.sep_cache_count = sep_cache_count
-        self.sep_cache_overflow = sep_cache_overflow
-
-
-class InflateScratch:
-    """Pre-allocated inflation buffers (offset / frame-curvature / validity stages).
-
-    area_a/area_b: [E] float32 accumulators for the offset shoelace kernel.
-    kappa:         [E*N_max] float32 Menger curvature scratch for frame_curvature
-                   (kappa is computed by the kernel but unused by the pipeline).
-    w:             [E*N_max] float32 per-point half-width buffer for validity_inplace.
-    out2/ctr2/inn2/tan2/nrm2: [E*N_max] vec2f staging buffers the 2D pipeline
-                   kernels write; the final lift kernel copies them into the
-                   public vec3f Track buffers with z = 0. None only on legacy
-                   constructions that never reach _inflate_warp.
-    z:             [E*N_max] float32 per-point altitude scratch for the 2.5D
-                   elevation stage (written by warp_zprofile.apply_z_profile on
-                   the non-flat path; zero-filled at alloc so the flat path and
-                   the grade-validity check read zeros). None on legacy
-                   constructions that never reach _inflate_warp.
-    knot_cum/knot_count/knot_z: knot-stage scratch for the knot-based elevation
-                   profiles ("uniform"/"random_walk"), from
-                   warp_zprofile.alloc_knot_scratch: knot_cum/knot_z are
-                   [E*z_control_points] float32 (knot arc positions and knot
-                   altitudes), knot_count is [E] int32. None on the flat/noise
-                   paths and on legacy constructions that never reach
-                   _inflate_warp.
-    fail:          [E] int32 per-env fail bitmask the validity gate writes
-                   (``validity_inplace(fail_wp=)``). Allocated here (``[E]``, on
-                   ``area_a``'s device) when not given, so ``_inflate_warp`` never
-                   allocates it per call.
-    hw_out:        [E*N_max] float32 ``Track.half_width`` the offset writes (roadmap
-                   PR13a: half_width on real points, NaN padding). ``None`` (the
-                   default, never allocated here): the offset stores nothing.
-    """
-
-    __slots__ = ("area_a", "area_b", "kappa", "w",
-                 "out2", "ctr2", "inn2", "tan2", "nrm2", "z",
-                 "knot_cum", "knot_count", "knot_z", "z_dyn", "fail", "hw_out")
-
-    def __init__(
-        self,
-        area_a: "wp.array",
-        area_b: "wp.array",
-        kappa: "wp.array",
-        w: "wp.array",
-        out2: "wp.array | None" = None,
-        ctr2: "wp.array | None" = None,
-        inn2: "wp.array | None" = None,
-        tan2: "wp.array | None" = None,
-        nrm2: "wp.array | None" = None,
-        z: "wp.array | None" = None,
-        knot_cum: "wp.array | None" = None,
-        knot_count: "wp.array | None" = None,
-        knot_z: "wp.array | None" = None,
-        fail: "wp.array | None" = None,
-        hw_out: "wp.array | None" = None,
-    ) -> None:
-        self.area_a = area_a
-        self.area_b = area_b
-        self.kappa = kappa
-        self.w = w
-        self.out2 = out2
-        self.ctr2 = ctr2
-        self.inn2 = inn2
-        self.tan2 = tan2
-        self.nrm2 = nrm2
-        self.z = z
-        self.knot_cum = knot_cum
-        self.knot_count = knot_count
-        self.knot_z = knot_z
-        self.z_dyn = None
-        if fail is None and isinstance(area_a, wp.array):
-            fail = wp.empty(area_a.shape[0], dtype=wp.int32, device=area_a.device)
-        self.fail = fail
-        self.hw_out = hw_out
 
 
 @wp.kernel

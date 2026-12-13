@@ -342,8 +342,8 @@ def test_order_points_raw_ccw_and_random_pairs_are_deterministic():
 
 
 def test_finalize_with_persistent_buffers_allocates_nothing(monkeypatch):
-    """The capturable call form (a persistent ``fallbacks``, no ``fail=``) allocates
-    nothing: the fail bits go to ``gates.fail_mask`` (``alloc_gate_sequence``'s)."""
+    """The capturable call form (persistent ``fallbacks`` + ``width_buf``, no ``fail=``)
+    allocates nothing: the fail bits go to ``gates.fail_mask``."""
     import numpy as np
     import warp as wp
 
@@ -356,6 +356,7 @@ def test_finalize_with_persistent_buffers_allocates_nothing(monkeypatch):
         tan[e, :2] = torch.tensor([1.0, 0.0, 0.0])
     to_t(gates.count)[:] = torch.tensor([2, 1], dtype=torch.int32)
     fallbacks = wp.zeros(2, dtype=wp.int32, device="cpu")
+    width_buf = wp.full(2, 0.5, dtype=wp.float32, device="cpu")
     assert gates.fail_mask is not None
 
     def no_alloc(*args, **kwargs):
@@ -364,7 +365,27 @@ def test_finalize_with_persistent_buffers_allocates_nothing(monkeypatch):
     with monkeypatch.context() as m:
         m.setattr(wp, "empty", no_alloc)
         m.setattr(wp, "zeros", no_alloc)
+        m.setattr(wp, "full", no_alloc)
         warp_gate.finalize_gate_sequence(gates, gate_width=0.5, gate_radius=0.0,
-                                         min_gates=2, fallbacks=fallbacks)
+                                         min_gates=2, fallbacks=fallbacks,
+                                         width_buf=width_buf)
     assert gates.fail_mask.numpy().tolist() == [0, 1]          # env 1: the count bit
     np.testing.assert_array_equal(gates.valid.numpy(), gates.fail_mask.numpy() == 0)
+
+
+def test_finalize_gate_sequence_uses_canonical_dynamic_kernels_and_broadcasts_width():
+    assert not hasattr(warp_gate, "_finalize_frame_k")
+    assert not hasattr(warp_gate, "_finalize_validity_k")
+    gates = _manual_sequence(E=2, G=4)
+    pos = to_t(gates.position).view(2, 4, 3)
+    tan = to_t(gates.tangent).view(2, 4, 3)
+    for e in range(2):
+        pos[e, 0] = torch.tensor([0.0, 0.0, 0.0])
+        pos[e, 1] = torch.tensor([2.0, 0.0, 0.0])
+        tan[e, :2] = torch.tensor([1.0, 0.0, 0.0])
+    to_t(gates.count)[:] = torch.tensor([2, 2], dtype=torch.int32)
+    # Default width_buf=None broadcasts scalar gate_width cleanly.
+    warp_gate.finalize_gate_sequence(gates, gate_width=0.6, gate_radius=0.0, min_gates=2)
+    hs = to_t(gates.half_size).view(2, 4)
+    assert torch.allclose(hs[:, :2], torch.full((2, 2), 0.3))
+    assert gates.valid.numpy().tolist() == [1, 1]

@@ -38,7 +38,7 @@ from ._kernels.collision_geom import (
     _seg_hits_aabb,
 )
 from .exec.context import LaunchContext, _call_context, _note_rebind, _probe_recorded
-from ._types.runtime import _BIG, _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from ._types.runtime import _BIG, _init
 from .ops.check import check_array as _check_arr
 from .results import HasBand, _check_and_bind
 

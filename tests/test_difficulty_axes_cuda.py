@@ -515,12 +515,6 @@ _PAIRS = {
     "normalize_extent_to": _Pair(f"{_GATES}:_normalize_extent_to_k",
                                  f"{_GATES}:_normalize_extent_to_sized_k",
                                  "append", None, 3, "gates:polar"),
-    "finalize_frame": _Pair(f"{_WARP_GATE}:_finalize_frame_k",
-                            f"{_WARP_GATE}:_finalize_frame_dyn_k",
-                            "replace", 9, None, "gates:bezier"),
-    "finalize_validity": _Pair(f"{_WARP_GATE}:_finalize_validity_k",
-                               f"{_WARP_GATE}:_finalize_validity_bars_k",
-                               "drop", 11, None, "gates:bezier"),
 }
 #: The PR9 composition configs whose (frozen legacy) generator launches the originals.
 _TRACK_SOURCES = {"bezier": dict(generator="bezier"),
@@ -820,119 +814,7 @@ def test_normalize_twin_equals_the_original_on_generator_inputs(pair, monkeypatc
         f"{pair}: the size does not move the points (vacuous)"
 
 
-def test_frame_twin_equals_the_original_on_generator_inputs(monkeypatch):
-    """``_finalize_frame_dyn_k`` (``gate_frames.gate_width`` per env) against
-    ``_finalize_frame_k`` on the inputs a bezier gate generation handed it: a uniform
-    array (0, -0.0, interior, 1e9, +inf: no upper bound, NaN) == the original at that
-    width; negative widths (-0.3, -1e-3, -inf) == the original at 0; per env row by row;
-    the width array is never written; the width moves the bars."""
-    h = _capture(monkeypatch, ["finalize_frame"])[0]["finalize_frame"]
-    assert float(h.args[9]) == 0.0, f"captured gate_width {h.args[9]} (point gates: 0)"
-    for v in (0.0, -0.0, 0.1, 0.3, 1.0, 1.0e9, math.inf, math.nan, -0.3, -1.0e-3, -math.inf):
-        c = float(_clamp(v, 0.0, None))
-        _cmp(h.twin(_dev(np.full(E, v, np.float32))), h.orig({9: c}),
-             f"finalize_frame: gate_width = {v!r} (uniform) vs the original at {c!r}")
-    per = _per_env((0.0, 0.2, -0.3, 0.5, -0.0, math.nan, -math.inf, 0.05))
-    got = h.twin(_dev(per))
-    for e in range(E):
-        c = float(_clamp(per[e], 0.0, None))
-        _cmp(got, h.orig({9: c}), f"finalize_frame: per env {per.tolist()} at env {e}", env=e)
-    hs = 4                                               # half_size
-    assert _differs({0: h.orig({9: 0.3})[hs]}, {0: h.orig({9: 0.0})[hs]}), \
-        "finalize_frame: the width does not move the bars (vacuous)"
-
-
-_GATE_GENERATORS = ("bezier", "hull", "polar", "voronoi", "checkpoint")
-#: Generators whose bars at width 0.5 cross on nearly every course (design A2: valid
-#: 0.039 / 0.023 / 0.039), so 8 envs surely show the crossing bit.
-_CROSSING_GENERATORS = ("bezier", "hull", "voronoi")
 _BAR_WIDTHS = (0.0, 0.2, 0.5, 0.0, 0.35, 0.0, 0.5, 0.1)
-
-
-@pytest.mark.parametrize("generator", _GATE_GENERATORS)
-def test_validity_twin_equals_the_toggle_on_kernel_on_real_gates(generator, monkeypatch):
-    """``_finalize_validity_bars_k`` against the PR11 ``_finalize_validity_k`` on the
-    gates a real generation handed it, ``gate_frames.gate_width`` set per env (0 / 0.2 /
-    0.35 / 0.5 / 0.1): ``valid`` and ``fail`` equal the toggle-ON kernel in every env
-    and the toggle-OFF kernel in the zero-width envs (skipping the crossing loop there
-    changes no decision); the Program's own GateSequence carries the twin's bits; for
-    bezier / hull / voronoi the crossing check matters (toggle ON != OFF, the crossing bit
-    is set somewhere)."""
-    hs, gen = _capture(monkeypatch, ["finalize_validity"], source=f"gates:{generator}",
-                       widths=_BAR_WIDTHS)
-    h = hs["finalize_validity"]
-    valid_i, fail_i = h.arrays[-2], h.arrays[-1]
-    count = h.args[7].numpy()
-    G = int(h.args[8])
-    half = h.args[4].numpy().reshape(E, G)
-    widths = _per_env(_BAR_WIDTHS)
-    for e in range(E):                                   # the per-env widths reached it
-        real = half[e, :max(0, min(int(count[e]), G))]
-        np.testing.assert_array_equal(real, np.float32(0.5) * widths[e],
-                                      err_msg=f"{generator}: env {e} half sizes")
-    on, off, tw = h.orig({11: 1.0}), h.orig({11: 0.0}), h.twin(None)
-    _cmp(tw, on, f"{generator}: bars twin vs the toggle-ON kernel")
-    zero = np.flatnonzero(widths == 0.0)
-    for e in zero:
-        _cmp(tw, off, f"{generator}: bars twin vs the toggle-OFF kernel (zero width)", env=e)
-    seq = _snapshot(gen.program.result)
-    np.testing.assert_array_equal(seq["valid"], tw[valid_i],
-                                  err_msg=f"{generator}: GateSequence.valid vs the twin")
-    np.testing.assert_array_equal(seq["fail_mask"], tw[fail_i],
-                                  err_msg=f"{generator}: GateSequence.fail_mask vs the twin")
-    if generator in _CROSSING_GENERATORS:
-        assert np.any(on[fail_i] & _CROSSING) and _differs({0: on[fail_i]}, {0: off[fail_i]}), \
-            f"{generator}: no bar crossing at widths {widths.tolist()} (vacuous)"
-
-
-def _posed_half_sizes(G: int) -> np.ndarray:
-    """``[E, G]`` per-gate half sizes: point gates, positive, signed zero, negative,
-    NaN, both signs, a tiny non-zero bar."""
-    rows = ([0.0], [0.15], [0.0, 0.15, -0.0], [0.0, -0.15], [0.0, math.nan, 0.0, 0.15],
-            [-0.2], [0.3, -0.3, 0.0, math.nan], [0.0, 1.0e-30])
-    return np.stack([np.resize(np.asarray(r, np.float32), G) for r in rows])
-
-
-def test_validity_twin_on_posed_like_half_sizes(monkeypatch):
-    """The validity twin on frames built by ``_finalize_frame_posed_k`` (left / right by
-    the frames' formula) from a real bezier gate generation with per-gate half sizes
-    ``{0, -0.0, +, -, NaN, 1e-30}``: ``valid`` / ``fail`` == the toggle-ON kernel in every
-    env, == the toggle-OFF kernel where every real gate has a zero half size (``-0.0``
-    included); the bars cross somewhere and NaN bars fail the finite bit."""
-    hs, _ = _capture(monkeypatch, ["finalize_frame", "finalize_validity"])
-    fr, va = hs["finalize_frame"], hs["finalize_validity"]
-    posed = _kernel(f"{_GATES}:_finalize_frame_posed_k")
-    G = int(fr.args[8])
-    count = fr.args[7].numpy()
-    pattern = _posed_half_sizes(G)
-    outs = [wp.clone(a) for a in fr.args[:7]]
-    fallbacks = wp.zeros(E, dtype=wp.int32, device=DEV)
-    hs_in = _dev(pattern.ravel())
-    roll = wp.zeros(E * G, dtype=wp.float32, device=DEV)
-    pos_in, tan_in = wp.clone(fr.args[12]), wp.clone(fr.args[13])
-    wp.synchronize()
-    wp.launch(posed, dim=E * G, inputs=[*outs, fr.args[7], G, int(fr.args[10]), fallbacks,
-                                        pos_in, tan_in, hs_in, roll], device=DEV)
-    wp.synchronize()
-    real = [pattern[e, :max(0, min(int(count[e]), G))] for e in range(E)]
-    half = outs[4].numpy().reshape(E, G)
-    for e in range(E):
-        _assert_bits(half[e, :len(real[e])], real[e], f"posed-like: env {e} half sizes",
-                     nan_ok=True)
-    va = _Harness(va.pair, va.orig_k, va.twin_k, va.dim, outs + list(va.args[7:]))
-    valid_i, fail_i = va.arrays[-2], va.arrays[-1]
-    on, off, tw = va.orig({11: 1.0}), va.orig({11: 0.0}), va.twin(None)
-    _cmp(tw, on, "posed-like: bars twin vs the toggle-ON kernel")
-    zero = [e for e in range(E) if np.all(real[e] == 0.0)]
-    assert 0 in zero and len(zero) < E, zero
-    for e in zero:
-        _cmp(tw, off, f"posed-like: env {e} (zero half sizes) vs the toggle-OFF kernel",
-             env=e)
-    assert np.any(on[fail_i] & _CROSSING), f"no crossing bar: {on[fail_i].tolist()}"
-    finite_bit = 1 << GATE_FAIL_BITS["finite"]
-    for e in range(E):
-        if np.any(np.isnan(real[e])):
-            assert tw[fail_i][e] & finite_bit, f"env {e}: a NaN bar must fail 'finite'"
 
 
 #: Discriminating payloads (design 9.2 (2)), two per vec2: signalling NaNs, subnormals,

@@ -78,7 +78,7 @@ def test_grade_validity_flags_steep_uniform():
 
 def _run_validity(positions, tangents, cnt, grade, gate_width=0.0,
                   center_distance=0.05, min_gates=4):
-    """Launch _finalize_validity_k on a hand-built single-env course and
+    """Launch _finalize_validity_bars_k on a hand-built single-env course and
     return the resulting valid flag. Fields other than position/tangent are
     filled with valid (finite, non-crossing) placeholders so only the grade
     check can flip validity."""
@@ -93,17 +93,17 @@ def _run_validity(positions, tangents, cnt, grade, gate_width=0.0,
     fwd = wp.array(tangents.astype(np.float32), dtype=wp.vec3f, device="cpu")
     ident = np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (G, 1))
     orient = wp.array(ident, dtype=wp.quatf, device="cpu")
-    half = wp.zeros(G, dtype=wp.float32, device="cpu")
+    half = wp.full(G, 0.5 * float(gate_width), dtype=wp.float32, device="cpu")
     # posts coincide with centers (gate_width 0) => no crossings
     left = wp.array(positions.astype(np.float32), dtype=wp.vec3f, device="cpu")
     right = wp.array(positions.astype(np.float32), dtype=wp.vec3f, device="cpu")
     count = wp.array(np.array([cnt], np.int32), dtype=wp.int32, device="cpu")
     valid = wp.zeros(1, dtype=wp.int32, device="cpu")
     wp.launch(
-        warp_gate._finalize_validity_k,
+        warp_gate._finalize_validity_bars_k,
         dim=1,
         inputs=[pos, tan, fwd, orient, half, left, right, count, G,
-                int(min_gates), float(center_distance), float(gate_width),
+                int(min_gates), float(center_distance),
                 float(grade), valid, wp.zeros(1, dtype=wp.int32, device="cpu")],
         device="cpu",
     )
@@ -219,9 +219,10 @@ def test_frame_fallback_counter_increments_on_near_vertical():
     right = wp.array(np.tile(nan3, (G1, 1)), dtype=wp.vec3f, device=dev)
     count = wp.array(np.array([2], np.int32), dtype=wp.int32, device=dev)
     fallbacks = wp.zeros(E1, dtype=wp.int32, device=dev)
-    wp.launch(warp_gate._finalize_frame_k, dim=E1 * G1,
+    width_buf = wp.full(E1, 0.1, dtype=wp.float32, device=dev)
+    wp.launch(warp_gate._finalize_frame_dyn_k, dim=E1 * G1,
               inputs=[pos, tan, forward, quat, hs, left, right, count, G1,
-                      0.1, 1, fallbacks, pos, tan], device=dev)
+                      width_buf, 1, fallbacks, pos, tan], device=dev)
     assert int(fallbacks.numpy()[0]) == 1  # exactly the vertical gate
     fwd0 = forward.numpy()[0]
     np.testing.assert_allclose(fwd0, [1.0, 0.0, 0.0], atol=1e-6)  # +x fallback

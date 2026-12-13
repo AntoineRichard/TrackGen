@@ -715,7 +715,7 @@ def _legacy_offset_without_hw_out():
     gen = _track_gen()
     _, s = _legacy_inflate._inflate_warp_alloc(cfg)
     stag = s.inflate
-    dev3 = warp_pipeline.InflateScratch(
+    dev3 = _legacy_inflate.InflateScratch(
         area_a=stag.area_a, area_b=stag.area_b, kappa=stag.kappa, w=stag.w,
         out2=stag.out2, ctr2=stag.ctr2, inn2=stag.inn2, tan2=stag.tan2, nrm2=stag.nrm2,
         z=stag.z, fail=stag.fail)
@@ -763,6 +763,7 @@ def _gate_wrappers():
     count = wp.full(E, 6, dtype=wp.int32, device=DEV)
     fallbacks = wp.zeros(E, dtype=wp.int32, device=DEV)
     fail = wp.zeros(E, dtype=wp.int32, device=DEV)
+    width_buf = wp.full(E, 0.1, dtype=wp.float32, device=DEV)
     ctx = LaunchContext.for_call(DEV)
 
     def hot():
@@ -772,10 +773,10 @@ def _gate_wrappers():
                                                         gates.position])
         warp_gate.tangents_from_positions(gates.position, gates.tangent, G, count, ctx=ctx)
         warp_gate.finalize_gate_sequence(gates, gate_width=0.1, fallbacks=fallbacks,
-                                         ctx=ctx, fail=fail)
-        # The pre-PR11 call form: the fail bits go to gates.fail_mask.
+                                         ctx=ctx, fail=fail, width_buf=width_buf)
+        # Fail bits written into gates.fail_mask when fail= is omitted.
         warp_gate.finalize_gate_sequence(gates, gate_width=0.1, fallbacks=fallbacks,
-                                         ctx=ctx)
+                                         ctx=ctx, width_buf=width_buf)
     return hot
 
 

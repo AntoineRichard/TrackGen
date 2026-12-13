@@ -18,7 +18,7 @@ import warp as wp
 
 from ._kernels.collision_sdf import _track_aabb_k
 from .exec.context import LaunchContext, _call_context  # noqa: F401  (LaunchContext: re-export)
-from ._types.runtime import _BIG, _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from ._types.runtime import _BIG, _init
 from .results import HasBand, _check_and_bind
 
 

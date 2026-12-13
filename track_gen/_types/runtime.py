@@ -8,6 +8,7 @@ import os
 import re
 import sys
 
+import numpy as np
 import warp as wp
 
 __all__ = [
@@ -15,6 +16,7 @@ __all__ = [
     "_init",
     "_is_attr_key",
     "_is_capturing",
+    "_max_valid_perimeter",
     "_outside_track_gen_stacklevel",
     "_sync",
 ]
@@ -67,3 +69,31 @@ def _sync(device, stream: "wp.Stream | None" = None) -> None:
     dev = wp.get_device(device)
     if dev.is_cuda and not _is_capturing(dev, stream):
         wp.synchronize_stream(stream if stream is not None else dev.stream)
+
+
+def _max_valid_perimeter(
+    points_wp: wp.array,
+    count_wp: wp.array,
+    valid_wp: wp.array,
+    E: int,
+    n_max: int,
+) -> float:
+    """Return the maximum closed-loop 3D polyline perimeter across valid envs.
+
+    Host-side readback used at construction time by ``CheckpointSampler`` and
+    ``PropSampler`` when deriving buffer capacities from the current batch.
+    Returns ``0.0`` when no env is valid with at least 3 points.
+    """
+    pts = points_wp.numpy().reshape(E, n_max, 3)
+    counts = count_wp.numpy()
+    valid = valid_wp.numpy()
+    best = 0.0
+    for e in range(E):
+        m = int(min(counts[e], n_max))
+        if valid[e] == 0 or m < 3:
+            continue
+        poly = pts[e, :m]
+        seg = np.linalg.norm(np.roll(poly, -1, axis=0) - poly, axis=1)
+        best = max(best, float(seg.sum()))
+    return best
+

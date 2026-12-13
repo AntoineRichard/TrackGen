@@ -490,32 +490,26 @@ def test_the_sized_normalize_twins_equal_the_original(monkeypatch, where):
         assert _same_rows(got, orig(t), e), (e, v)
 
 
-def test_the_frame_twin_equals_the_scalar_kernel(monkeypatch):
+def test_the_frame_kernel_clamps_negative_widths_and_applies_per_env_widths(monkeypatch):
     dim, args = _capture(monkeypatch, _make_gates(gate_width=0.3),
                          warp_gate._finalize_frame_dyn_k)
     outs = [0, 1, 2, 3, 4, 5, 6, 11]
 
-    def scalar(w):
-        a = list(args)
-        a[9] = float(w)
-        return [_launch(warp_gate._finalize_frame_k, dim, a)[i] for i in outs]
-
-    def twin(values):
+    def run(values):
         a = list(args)
         a[9] = _f32(values)
         out = _launch(warp_gate._finalize_frame_dyn_k, dim, a)
         assert out[9].tobytes() == np.asarray(values, np.float32).tobytes()
         return [out[i] for i in outs]
 
-    for v in (0.3, 0.0, 0.05, 1.0, -0.0, math.nan):
-        assert _same(twin([v] * E), scalar(v)), v
+    zero_ref = run([0.0] * E)
     for v in (-0.2, -1e-30, -math.inf):
-        assert _same(twin([v] * E), scalar(0.0)), v
+        assert _same(run([v] * E), zero_ref), v
     values = [0.0, 0.2, 0.5, -0.1, 0.05, 0.3, 1.0, 0.0]
-    got = twin(values)
+    got = run(values)
     G = dim[0] // E if isinstance(dim, tuple) else dim // E
     for e, v in enumerate(values):
-        want = scalar(max(v, 0.0))
+        want = run([max(v, 0.0)] * E)
         for g, w in zip(got, want):
             n = g.shape[0] // E
             if n == G:                                    # per-gate arrays
@@ -523,28 +517,10 @@ def test_the_frame_twin_equals_the_scalar_kernel(monkeypatch):
         assert got[-1][e] == want[-1][e]                  # fallbacks
 
 
-def _validity(seq, G: int, toggle=None) -> tuple:
-    """valid / fail of the PR11 kernel (``toggle``: its crossing argument) or of the
-    bars twin (``toggle=None``) on ``seq``'s arrays."""
-    E_ = seq.count.shape[0]
-    valid = wp.empty(E_, dtype=wp.int32, device=DEV)
-    fail = wp.empty(E_, dtype=wp.int32, device=DEV)
-    ins = [seq.position, seq.tangent, seq.forward, seq.orientation, seq.half_size,
-           seq.left, seq.right, seq.count, G, 4, 0.05]
-    if toggle is None:
-        wp.launch(warp_gate._finalize_validity_bars_k, E_, ins + [0.0, valid, fail],
-                  device=DEV)
-    else:
-        wp.launch(warp_gate._finalize_validity_k, E_, ins + [float(toggle), 0.0, valid,
-                                                             fail], device=DEV)
-    return valid.numpy().copy(), fail.numpy().copy()
-
-
 @pytest.mark.parametrize("name", ["bezier", "hull", "polar", "voronoi", "checkpoint"])
-def test_the_validity_twin_decides_as_the_pr11_kernel(name):
-    """On real gate outputs with per-env bar widths 0 / 0.2 / 0.5: the twin's valid and
-    fail bits equal the PR11 kernel's with the crossing check ON everywhere, and with it
-    OFF on the zero-width envs (design A2)."""
+def test_the_validity_bars_kernel_checks_crossings_per_env(name):
+    """On real gate outputs with per-env bar widths 0 / 0.2 / 0.5: zero-width envs skip
+    bar crossings while non-zero envs detect bar crossings and match GateSequence bits."""
     n = 64
     seeds = np.arange(n, dtype=np.int32) * 7919 + 13
     gen = GateGenerator(_gcfg(generator=name, num_envs=n, on_invalid="keep"), _rng(seeds))
@@ -552,20 +528,22 @@ def test_the_validity_twin_decides_as_the_pr11_kernel(name):
     gen.params["gate_frames"].set("gate_width", _f32(w))
     seq = gen.generate()
     G = seq.position.shape[0] // n
-    v_t, f_t = _validity(seq, G)
-    v_on, f_on = _validity(seq, G, 1.0)
-    v_off, f_off = _validity(seq, G, 0.0)
-    assert v_t.tolist() == v_on.tolist() and f_t.tolist() == f_on.tolist()
-    z = w == 0.0
-    assert f_t[z].tolist() == f_off[z].tolist()
-    # the pipeline's own bits are the twin's, and the crossing check bites at 0.5
+    valid = wp.empty(n, dtype=wp.int32, device=DEV)
+    fail = wp.empty(n, dtype=wp.int32, device=DEV)
+    wp.launch(warp_gate._finalize_validity_bars_k, n,
+              [seq.position, seq.tangent, seq.forward, seq.orientation, seq.half_size,
+               seq.left, seq.right, seq.count, G, 4, 0.05, 0.0, valid, fail],
+              device=DEV)
+    f_t = fail.numpy()
     assert seq.fail_mask.numpy().tolist() == f_t.tolist()
+    assert seq.valid.numpy().tolist() == valid.numpy().tolist()
+    assert not (f_t[w == 0.0] & 16).any(), "zero-width envs must not set crossing bit"
     assert (f_t[w > 0] & 16).any(), "no bar crossing in the probe (vacuous)"
 
 
-def test_the_validity_twin_on_posed_like_half_sizes():
-    """Per-gate half sizes {0, +, -, NaN} with left / right by the frames' formula: the
-    twin decides as the PR11 kernel with the crossing check on (NaN counts as a bar)."""
+def test_the_validity_bars_kernel_on_posed_like_half_sizes():
+    """Per-gate half sizes {0, +, -, NaN} with left / right by the frames' formula:
+    all-zero envs skip bar crossings, NaN bars fail 'finite', and non-zero bars catch crossings."""
     n = 64
     gen = GateGenerator(_gcfg(num_envs=n, on_invalid="keep"),
                         _rng(np.arange(n, dtype=np.int32) * 31 + 5))
@@ -581,9 +559,22 @@ def test_the_validity_twin_on_posed_like_half_sizes():
     seq.half_size.assign(hs)
     seq.left.assign((pos + hs[:, None] * la).astype(np.float32))
     seq.right.assign((pos - hs[:, None] * la).astype(np.float32))
-    v_t, f_t = _validity(seq, G)
-    v_on, f_on = _validity(seq, G, 1.0)
-    assert v_t.tolist() == v_on.tolist() and f_t.tolist() == f_on.tolist()
+    valid = wp.empty(n, dtype=wp.int32, device=DEV)
+    fail = wp.empty(n, dtype=wp.int32, device=DEV)
+    wp.launch(warp_gate._finalize_validity_bars_k, n,
+              [seq.position, seq.tangent, seq.forward, seq.orientation, seq.half_size,
+               seq.left, seq.right, seq.count, G, 4, 0.05, 0.0, valid, fail],
+              device=DEV)
+    v_t, f_t = valid.numpy(), fail.numpy()
+    assert (v_t == (f_t == 0)).all()
+    counts = seq.count.numpy()
+    hs2 = hs.reshape(n, G)
+    for e in range(n):
+        real = hs2[e, :max(0, min(int(counts[e]), G))]
+        if np.all(real == 0.0):
+            assert not (f_t[e] & 16), f"env {e} has all-zero half_size but set crossing bit"
+        if np.any(np.isnan(real)):
+            assert f_t[e] & 2, f"env {e} has NaN half_size but did not fail finite bit"
     assert (f_t & 16).any(), "no crossing in the probe (vacuous)"
 
 
@@ -746,8 +737,6 @@ _CUDA_PAIRS = {
                   "size", None, 43, 5),
     "normalize_to": (st_gates._normalize_extent_to_k, st_gates._normalize_extent_to_sized_k,
                      "size", None, 60, 6),
-    "frame": (warp_gate._finalize_frame_k, warp_gate._finalize_frame_dyn_k, "gate_width",
-              "gate_width", 82, 7),
 }
 
 
@@ -769,41 +758,6 @@ def test_the_cuda_source_of_each_twin_reduces_to_its_original(pair):
     for _, op, producer, consumers in contracted:
         assert producer in ("mul", "argument"), producer
         assert not set(consumers) & {"add", "sub"}, consumers
-
-
-def test_the_cuda_source_of_the_validity_twin_is_the_pr11_kernel():
-    """``_finalize_validity_bars_k`` == ``_finalize_validity_k`` once the ``bars``
-    bookkeeping (its init, the ``hs != 0.0`` flag and their loop merges: integer selects,
-    no float arithmetic) is dropped and its loop guard ``bars != 0`` is matched with the
-    original's ``gate_width > 0.0``: same op sequence, same ``mul -> add/sub`` edges."""
-    a_blocks = _blocks(_cuda_forward(warp_gate._finalize_validity_k))
-    b_blocks = _blocks(_cuda_forward(warp_gate._finalize_validity_bars_k))
-    tainted, dropped, b = set(), [], []
-    guard_b = guard_a = None
-    for src, ss in b_blocks:
-        for o, op, args, rhs in ss:
-            if src == "if bars != 0:":
-                assert guard_b is None and op.startswith("expr:")
-                guard_b = o
-                continue
-            if src in ("bars = int(0)", "if hs != 0.0:", "bars = int(1)") or \
-                    tainted & set(args):
-                tainted.add(o)
-                dropped.append(op)
-                continue
-            b.append((o, op, args))
-    a = []
-    for src, ss in a_blocks:
-        for o, op, args, rhs in ss:
-            if src == "if gate_width > 0.0:":
-                assert guard_a is None and op.startswith("expr:")
-                guard_a = o
-                continue
-            a.append((o, op, args))
-    assert guard_a is not None and guard_b is not None
-    assert set(dropped) <= {"int", "where", "expr:(v != v)"}, dropped
-    assert _canonical(a) == _canonical(b)
-    assert _fma_edges(a) == _fma_edges(b)
 
 
 def test_the_cuda_source_of_the_sized_copy_has_one_guarded_multiply():

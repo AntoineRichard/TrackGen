@@ -35,7 +35,7 @@ import warp as wp
 from ._kernels.collision_geom import _safe_normalize3
 from .props import _scan_boundary_k
 from .exec.context import LaunchContext, _call_context  # noqa: F401  (LaunchContext: re-export)
-from ._types.runtime import _BIG, _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from ._types.runtime import _BIG, _init, _max_valid_perimeter
 from .results import HasBand, HasGateFrames, HasGeneration, _check_and_bind
 
 
@@ -228,20 +228,8 @@ def _place_checkpoints_k(
 
 def _readback_max_checkpoints(track, E: int, n_max: int, spacing: float) -> int:
     """``ceil(1.5 * max valid-env centerline perimeter / spacing)``, floor 3: the
-    capacity read back from the CURRENT batch (host readback, construction only; the
-    legacy ``CheckpointSampler(max_checkpoints=None)`` default, and ``Course``'s when
-    its plan declares no bound)."""
-    pts = track.center.numpy().reshape(E, n_max, 3)
-    counts = track.count.numpy()
-    valid = track.valid.numpy()
-    best = 0.0
-    for e in range(E):
-        m = int(min(counts[e], n_max))
-        if valid[e] == 0 or m < 3:
-            continue
-        poly = pts[e, :m]
-        seg = np.linalg.norm(np.roll(poly, -1, axis=0) - poly, axis=1)
-        best = max(best, float(seg.sum()))
+    capacity read back from the CURRENT batch (host readback, construction only)."""
+    best = _max_valid_perimeter(track.center, track.count, track.valid, E, n_max)
     if best <= 0.0:
         raise ValueError(
             "max_checkpoints=None needs at least one valid env in the "

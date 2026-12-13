@@ -117,3 +117,30 @@ def test_sampler_validation_and_derivation():
     wp.copy(track.valid, wp.zeros(1, dtype=wp.int32, device="cpu"))
     with pytest.raises(ValueError, match="max_checkpoints"):
         CheckpointSampler(track, spacing=0.8)
+
+
+def test_max_valid_perimeter_edge_cases():
+    import warp as wp
+    from track_gen._types.runtime import _max_valid_perimeter
+
+    # Unit square (perimeter 4.0) in env 0, invalid larger square in env 1,
+    # count < 3 in env 2, count > n_max in env 3 (clamped to n_max = 4).
+    E, n_max = 4, 4
+    sq1 = np.array([[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]], dtype=np.float32)
+    sq2 = sq1 * 5.0  # perimeter 20.0, but invalid -> ignored
+    sq3 = sq1 * 2.0  # perimeter 8.0, count = 2 (< 3) -> ignored
+    sq4 = sq1 * 1.5  # perimeter 6.0, count = 99 (> n_max) -> clamped to 4 -> 6.0
+    pts = wp.array(np.concatenate([sq1, sq2, sq3, sq4], axis=0), dtype=wp.vec3f, device="cpu")
+    cnt = wp.array(np.array([4, 4, 2, 99], dtype=np.int32), dtype=wp.int32, device="cpu")
+    val = wp.array(np.array([1, 0, 1, 1], dtype=np.int32), dtype=wp.int32, device="cpu")
+    assert _max_valid_perimeter(pts, cnt, val, E, n_max) == pytest.approx(6.0, abs=1e-5)
+
+    # All-invalid batch returns 0.0
+    val_zero = wp.zeros(E, dtype=wp.int32, device="cpu")
+    assert _max_valid_perimeter(pts, cnt, val_zero, E, n_max) == 0.0
+
+    # All count < 3 returns 0.0
+    cnt_small = wp.array(np.array([0, 1, 2, 2], dtype=np.int32), dtype=wp.int32, device="cpu")
+    val_all = wp.ones(E, dtype=wp.int32, device="cpu")
+    assert _max_valid_perimeter(pts, cnt_small, val_all, E, n_max) == 0.0
+

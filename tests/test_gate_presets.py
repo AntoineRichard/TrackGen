@@ -283,10 +283,10 @@ def test_posed_frames_need_no_check_crossing_always():
     G = seq.position.shape[0] // E
     valid = wp.empty(E, dtype=wp.int32, device="cpu")
     fail = wp.empty(E, dtype=wp.int32, device="cpu")
-    wp.launch(warp_gate._finalize_validity_k, E,
+    wp.launch(warp_gate._finalize_validity_bars_k, E,
               [seq.position, seq.tangent, seq.forward, seq.orientation, seq.half_size,
                seq.left, seq.right, seq.count, G, int(vp.get("min_gates", 4)),
-               2.0 * float(vp.get("gate_radius", 0.025)), 1.0,
+               2.0 * float(vp.get("gate_radius", 0.025)),
                float(vp.get("z_valid_grade", 0.0)), valid, fail], device="cpu")
     assert fail.numpy().tolist() == seq.fail_mask.numpy().tolist()
     assert valid.numpy().tolist() == seq.valid.numpy().tolist()

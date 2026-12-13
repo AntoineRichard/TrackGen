@@ -35,7 +35,7 @@ import warp as wp
 
 from ._kernels.collision_geom import _safe_normalize2
 from .exec.context import LaunchContext, _call_context  # noqa: F401  (LaunchContext: re-export)
-from ._types.runtime import _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from ._types.runtime import _init, _max_valid_perimeter
 from .results import HasBand, _check_and_bind
 
 
@@ -366,18 +366,9 @@ class PropSampler:
         longer boundaries from future regenerations; rings that still exceed
         it are truncated and flagged (``PropSet.truncated``).
         """
-        E, n_max = self._E, self._n_max
-        pts = self._points.numpy().reshape(E, n_max, 3)
-        counts = self._track.count.numpy()
-        valid = self._track.valid.numpy()
-        best = 0.0
-        for e in range(E):
-            m = int(min(counts[e], n_max))
-            if valid[e] == 0 or m < 3:
-                continue
-            poly = pts[e, :m]
-            seg = np.linalg.norm(np.roll(poly, -1, axis=0) - poly, axis=1)
-            best = max(best, float(seg.sum()))
+        best = _max_valid_perimeter(
+            self._points, self._track.count, self._track.valid, self._E, self._n_max
+        )
         if best <= 0.0:
             raise ValueError(
                 "max_props=None needs at least one valid env in the bound track "

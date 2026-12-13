@@ -56,7 +56,7 @@ from .exec.context import (
     _probe_recorded,
     resolve as _resolve_ctx,
 )
-from ._types.runtime import _BIG, _init, _sync  # noqa: F401  (_sync: legacy re-export)
+from ._types.runtime import _BIG, _init
 from .ops.check import check_array as _check_arr
 from .results import HasCenterline, HasGeneration, HasValidity, _check_and_bind
 
