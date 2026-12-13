@@ -22,8 +22,11 @@ def test_geometry_cases_are_measured_and_nonvacuous():
     assert sdf[1]["cell_width"] > sdf[2]["cell_width"]
     assert [row["hit"] for row in cases["discs"]] == [0, 1, 1]
     assert cases["discs"][1]["depth"] == 0.0
-    assert [row["hit"] for row in cases["gate_sdf"]] == [0, 1, 1]
-    assert all(np.isfinite(row["depth"]) for row in cases["gate_sdf"])
+    shapes = {row["shape"]: row["probes"] for row in cases["gate_sdf"]}
+    assert [p["hit"] for p in shapes["SquareFrame"]] == [0, 1, 1, 1, 0]
+    assert [p["hit"] for p in shapes["RoundFrame"]] == [0, 1, 1, 0, 0]
+    assert all(np.isfinite(p["depth"]) and np.isfinite(p["distance"])
+               for probes in shapes.values() for p in probes)
 
 
 def test_video_prefix_capture_is_real_and_has_separate_tail_phases():

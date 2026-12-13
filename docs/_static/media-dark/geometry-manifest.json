@@ -1,5 +1,5 @@
 {
-  "source_commit": "0da98417b18b9064250c6014f9fb5254ca825fdb",
+  "source_commit": "5658428b8941f4a01ce949f829ee6944d428209a",
   "command": "python -m viz.render_collision_guide --out-dir DIR --theme dark",
   "device": "cpu",
   "theme": "dark",
@@ -12,14 +12,14 @@
     "geometry-footprints.png": "cbbcbdea9e5f3af63faa16afa8121951cd9288b210506ed11bed0e77017f10e9",
     "geometry-sdf.svg": "6ef7ccbb140b9da85cc473fb0f7356ebafc9a20847c1316b362352b9321846ca",
     "geometry-sdf.png": "6ef7ccbb140b9da85cc473fb0f7356ebafc9a20847c1316b362352b9321846ca",
-    "geometry-obstacles.svg": "f68dd323941b2f774a947a6a7f8e15e4a7372ce94ba06d4f1c901ab2d342fe14",
-    "geometry-obstacles.png": "f68dd323941b2f774a947a6a7f8e15e4a7372ce94ba06d4f1c901ab2d342fe14",
+    "geometry-obstacles.svg": "1d08cd8bf77e19f768f5e682e5e2d4e2628cb7d53985158e3d096992698dae0f",
+    "geometry-obstacles.png": "1d08cd8bf77e19f768f5e682e5e2d4e2628cb7d53985158e3d096992698dae0f",
     "geometry-constraints.svg": "0998c0f532d4762a0aa19b8162227495633e76928f189c1415ac5ac13de26700",
     "geometry-constraints.png": "0998c0f532d4762a0aa19b8162227495633e76928f189c1415ac5ac13de26700"
   },
-  "geometry_sha256": "fdff51ee37814feffe285dc6dddedfcc5259963b7bc68eb000d5de88e43d3d82",
+  "geometry_sha256": "6cb4679627b0448f9de0f3e16bd6b313243adc67a94f87760c0eb6c3fd1efa2c",
   "warp_version": "1.18.0",
-  "numpy_version": "2.5.4",
+  "numpy_version": "2.5.5",
   "units": "arbitrary shared distance units",
   "selection": "synthetic counterexamples; no yield claim",
   "cases": {
@@ -16518,33 +16518,164 @@
         "depth": 0.07499998807907104
       }
     ],
-    "frames": [
+    "gate_sdf": [
       {
-        "position": [
-          0,
-          0,
-          0
-        ],
-        "hit": 0,
-        "depth": 0.0
+        "shape": "SquareFrame",
+        "border": 0.3,
+        "depth": 0.05,
+        "half_size": 0.45,
+        "radius": 0.1,
+        "probes": [
+          {
+            "position": [
+              0,
+              0
+            ],
+            "hit": 0,
+            "depth": 0.0,
+            "distance": 0.3499999940395355,
+            "normal": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "position": [
+              0.44,
+              0.1
+            ],
+            "hit": 1,
+            "depth": 0.09000001102685928,
+            "distance": -0.09000001102685928,
+            "normal": [
+              0.0,
+              -1.0,
+              0.0
+            ]
+          },
+          {
+            "position": [
+              0,
+              0.82
+            ],
+            "hit": 1,
+            "depth": 0.030000008642673492,
+            "distance": -0.030000008642673492,
+            "normal": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          {
+            "position": [
+              0.8,
+              0.8
+            ],
+            "hit": 1,
+            "depth": 0.029289305210113525,
+            "distance": -0.029289305210113525,
+            "normal": [
+              0.0,
+              0.7071067690849304,
+              0.7071067690849304
+            ]
+          },
+          {
+            "position": [
+              0,
+              0.95
+            ],
+            "hit": 0,
+            "depth": 0.0,
+            "distance": 0.09999998658895493,
+            "normal": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        ]
       },
       {
-        "position": [
-          0,
-          1.05,
-          0
-        ],
-        "hit": 1,
-        "depth": 0.15000000596046448
-      },
-      {
-        "position": [
-          0,
-          0,
-          1.05
-        ],
-        "hit": 1,
-        "depth": 0.15000000596046448
+        "shape": "RoundFrame",
+        "border": 0.3,
+        "depth": 0.05,
+        "half_size": 0.45,
+        "radius": 0.1,
+        "probes": [
+          {
+            "position": [
+              0,
+              0
+            ],
+            "hit": 0,
+            "depth": 0.0,
+            "distance": 0.3500000238418579,
+            "normal": [
+              0.0,
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "position": [
+              0.44,
+              0.1
+            ],
+            "hit": 1,
+            "depth": 0.10122055560350418,
+            "distance": -0.10122055560350418,
+            "normal": [
+              0.0,
+              -0.9751309156417847,
+              -0.22162967920303345
+            ]
+          },
+          {
+            "position": [
+              0,
+              0.82
+            ],
+            "hit": 1,
+            "depth": 0.03000003844499588,
+            "distance": -0.03000003844499588,
+            "normal": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          },
+          {
+            "position": [
+              0.8,
+              0.8
+            ],
+            "hit": 0,
+            "depth": 0.0,
+            "distance": 0.2813708782196045,
+            "normal": [
+              0.0,
+              0.7071067690849304,
+              0.7071067690849304
+            ]
+          },
+          {
+            "position": [
+              0,
+              0.95
+            ],
+            "hit": 0,
+            "depth": 0.0,
+            "distance": 0.09999995678663254,
+            "normal": [
+              0.0,
+              0.0,
+              1.0
+            ]
+          }
+        ]
       }
     ]
   }

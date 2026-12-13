@@ -188,6 +188,41 @@ Device functions: ``track_gen.ops.funcs``
 
    The same function as :func:`track_gen.ops.hash32`.
 
+Signed-distance helpers for gate shapes (:ref:`gates-3d-collision`). A shape's ``sdf``
+and ``opening`` are written with them, as the built-in shapes are. Distances are
+negative inside.
+
+.. py:function:: sd_box(p: vec3f, half: vec3f) -> float
+
+   Signed distance from ``p`` to the origin-centred axis-aligned box with half-extents
+   ``half``.
+
+.. py:function:: sd_box2(y: float, z: float, hy: float, hz: float) -> float
+
+   2-D signed distance from ``(y, z)`` to the origin-centred rectangle with half-extents
+   ``(hy, hz)``.
+
+.. py:function:: sd_circle(y: float, z: float, r: float) -> float
+
+   2-D signed distance from ``(y, z)`` to the origin-centred circle of radius ``r``.
+
+.. py:function:: sd_extrude(d2: float, x: float, half_depth: float) -> float
+
+   Extrude the 2-D signed distance ``d2`` along ``x`` to a slab of half-thickness
+   ``half_depth`` centred on ``x = 0`` (exact outside, negative inside).
+
+.. py:function:: op_union(a: float, b: float) -> float
+
+   ``min(a, b)``.
+
+.. py:function:: op_subtract(a: float, b: float) -> float
+
+   ``a`` minus ``b``: ``max(a, -b)``.
+
+.. py:function:: op_intersect(a: float, b: float) -> float
+
+   ``max(a, b)``.
+
 .. py:currentmodule:: None
 
 These are the operations the built-in kernels perform, in the same order. A plugin

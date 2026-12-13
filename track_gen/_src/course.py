@@ -857,7 +857,9 @@ class Course:
                 radius)``, ``tools.DiscCollision(r, max_boxes=2)``). A
                 ``tools.GateCollision`` also shapes progress: the preset's
                 ``tools.Progress`` takes its ``shape`` (a crossing counts only through
-                the shape's opening).
+                the shape's opening). Only ``tools.GateCollision`` couples its shape to
+                the preset's progress; a custom collision component leaves progress
+                unshaped.
             samples_per_gate: Centerline samples per gate (``>= 2``).
             localize_window: The localizer's ``warm_window`` (``None``: full scans).
             extra: More components, a sequence (sorted with the preset's by their

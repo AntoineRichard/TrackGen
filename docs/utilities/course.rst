@@ -190,8 +190,8 @@ Gates mode
 ``Course.gates`` builds a course over a gate generator: checkpoints are the gates
 themselves, a centerline through the gates (``course.course_line.centerline``, refreshed
 on every regeneration) carries the localizer, and ``collision=`` is a post radius
-(:class:`~track_gen.collision.DiscChecker` posts), a ``tools.FrameCollision`` (the gate
-frames) or ``None``:
+(:class:`~track_gen.collision.DiscChecker` posts), a ``tools.GateCollision`` (an agent sphere
+against gate shapes) or ``None``:
 
 .. code-block:: python
 
@@ -203,7 +203,11 @@ frames) or ``None``:
    s = res.frame.s.numpy()             # arc length along the gates' centerline
 
 - ``res.contacts`` is a :class:`~track_gen.collision.DiscContact` with posts (``hit``,
-  ``disc``, ``depth``, ``nearest``), a frame contact with ``tools.FrameCollision``.
+  ``disc``, ``depth``, ``nearest``), a :class:`~track_gen.collision.GateContact` (``hit``, ``depth``, ``distance``,
+  ``normal``, ``gate``) with ``tools.GateCollision``, which also gives its shape to
+  progress (a pass counts only through the shape's opening). Only ``tools.GateCollision``
+  couples its shape to the preset's progress; a custom collision component leaves
+  progress unshaped.
   The posts are rebuilt on device at every regeneration; each env's scan covers its
   ``2 * count[e]`` real posts, and an invalid env hits nothing.
 - ``res.frame`` locates the agent on the gates' centerline: ``s`` (arc length), ``n``

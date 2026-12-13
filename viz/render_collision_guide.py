@@ -18,7 +18,8 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from viz.racing_theme import (save_figure, get_palette, geometry_digest,
                               rendered_geometry, render_variants)
-from matplotlib.patches import Polygon, Rectangle, Circle
+from matplotlib.patches import Polygon, Circle, PathPatch
+from matplotlib.path import Path as MplPath
 import numpy as np
 import warp as wp
 
@@ -183,21 +184,38 @@ def collect_cases():
         discs.append(dict(position=[x,0], radius=.125, half_extents=[.25,.12],
                           hit=int(contact.hit.numpy()[i]), depth=float(contact.depth.numpy()[i])))
     # GateSDFChecker is the implementation wrapped by public tools.GateCollision.
-    from track_gen.collision import GateSDFChecker, SquareFrame
+    # Standard gate: 0.9 opening (half_size 0.45) with a 0.3 border. Probes are sphere
+    # centres in the gate plane (x=0); the geometry below is drawn from the same shapes.
+    from track_gen.collision import GateSDFChecker, RoundFrame, SquareFrame
+    half_size, radius = .45, .1
     seq = SimpleNamespace(position=_array([[0,0,0]], wp.vec3f),
                           orientation=_array([[0,0,0,1]], wp.quatf),
-                          half_size=_array([1.], wp.float32),
+                          half_size=_array([half_size], wp.float32),
                           count=_array([1], wp.int32), valid=_array([1], wp.int32),
                           layout=Layout(1,1,"cpu"))
-    checker = GateSDFChecker(seq, 1, SquareFrame(.1, .1), radius=.1, window=1)
-    checker.bind_window(_array([0], wp.int32))
+    probes = ([0,0], [.44,.1], [0,.82], [.8,.8], [0,.95])
     gate_sdf = []
-    for p in ([0,0,0], [0,1.05,0], [0,0,1.05]):
-        checker.bind_inputs(_array([p], wp.vec3f))
-        contact = checker.query()
-        gate_sdf.append(dict(position=p, hit=int(contact.hit.numpy()[0]),
-                           depth=float(contact.depth.numpy()[0])))
+    for name, shape in (("SquareFrame", SquareFrame(.3, .05)),
+                        ("RoundFrame", RoundFrame(.3, .05))):
+        checker = GateSDFChecker(seq, 1, shape, radius=radius, window=1)
+        checker.bind_window(_array([0], wp.int32))
+        results = []
+        for y, z in probes:
+            checker.bind_inputs(_array([[0, y, z]], wp.vec3f))
+            contact = checker.query()
+            results.append(dict(position=[y, z], hit=int(contact.hit.numpy()[0]),
+                                depth=float(contact.depth.numpy()[0]),
+                                distance=float(contact.distance.numpy()[0]),
+                                normal=contact.normal.numpy()[0].tolist()))
+        gate_sdf.append(dict(shape=name, border=.3, depth=.05, half_size=half_size,
+                             radius=radius, probes=results))
     assert validity[0]["valid"] == 1 and validity[-1]["fail_mask"] & 128
+    for shape in gate_sdf:
+        hits = [r["hit"] for r in shape["probes"]]
+        # The corner probe hits the square frame's corner but clears the round frame.
+        assert hits == ([0,1,1,1,0] if shape["shape"] == "SquareFrame" else [0,1,1,0,0]), hits
+        assert all(abs(np.linalg.norm(r["normal"]) - 1) < 1e-3
+                   for r in shape["probes"] if r["hit"])
     assert [p["crossings"] for p in predicates] == [1,0,0]
     assert [p["contact"]["oob"] for p in footprints] == [0,1,1,1]
     assert footprints[1]["contact"]["distance"] == 0.
@@ -237,6 +255,35 @@ def _draw_box(ax, box, color):
     p = p @ np.array([[c,s],[-s,c]]) + [x,y]
     ax.add_patch(Polygon(p, facecolor=color, alpha=.2, edgecolor=color, lw=2))
     ax.scatter(*p.T, s=13, color=color)
+
+
+def _draw_gate_shape(ax, row):
+    """Front view of one gate shape: solid outline, opening, probe spheres and normals."""
+    hs, border, r = row["half_size"], row["border"], row["radius"]
+    outer = hs + border
+    if row["shape"] == "SquareFrame":
+        out = np.array([[-outer,-outer],[outer,-outer],[outer,outer],[-outer,outer]])
+        inn = np.array([[-hs,-hs],[hs,-hs],[hs,hs],[-hs,hs]])
+    else:
+        t = np.linspace(0, 2*np.pi, 128, endpoint=False)
+        out = outer*np.c_[np.cos(t), np.sin(t)]
+        inn = hs*np.c_[np.cos(t), np.sin(t)]
+    verts = np.vstack([out, out[:1], inn[::-1], inn[:1]])
+    codes = ([MplPath.MOVETO] + [MplPath.LINETO]*(len(out)-1) + [MplPath.CLOSEPOLY]
+             + [MplPath.MOVETO] + [MplPath.LINETO]*(len(inn)-1) + [MplPath.CLOSEPOLY])
+    ax.add_patch(PathPatch(MplPath(verts, codes), facecolor="#e2eaf1", edgecolor=BLUE, lw=1.5))
+    for p in row["probes"]:
+        y, z = p["position"]
+        color = RED if p["hit"] else GREEN
+        ax.add_patch(Circle((y,z),r,facecolor=color,alpha=.35,edgecolor=color))
+        n = np.asarray(p["normal"])[1:]
+        if p["hit"]:  # the normal is the push-out direction; it is zero on the medial axis
+            ax.arrow(y,z,*(n*.16),width=.006,color=INK,zorder=5,length_includes_head=True)
+        ax.text(y+r+.03,z-.03,f"hit={p['hit']}  d={p['distance']:+.2f}",fontsize=7.5)
+    ax.set_title(f"{row['shape']}(border={border:g}, depth={row['depth']:g})\n"
+                 f"half_size={hs:g}; front view; arrows: hit normals",fontsize=11)
+    ax.set_xlim(-1.1,1.55);ax.set_ylim(-1.1,1.15);_axes(ax)
+    ax.set_xlabel("gate-local y [distance units]");ax.set_ylabel("gate-local z [distance units]")
 
 
 def render(cases, out_dir):
@@ -321,7 +368,7 @@ def render(cases, out_dir):
     save_figure(fig, out_dir/"geometry-sdf.png", dpi=130)
     plt.close(fig)
 
-    fig,axs=plt.subplots(1,2,figsize=(10,4.5),layout="constrained")
+    fig,axs=plt.subplots(1,3,figsize=(14,4.8),layout="constrained")
     ax=axs[0]
     for i,row in enumerate(cases["discs"]):
         y=.55*i
@@ -331,16 +378,8 @@ def render(cases, out_dir):
         ax.text(.8,y,f"hit={row['hit']}\ndepth={row['depth']:.3f}",va="center",fontsize=10)
     ax.set_title("Planar discs against box footprints\ngrazing counts as hit",fontsize=11)
     ax.set_xlim(-.2,1.3);ax.set_ylim(-.2,1.4);_axes(ax)
-    ax=axs[1]
-    for x,y,w,h in [(-1.1,-1.1,.1,2.2),(1.,-1.1,.1,2.2),(-1.1,-1.1,2.2,.1),(-1.1,1.,2.2,.1)]:
-        ax.add_patch(Rectangle((x,y),w,h,facecolor=BLUE))
-    for row in cases["gate_sdf"]:
-        y,z=row["position"][1:]
-        ax.add_patch(Circle((y,z),.1,facecolor=RED if row["hit"] else GREEN,alpha=.45))
-        ax.text(y+.13,z-.12,f"hit={row['hit']}, depth={row['depth']:.2f}",fontsize=8)
-    ax.set_title("3D frame against an agent sphere\nfront view (all sphere centres at x=0)",fontsize=11)
-    ax.set_xlim(-1.4,1.9);ax.set_ylim(-1.4,1.4);_axes(ax)
-    ax.set_xlabel("gate-local y [distance units]");ax.set_ylabel("gate-local z [distance units]")
+    for ax,row in zip(axs[1:],cases["gate_sdf"]):
+        _draw_gate_shape(ax,row)
     save_figure(fig, out_dir/"geometry-obstacles.svg")
     save_figure(fig, out_dir/"geometry-obstacles.png", dpi=130)
     plt.close(fig)

@@ -597,10 +597,10 @@
     "geometry-obstacles.svg": {
       "capture_commit": "0da98417b18b9064250c6014f9fb5254ca825fdb",
       "dark": "_static/media-dark/geometry-obstacles.svg",
-      "dark_sha256": "3f1be62873b473df855dcd2858334ee57aec10e2dcc9861b140199eec17e7a8d",
+      "dark_sha256": "0a39175d982e70de9003ec32bfbca53420cb0c64c591d5a7de110a9f8a0f49f1",
       "kind": "image",
       "light": "assets/racing/geometry-obstacles.svg",
-      "light_sha256": "b0fb2d3422781f09142849a4833a5a56452ec5c1add56d8f99e3b00d20874db7",
+      "light_sha256": "cce3e47bf6795978615991e575dde2c70ed90a060fb70e5551620799e87f0257",
       "producer": "collision"
     },
     "geometry-sdf.svg": {

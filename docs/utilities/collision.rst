@@ -37,13 +37,13 @@ Choose a query
    * - Posts or cones
      - ``DiscChecker(discs, radius, max_boxes, num_envs=E)``
      - ``tools.DiscCollision(radius)``; a numeric gates-course ``collision=radius``
-   * - 3D square gate frame
-     - Built by the component
-     - ``tools.FrameCollision(radius, frame_thickness, frame_depth)``
+   * - 3D gate frame (SDF shapes)
+     - ``GateSDFChecker(seq, num_envs, shape, radius)``
+     - ``tools.GateCollision(shape, radius)``; ``CourseConfig(gate_shape=...)``
 
 The road and disc queries project position to XY and extract yaw from orientation.
 They ignore altitude separation, including on elevated roads. A bridge needs a collision
-model in the simulator that distinguishes its levels. Frame collision uses the complete
+model in the simulator that distinguishes its levels. Gate-shape collision uses the complete
 gate orientation and the agent's 3D position.
 
 Query a road
@@ -173,7 +173,7 @@ buffers. Measure your actual shape/count/query workload. With warmed costs ``t_s
 ``N_queries > t_bake/(t_seg-t_sdf)`` calls. More resolution increases memory and bake
 work, and long box sides can cross more cells.
 
-Discs and gate frames
+Discs and gate shapes
 ---------------------
 
 .. figure:: ../assets/racing/geometry-obstacles.svg
@@ -181,8 +181,9 @@ Discs and gate frames
          penetrating hit. A front view of a 3D gate shows a clear opening and hits
          against a post and bar, with actual depths.
 
-   Different collision models: a disc is tested against a planar solid box; a gate
-   frame consists of four oriented 3D boxes tested against an agent sphere. Coordinates
+   Different collision models: a disc is tested against a planar solid box; a gate is
+   an analytic 3D signed distance function (here ``SquareFrame`` and ``RoundFrame``)
+   tested against an agent sphere, with the contact normal drawn at each hit. Coordinates
    and depths share the same arbitrary distance unit.
 
 .. snippet: group=discs
@@ -208,18 +209,26 @@ the scan; invalid environments report no hit. Pass gate validity when constructi
 posts yourself. A host ``.numpy()`` copy of posts must be rebuilt after regeneration;
 ``tools.DiscCollision(radius)`` rebuilds posts and ``2*count`` on device for you.
 
-``tools.FrameCollision(radius, frame_thickness, frame_depth, window=4)`` uses square
-gate openings from ``half_size`` and the full ``orientation``, including supplied roll.
-Thickness and depth are full bar dimensions, in distance units; all three geometric
-arguments must be positive. The agent is a sphere. The checker scans a fixed window
-starting one gate before ``next_checkpoint``; it does not scan every gate in the course.
-A frame hit requires strict penetration, with ``depth`` the maximum sphere-versus-bar
-penetration across the window. Invalid environments report no hit. This is separate
-from route crossings and gate-order validity.
+``tools.GateCollision(shape, radius, window=4)`` (the checker is
+:class:`~track_gen.collision.GateSDFChecker`) tests an agent sphere against the solid
+of a gate shape: an analytic signed distance function in the gate's local frame, with
+the opening taken from each gate's ``half_size`` and the full ``orientation``, including
+supplied roll. ``SquareFrame(border, depth)`` and ``RoundFrame(border, depth)`` are
+built in; ``border`` and ``depth`` are full dimensions in distance units and must be
+positive, and a custom shape is a few lines of Warp (:ref:`gates-3d-collision`). The
+checker scans a fixed window starting one gate before ``next_checkpoint``; it does not
+scan every gate in the course. A hit requires strict penetration of the material. The
+:class:`~track_gen.collision.GateContact` reports ``hit``, ``depth`` (``max(0,
+-distance)``), the signed clearance ``distance`` of the sphere surface to the nearest
+gate (positive is clear), the world-frame push-out ``normal`` and the nearest ``gate``
+index (``-1`` when none is checkable). Invalid environments report no hit. This is
+separate from route crossings and gate-order validity, except that a course also lets
+the shape define the opening a pass must go through.
 
 ``window`` is a static integer >= 1. Discs likewise require a positive shared radius;
 ``max_boxes`` sets a positive fixed query capacity rather than changing obstacle size.
 
 API: :class:`track_gen.collision.CollisionChecker`,
 :class:`track_gen.collision.DiscChecker`, :class:`track_gen.tools.BandCollision`,
-:class:`track_gen.tools.DiscCollision`, :class:`track_gen.tools.FrameCollision`.
+:class:`track_gen.tools.DiscCollision`, :class:`track_gen.collision.GateSDFChecker`,
+:class:`track_gen.tools.GateCollision`.

@@ -55,7 +55,6 @@ from track_gen._src.checkpoints import CheckpointSampler, CheckpointSet
 from track_gen._src.collision import CollisionChecker
 from track_gen._src.collision_discs import DiscChecker
 from track_gen._src.collision_gate_sdf import GateSDFChecker
-from track_gen.collision import SquareFrame
 from track_gen._src.course import Course, CourseConfig
 from track_gen._src.course_line import CourseLine
 from track_gen._src.gate_generator import GateGenerator
@@ -70,6 +69,7 @@ from track_gen import ops
 from track_gen import pipeline as pipeline_mod
 from track_gen import seeds as seeds_mod
 from track_gen import stages as stages_mod
+from track_gen.collision import SquareFrame
 from track_gen.exec import LaunchContext
 from track_gen.ops import reduce as reduce_mod
 from track_gen.plugin import registry

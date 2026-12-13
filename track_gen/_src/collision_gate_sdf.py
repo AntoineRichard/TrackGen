@@ -30,15 +30,23 @@ __all__ = ["GateContact", "GateSDFChecker"]
 class GateContact:
     """Per-env gate-collision result; overwritten in place per query.
 
-    hit : [E] int32 — 1 iff the sphere penetrates the material of a gate in the window
-        (``distance < 0``).
-    depth : [E] float32 — penetration depth ``max(0, -distance)``.
-    distance : [E] float32 — the minimum signed sphere-surface clearance over the window
-        (``sdf - radius``; positive = clear); ``_BIG`` (1e30) when no gate is checkable.
-    normal : [E] vec3f — world-frame unit SDF gradient at the nearest gate (pointing
-        away from the material: the push-out direction); zero when no gate is checkable
-        or the gradient vanishes.
-    gate : [E] int32 — index of the nearest gate within its env, or -1.
+    Attributes
+    ----------
+    hit : wp.array
+        ``[E]`` ``int32`` — 1 iff the sphere penetrates the material of a gate in the
+        window (``distance < 0``).
+    depth : wp.array
+        ``[E]`` ``float32`` — penetration depth ``max(0, -distance)``.
+    distance : wp.array
+        ``[E]`` ``float32`` — the minimum signed sphere-surface clearance over the
+        window (``sdf - radius``; positive = clear); ``1e30`` when no gate is
+        checkable.
+    normal : wp.array
+        ``[E]`` ``vec3f`` — world-frame unit SDF gradient at the nearest gate (pointing
+        away from the material: the push-out direction); zero when no gate is
+        checkable or the gradient vanishes.
+    gate : wp.array
+        ``[E]`` ``int32`` — index of the nearest gate within its env, or -1.
     """
 
     hit: wp.array
@@ -48,6 +56,7 @@ class GateContact:
     gate: wp.array
 
     def clone(self) -> "GateContact":
+        """An independent copy (a snapshot off the hot path)."""
         return GateContact(hit=wp.clone(self.hit), depth=wp.clone(self.depth),
                            distance=wp.clone(self.distance),
                            normal=wp.clone(self.normal), gate=wp.clone(self.gate))

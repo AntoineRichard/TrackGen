@@ -236,7 +236,7 @@ _TRACK_CONSUMERS = {
 _GATE_CONSUMERS = {
     "CourseLine": (lambda g: CourseLine(g), ("position", "count", "valid", "generation")),
     "GateSDFChecker": (lambda g: GateSDFChecker(g, E, SquareFrame(0.01, 0.01), 0.05),
-                     ("position", "orientation", "half_size", "count", "valid")),
+                       ("position", "orientation", "half_size", "count", "valid")),
     "CheckpointSet.from_gates": (lambda g: CheckpointSet.from_gates(g),
                                  ("position", "left", "right", "forward", "half_size",
                                   "count", "valid", "generation")),

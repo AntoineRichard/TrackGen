@@ -90,7 +90,6 @@ from tests import _component_toys as _toys  # noqa: E402
 from tests._pr14_base_kernels import BASE_KERNELS as _BASE  # noqa: E402
 from tests._results_helpers import MinimalCenterline  # noqa: E402
 from track_gen import GateGenConfig, PerEnvSeededRNG, TrackGenConfig, tools  # noqa: E402
-from track_gen.collision import GateSDFChecker, SquareFrame  # noqa: E402
 from track_gen._src.collision_sdf import _box_query_sdf_k  # noqa: E402
 from track_gen._src.course_line import CourseLine, _line_frames_k  # noqa: E402
 from track_gen._src.gate_generator import GateGenerator  # noqa: E402
@@ -100,7 +99,8 @@ from track_gen._src.progress import _progress_reset_k  # noqa: E402
 from track_gen._src.props import _place_props_k  # noqa: E402
 from track_gen._src.track_generator import TrackGenerator  # noqa: E402
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet  # noqa: E402
-from track_gen.collision import CollisionChecker, DiscChecker  # noqa: E402
+from track_gen.collision import (CollisionChecker, DiscChecker, GateSDFChecker,  # noqa: E402
+                                 SquareFrame)
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.exec import LaunchContext, RebindAfterCaptureWarning  # noqa: E402
 from track_gen.exec import context as exec_context  # noqa: E402

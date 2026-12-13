@@ -351,7 +351,7 @@ Track mode accepts ``collision="segments"`` (an exact boundary scan: no precompu
 reads regenerated tracks automatically), ``"sdf"`` (baked signed-distance grids: cheap
 queries after a per-regeneration bake, worth it when a batch serves many queries between
 regenerations), or ``None`` (progress only, no out-of-bounds check). Gate courses use
-gate-post or frame collision instead (:doc:`/tutorials/gate-sequences`). See
+gate-post or gate-shape collision instead (:doc:`/tutorials/gate-sequences`). See
 :ref:`collision-backends` for the trade-offs, accuracy and cost, and
 :doc:`/utilities/progress` for the checkpoint and reward contract.
 
