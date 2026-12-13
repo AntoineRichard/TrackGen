@@ -260,9 +260,12 @@
   }
  },
  "linux-aarch64-warp1.18.0": {
-  "course[gates,frames]": {
-   "contacts.depth": "a34bf85f8e1b7439d2c82cf2b980d3827797a7b1e9a757944d16cb08191d3afa",
+  "course[gates,gate_sdf]": {
+   "contacts.depth": "839f607741e82df63f9f76bb17ab6dba627e2b75134a89a7592433c6773eaef2",
+   "contacts.distance": "7129aa723e16db5d280200258d115ea22bf0de72aae20e47d992a8bd2ac52442",
+   "contacts.gate": "f11b8e1466d401b5b383937d5b5118e2b2ae789f5a2e585d957234d0b2c22c69",
    "contacts.hit": "4207eb7a1dbe56695ac2f14357c6afbc5e90df3e6f5c3362ab0f5261cd27a5da",
+   "contacts.normal": "d4a29d5b87a1fe8e1ca5f4b114e55bb631fc7ebfa59e12eb458eb46fc1df614b",
    "events.checkpoint_passed": "b42b74cbf7f07cc879f79276c9033c46f1fc818f2cdebaa2a9abd22ebf3cd0a5",
    "events.dist_to_next": "e27a9ae1eb49610a47b07005ee7faef146bd38fcd49b474ca378b96c17b86ab6",
    "events.laps": "5b197aee78d418d6135fe80945d8e8c69d7d6aa3b4ac55b54545203b9644f464",
@@ -347,8 +350,11 @@
    "discs.disc": "4ad23ee70aea485dc9a621b3cb14a907a8830bef5e4cae10ff40aa29364cd76d",
    "discs.hit": "2c108aedddf6e9aaeffb40a155e7f899e1fd8caa1a9821cf633e678a2018943f",
    "discs.nearest": "4816969022e941901d318fa041b53ecc5050e94e208d744baa6f74c3f04ba385",
-   "frames.depth": "7108bf682a61ff5e55b3b8819e01f7867a388e89a87cfd90fdc60d082eaabfbe",
-   "frames.hit": "c7cc3ec3fd6ed6490f4c4fe30f86f6b6fef73e4d9f3958d7366214c80d63ee7f",
+   "gate_sdf.depth": "fdc7961098d0106a95e3176d74ac6dfa3df79ca9dae79b9bad5697f047f20d84",
+   "gate_sdf.distance": "31ee578a48d42b001364080778f66760dd8ba45992dbfdf5d793221a1fac3c60",
+   "gate_sdf.gate": "ac24a69b72b5035f57ef229a9df61ee517a27cab61b32ec551ebf3ecb250b3d2",
+   "gate_sdf.hit": "c7cc3ec3fd6ed6490f4c4fe30f86f6b6fef73e4d9f3958d7366214c80d63ee7f",
+   "gate_sdf.normal": "1c825285e29e014f6a420c58687c70c0c2a6d74b502aa3b577bf79cab11d828e",
    "localize[line,warm].n": "7944b15c24dddaf4a9b758b3bdc507fdc29b2573879437859fcf92b93eedab57",
    "localize[line,warm].n_up": "27c47f04dc1393fc66a0dcc3ba617cdece46f46938192a33fbc608b5534d01e0",
    "localize[line,warm].s": "e1101767aa93800fa1e5188ea525a14548da7ccc58029e08fae13a5440ac789c",
@@ -514,9 +520,12 @@
   }
  },
  "linux-x86_64-warp1.18.0": {
-  "course[gates,frames]": {
-   "contacts.depth": "a34bf85f8e1b7439d2c82cf2b980d3827797a7b1e9a757944d16cb08191d3afa",
+  "course[gates,gate_sdf]": {
+   "contacts.depth": "839f607741e82df63f9f76bb17ab6dba627e2b75134a89a7592433c6773eaef2",
+   "contacts.distance": "7129aa723e16db5d280200258d115ea22bf0de72aae20e47d992a8bd2ac52442",
+   "contacts.gate": "f11b8e1466d401b5b383937d5b5118e2b2ae789f5a2e585d957234d0b2c22c69",
    "contacts.hit": "4207eb7a1dbe56695ac2f14357c6afbc5e90df3e6f5c3362ab0f5261cd27a5da",
+   "contacts.normal": "d4a29d5b87a1fe8e1ca5f4b114e55bb631fc7ebfa59e12eb458eb46fc1df614b",
    "events.checkpoint_passed": "b42b74cbf7f07cc879f79276c9033c46f1fc818f2cdebaa2a9abd22ebf3cd0a5",
    "events.dist_to_next": "e27a9ae1eb49610a47b07005ee7faef146bd38fcd49b474ca378b96c17b86ab6",
    "events.laps": "5b197aee78d418d6135fe80945d8e8c69d7d6aa3b4ac55b54545203b9644f464",
@@ -601,8 +610,11 @@
    "discs.disc": "4ad23ee70aea485dc9a621b3cb14a907a8830bef5e4cae10ff40aa29364cd76d",
    "discs.hit": "2c108aedddf6e9aaeffb40a155e7f899e1fd8caa1a9821cf633e678a2018943f",
    "discs.nearest": "4816969022e941901d318fa041b53ecc5050e94e208d744baa6f74c3f04ba385",
-   "frames.depth": "7108bf682a61ff5e55b3b8819e01f7867a388e89a87cfd90fdc60d082eaabfbe",
-   "frames.hit": "c7cc3ec3fd6ed6490f4c4fe30f86f6b6fef73e4d9f3958d7366214c80d63ee7f",
+   "gate_sdf.depth": "fdc7961098d0106a95e3176d74ac6dfa3df79ca9dae79b9bad5697f047f20d84",
+   "gate_sdf.distance": "31ee578a48d42b001364080778f66760dd8ba45992dbfdf5d793221a1fac3c60",
+   "gate_sdf.gate": "ac24a69b72b5035f57ef229a9df61ee517a27cab61b32ec551ebf3ecb250b3d2",
+   "gate_sdf.hit": "c7cc3ec3fd6ed6490f4c4fe30f86f6b6fef73e4d9f3958d7366214c80d63ee7f",
+   "gate_sdf.normal": "1c825285e29e014f6a420c58687c70c0c2a6d74b502aa3b577bf79cab11d828e",
    "localize[line,warm].n": "7944b15c24dddaf4a9b758b3bdc507fdc29b2573879437859fcf92b93eedab57",
    "localize[line,warm].n_up": "27c47f04dc1393fc66a0dcc3ba617cdece46f46938192a33fbc608b5534d01e0",
    "localize[line,warm].s": "e1101767aa93800fa1e5188ea525a14548da7ccc58029e08fae13a5440ac789c",
