@@ -67,14 +67,14 @@ def _frame_quat(fwd: wp.vec3f) -> wp.quatf:
 
 
 @wp.func
-def _plane_pass(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f,
-                l: wp.vec3f, r: wp.vec3f, v_half: float) -> int:
-    """Swept segment vs gate plane, bounded opening. +1 forward pass,
-    -1 backward crossing inside the opening, 0 otherwise.
+def _plane_crossing(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f,
+                    l: wp.vec3f, r: wp.vec3f):
+    """Swept segment vs gate plane (unbounded). Returns ``(crossing, u, v, u_len)``:
+    ``crossing`` is +1 forward, -1 backward, 0 for no crossing or a degenerate
+    left/right (``u``, ``v``, ``u_len`` are then 0).
 
-    u axis spans left->right (u_half from the endpoints); v axis =
-    u_axis x fwd (up for roll-free frames); v bounded by v_half
-    (checkpoints from track cross-sections pass _BIG = unbounded)."""
+    u axis spans left->right, ``u_len = |r - l|``; v axis = u_axis x fwd (up for
+    roll-free frames); ``(u, v)`` is the crossing point relative to the midpoint."""
     mid = 0.5 * (l + r)
     d0 = wp.dot(prev - mid, fwd)
     d1 = wp.dot(pos - mid, fwd)
@@ -84,16 +84,31 @@ def _plane_pass(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f,
     if d0 > 0.0 and d1 <= 0.0:
         crossing = -1
     if crossing == 0:
-        return 0
+        return int(0), float(0.0), float(0.0), float(0.0)
     t = d0 / (d0 - d1)
     pi = prev + (pos - prev) * t
     u_axis = r - l
     u_len = wp.length(u_axis)
     if u_len < 1.0e-12:
-        return 0
+        return int(0), float(0.0), float(0.0), float(0.0)
     u_axis = u_axis / u_len
     u = wp.dot(pi - mid, u_axis)
     v = wp.dot(pi - mid, _safe_normalize3(wp.cross(u_axis, fwd)))
+    return crossing, u, v, u_len
+
+
+@wp.func
+def _plane_pass(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f,
+                l: wp.vec3f, r: wp.vec3f, v_half: float) -> int:
+    """Swept segment vs gate plane, bounded opening. +1 forward pass,
+    -1 backward crossing inside the opening, 0 otherwise.
+
+    The opening is the rectangle ``|u| <= u_len / 2``, ``|v| <= v_half``
+    (:func:`_plane_crossing`; checkpoints from track cross-sections pass
+    _BIG = unbounded ``v_half``)."""
+    crossing, u, v, u_len = _plane_crossing(prev, pos, fwd, l, r)
+    if crossing == 0:
+        return 0
     if wp.abs(u) <= 0.5 * u_len and wp.abs(v) <= v_half:
         return crossing
     return 0

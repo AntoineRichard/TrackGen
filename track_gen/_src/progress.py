@@ -10,6 +10,12 @@ wrong-checkpoint events, and the distance to
 the next checkpoint center (``dist_to_next``) for delta-distance rewards
 (``r_t = dist[t-1] - dist[t]``, differenced by the caller).
 
+With ``shape=`` (a :class:`~track_gen.collision.GateShape`) the opening is the shape's
+``opening`` instead of that rectangle (a round gate's opening is round), for passes,
+wrong-way crossings and the wrong-checkpoint scan alike; the kernel is built once per
+``opening`` function and loaded at construction. ``shape=None`` runs the 0.3 kernel
+``_progress_update_k`` unchanged.
+
 The tracker can LATCH onto a stable, user-owned position buffer at
 construction (``position=...``): ``update()`` then takes no arguments and
 reads the buffer in place — the natural CUDA-graph pattern (sim writes
@@ -46,7 +52,8 @@ import numpy as np
 import warp as wp
 
 from .checkpoints import CheckpointSet
-from .collision_geom import _is_nan3, _plane_pass
+from .collision_geom import _is_nan3, _plane_crossing, _plane_pass
+from .gate_shapes import GateShape
 from ..exec.context import (LaunchContext, _call_context, _note_rebind,  # noqa: F401
                             _probe_recorded)
 from .runtime import _check_arr, _init, _sync  # noqa: F401  (_sync: legacy re-export)
@@ -107,6 +114,148 @@ class ProgressEvents:
         )
 
 
+def _progress_update_func(plane_pass: wp.Function) -> wp.Function:
+    """The per-env body of the update kernel, with ``plane_pass(prev, pos, fwd, left,
+    right, up_half, prm) -> int`` (+1 forward pass, -1 backward crossing, 0 otherwise)
+    as the crossing test for the target and the wrong-checkpoint scan."""
+
+    @wp.func(module="unique")
+    def _progress_update(
+        e: int,
+        cp_position: wp.array(dtype=wp.vec3f),
+        cp_left: wp.array(dtype=wp.vec3f),
+        cp_right: wp.array(dtype=wp.vec3f),
+        cp_tangent: wp.array(dtype=wp.vec3f),
+        cp_up_half: wp.array(dtype=wp.float32),
+        cp_count: wp.array(dtype=wp.int32),
+        max_cp: int,
+        valid: wp.array(dtype=wp.int32),
+        has_valid: int,
+        generation: wp.array(dtype=wp.int32),
+        has_gen: int,
+        seen: wp.array(dtype=wp.int32),
+        position: wp.array(dtype=wp.vec3f),
+        prev_pos: wp.array(dtype=wp.vec3f),
+        next_cp: wp.array(dtype=wp.int32),
+        laps: wp.array(dtype=wp.int32),
+        progress: wp.array(dtype=wp.int32),
+        out_passed: wp.array(dtype=wp.int32),
+        out_cp_passed: wp.array(dtype=wp.int32),
+        out_next: wp.array(dtype=wp.int32),
+        out_laps: wp.array(dtype=wp.int32),
+        out_progress: wp.array(dtype=wp.int32),
+        out_wrong_way: wp.array(dtype=wp.int32),
+        out_wrong_cp: wp.array(dtype=wp.int32),
+        out_dist: wp.array(dtype=wp.float32),
+        prm: wp.vec4f,
+    ):
+        if has_gen != 0:
+            gen = generation[e]
+            if seen[e] != gen:
+                # The env got a new course since this state was built (roadmap PR14):
+                # exactly _progress_reset_k's writes, before the state is read.
+                seen[e] = gen
+                prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
+                next_cp[e] = 0
+                laps[e] = 0
+                progress[e] = 0
+        if has_valid != 0:
+            if valid[e] == 0:
+                # Invalid env: frozen (roadmap PR14), prev_pos re-armed (no spurious event
+                # when it becomes valid again).
+                prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
+                out_passed[e] = 0
+                out_cp_passed[e] = -1
+                out_next[e] = next_cp[e]
+                out_laps[e] = laps[e]
+                out_progress[e] = progress[e]
+                out_wrong_way[e] = 0
+                out_wrong_cp[e] = -1
+                out_dist[e] = 0.0
+                return
+        pos = position[e]
+        n = cp_count[e]
+        base = e * max_cp
+
+        passed = int(0)
+        cp_passed = int(-1)
+        wway = int(0)
+        wcp = int(-1)
+
+        if n < 1:
+            prev_pos[e] = pos
+            out_passed[e] = 0
+            out_cp_passed[e] = -1
+            out_next[e] = next_cp[e]
+            out_laps[e] = laps[e]
+            out_progress[e] = progress[e]
+            out_wrong_way[e] = 0
+            out_wrong_cp[e] = -1
+            out_dist[e] = wp.nan
+            return
+
+        g = next_cp[e]
+        if g >= n or g < 0:
+            # Defensive clamp: course regenerated without reset (documented as
+            # caller error, but never index out of the real range).
+            g = 0
+
+        prev = prev_pos[e]
+        if _is_nan3(prev) == 0:
+            c = plane_pass(prev, pos, cp_tangent[base + g],
+                           cp_left[base + g], cp_right[base + g],
+                           cp_up_half[base + g], prm)
+            if c == 1:
+                passed = int(1)
+                cp_passed = g
+            elif c == -1:
+                wway = int(1)
+            # Wrong-checkpoint scan vs the ORIGINAL target g: a double-jump
+            # advances g and flags the second crossing in this same update.
+            for i in range(n):
+                if i != g and wcp == -1:
+                    if plane_pass(prev, pos, cp_tangent[base + i],
+                                  cp_left[base + i], cp_right[base + i],
+                                  cp_up_half[base + i], prm) != 0:
+                        wcp = i
+
+        ng = g
+        lp = laps[e]
+        pr = progress[e]
+        if passed == 1:
+            ng = g + 1
+            pr = pr + 1
+            if ng == n:
+                ng = 0
+                lp = lp + 1
+
+        prev_pos[e] = pos
+        next_cp[e] = ng
+        laps[e] = lp
+        progress[e] = pr
+
+        out_passed[e] = passed
+        out_cp_passed[e] = cp_passed
+        out_next[e] = ng
+        out_laps[e] = lp
+        out_progress[e] = pr
+        out_wrong_way[e] = wway
+        out_wrong_cp[e] = wcp
+        out_dist[e] = wp.length(cp_position[base + ng] - pos)
+
+    return _progress_update
+
+
+@wp.func
+def _plane_pass_rect(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f, l: wp.vec3f,
+                     r: wp.vec3f, v_half: float, prm: wp.vec4f) -> int:
+    # The 0.3 rectangle opening (``prm`` unused).
+    return _plane_pass(prev, pos, fwd, l, r, v_half)
+
+
+_progress_update_rect = _progress_update_func(_plane_pass_rect)
+
+
 @wp.kernel
 def _progress_update_k(
     cp_position: wp.array(dtype=wp.vec3f),
@@ -135,100 +284,75 @@ def _progress_update_k(
     out_wrong_cp: wp.array(dtype=wp.int32),
     out_dist: wp.array(dtype=wp.float32),
 ):
-    e = wp.tid()
-    if has_gen != 0:
-        gen = generation[e]
-        if seen[e] != gen:
-            # The env got a new course since this state was built (roadmap PR14):
-            # exactly _progress_reset_k's writes, before the state is read.
-            seen[e] = gen
-            prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
-            next_cp[e] = 0
-            laps[e] = 0
-            progress[e] = 0
-    if has_valid != 0:
-        if valid[e] == 0:
-            # Invalid env: frozen (roadmap PR14), prev_pos re-armed (no spurious event
-            # when it becomes valid again).
-            prev_pos[e] = wp.vec3f(wp.nan, wp.nan, wp.nan)
-            out_passed[e] = 0
-            out_cp_passed[e] = -1
-            out_next[e] = next_cp[e]
-            out_laps[e] = laps[e]
-            out_progress[e] = progress[e]
-            out_wrong_way[e] = 0
-            out_wrong_cp[e] = -1
-            out_dist[e] = 0.0
-            return
-    pos = position[e]
-    n = cp_count[e]
-    base = e * max_cp
+    _progress_update_rect(
+        wp.tid(), cp_position, cp_left, cp_right, cp_tangent, cp_up_half, cp_count,
+        max_cp, valid, has_valid, generation, has_gen, seen, position, prev_pos,
+        next_cp, laps, progress, out_passed, out_cp_passed, out_next, out_laps,
+        out_progress, out_wrong_way, out_wrong_cp, out_dist,
+        wp.vec4f(0.0, 0.0, 0.0, 0.0))
 
-    passed = int(0)
-    cp_passed = int(-1)
-    wway = int(0)
-    wcp = int(-1)
 
-    if n < 1:
-        prev_pos[e] = pos
-        out_passed[e] = 0
-        out_cp_passed[e] = -1
-        out_next[e] = next_cp[e]
-        out_laps[e] = laps[e]
-        out_progress[e] = progress[e]
-        out_wrong_way[e] = 0
-        out_wrong_cp[e] = -1
-        out_dist[e] = wp.nan
-        return
+_KERNELS: dict = {}
 
-    g = next_cp[e]
-    if g >= n or g < 0:
-        # Defensive clamp: course regenerated without reset (documented as
-        # caller error, but never index out of the real range).
-        g = 0
 
-    prev = prev_pos[e]
-    if _is_nan3(prev) == 0:
-        c = _plane_pass(prev, pos, cp_tangent[base + g],
-                        cp_left[base + g], cp_right[base + g],
-                        cp_up_half[base + g])
-        if c == 1:
-            passed = int(1)
-            cp_passed = g
-        elif c == -1:
-            wway = int(1)
-        # Wrong-checkpoint scan vs the ORIGINAL target g: a double-jump
-        # advances g and flags the second crossing in this same update.
-        for i in range(n):
-            if i != g and wcp == -1:
-                if _plane_pass(prev, pos, cp_tangent[base + i],
-                               cp_left[base + i], cp_right[base + i],
-                               cp_up_half[base + i]) != 0:
-                    wcp = i
+def _shaped_progress_kernel(opening: wp.Function) -> wp.Kernel:
+    """The update kernel for a gate shape's ``opening`` (built once per function
+    object, each in its own ``module="unique"`` module): ``_progress_update_k`` plus
+    the shape's packed ``prm``, with a crossing accepted when the crossing point lies
+    inside the opening, ``opening(-u, v, |right - left| / 2, prm) <= 0`` (gate-local
+    ``y = -u``, ``z = v``)."""
+    cached = _KERNELS.get(opening)
+    if cached is not None:
+        return cached
 
-    ng = g
-    lp = laps[e]
-    pr = progress[e]
-    if passed == 1:
-        ng = g + 1
-        pr = pr + 1
-        if ng == n:
-            ng = 0
-            lp = lp + 1
+    @wp.func(module="unique")
+    def _plane_pass_shaped(prev: wp.vec3f, pos: wp.vec3f, fwd: wp.vec3f, l: wp.vec3f,
+                           r: wp.vec3f, v_half: float, prm: wp.vec4f) -> int:
+        crossing, u, v, u_len = _plane_crossing(prev, pos, fwd, l, r)
+        if crossing == 0:
+            return 0
+        if opening(-u, v, 0.5 * u_len, prm) <= 0.0:
+            return crossing
+        return 0
 
-    prev_pos[e] = pos
-    next_cp[e] = ng
-    laps[e] = lp
-    progress[e] = pr
+    update = _progress_update_func(_plane_pass_shaped)
 
-    out_passed[e] = passed
-    out_cp_passed[e] = cp_passed
-    out_next[e] = ng
-    out_laps[e] = lp
-    out_progress[e] = pr
-    out_wrong_way[e] = wway
-    out_wrong_cp[e] = wcp
-    out_dist[e] = wp.length(cp_position[base + ng] - pos)
+    @wp.kernel(module="unique")
+    def _shaped_progress_update_k(
+        cp_position: wp.array(dtype=wp.vec3f),
+        cp_left: wp.array(dtype=wp.vec3f),
+        cp_right: wp.array(dtype=wp.vec3f),
+        cp_tangent: wp.array(dtype=wp.vec3f),
+        cp_up_half: wp.array(dtype=wp.float32),
+        cp_count: wp.array(dtype=wp.int32),
+        max_cp: int,
+        valid: wp.array(dtype=wp.int32),
+        has_valid: int,
+        generation: wp.array(dtype=wp.int32),
+        has_gen: int,
+        seen: wp.array(dtype=wp.int32),
+        position: wp.array(dtype=wp.vec3f),
+        prev_pos: wp.array(dtype=wp.vec3f),
+        next_cp: wp.array(dtype=wp.int32),
+        laps: wp.array(dtype=wp.int32),
+        progress: wp.array(dtype=wp.int32),
+        out_passed: wp.array(dtype=wp.int32),
+        out_cp_passed: wp.array(dtype=wp.int32),
+        out_next: wp.array(dtype=wp.int32),
+        out_laps: wp.array(dtype=wp.int32),
+        out_progress: wp.array(dtype=wp.int32),
+        out_wrong_way: wp.array(dtype=wp.int32),
+        out_wrong_cp: wp.array(dtype=wp.int32),
+        out_dist: wp.array(dtype=wp.float32),
+        prm: wp.vec4f,
+    ):
+        update(wp.tid(), cp_position, cp_left, cp_right, cp_tangent, cp_up_half,
+               cp_count, max_cp, valid, has_valid, generation, has_gen, seen, position,
+               prev_pos, next_cp, laps, progress, out_passed, out_cp_passed, out_next,
+               out_laps, out_progress, out_wrong_way, out_wrong_cp, out_dist, prm)
+
+    _KERNELS[opening] = _shaped_progress_update_k
+    return _shaped_progress_update_k
 
 
 @wp.kernel
@@ -258,7 +382,8 @@ class ProgressTracker:
     """
 
     def __init__(self, checkpoints: CheckpointSet,
-                 position: "wp.array | None" = None) -> None:
+                 position: "wp.array | None" = None, *,
+                 shape: "GateShape | None" = None) -> None:
         """Bind to a :class:`~track_gen.checkpoints.CheckpointSet` and allocate the
         tracker's state.
 
@@ -278,8 +403,31 @@ class ProgressTracker:
             position: optional stable ``[E]`` vec3f buffer to bind at
                 construction (bound mode); equivalent to calling
                 :meth:`bind` right after construction.
+            shape: optional :class:`~track_gen.collision.GateShape` (validated, and its
+                parameters packed, here). A crossing then counts (as a pass, a
+                wrong-way crossing or a wrong checkpoint) only when the crossing point
+                lies inside the shape's ``opening`` at the checkpoint's half-width
+                (``|right - left| / 2``, the gate's ``half_size``), instead of the
+                ``|u| <= half-width``, ``|v| <= up_half`` rectangle. ``None`` (track
+                mode, gates without a shape) keeps the rectangle and the 0.3 kernel.
         """
         _init()
+        kernel, prm = _progress_update_k, None
+        if shape is not None:
+            if not isinstance(shape, GateShape):
+                raise TypeError(f"ProgressTracker: shape must be a GateShape, got "
+                                f"{type(shape).__name__}")
+            opening = getattr(type(shape), "opening", None)
+            if not isinstance(opening, wp.Function):
+                raise TypeError(f"ProgressTracker: {type(shape).__name__}.opening must "
+                                f"be a @wp.func, got {type(opening).__name__}")
+            try:
+                shape.validate()
+                prm = shape.packed()
+            except ValueError as exc:
+                raise ValueError(f"ProgressTracker: invalid {type(shape).__name__}: "
+                                 f"{exc}") from exc
+            kernel = _shaped_progress_kernel(opening)
         E = int(checkpoints.count.shape[0])
         stride = int(checkpoints.position.shape[0])
         if E < 1 or stride % E != 0:
@@ -314,6 +462,10 @@ class ProgressTracker:
         self._M = stride // E
         self._device = str(checkpoints.position.device)
         self._recorded = False
+        self._shape = shape
+        self._prm = prm
+        self._kernel = kernel
+        wp.load_module(kernel.module, device=self._device)
 
         self._bound_pos: "wp.array | None" = None
         if position is not None:
@@ -342,6 +494,12 @@ class ProgressTracker:
             wrong_checkpoint=wp.zeros(E, dtype=wp.int32, device=dev),
             dist_to_next=wp.zeros(E, dtype=wp.float32, device=dev),
         )
+
+    @property
+    def shape(self) -> "GateShape | None":
+        """The :class:`~track_gen.collision.GateShape` whose opening bounds a pass, or
+        ``None`` (the 0.3 rectangle)."""
+        return self._shape
 
     @property
     def result(self) -> ProgressEvents:
@@ -423,17 +581,17 @@ class ProgressTracker:
         c = self._cps
         ev = self._events
         valid, gen = self._valid, self._generation
-        ctx.launch(
-            _progress_update_k, self._E,
-            [c.position, c.left, c.right, c.tangent, c.up_half,
-             c.count, self._M,
-             c.count if valid is None else valid, 0 if valid is None else 1,
-             c.count if gen is None else gen, 0 if gen is None else 1, self._seen,
-             pos, self._prev_pos, self._next, self._laps, self._progress,
-             ev.passed, ev.checkpoint_passed, ev.next_checkpoint,
-             ev.laps, ev.progress, ev.wrong_way, ev.wrong_checkpoint,
-             ev.dist_to_next],
-        )
+        args = [c.position, c.left, c.right, c.tangent, c.up_half,
+                c.count, self._M,
+                c.count if valid is None else valid, 0 if valid is None else 1,
+                c.count if gen is None else gen, 0 if gen is None else 1, self._seen,
+                pos, self._prev_pos, self._next, self._laps, self._progress,
+                ev.passed, ev.checkpoint_passed, ev.next_checkpoint,
+                ev.laps, ev.progress, ev.wrong_way, ev.wrong_checkpoint,
+                ev.dist_to_next]
+        if self._prm is not None:
+            args.append(self._prm)
+        ctx.launch(self._kernel, self._E, args)
         ctx.sync()
         return ev
 
