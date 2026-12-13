@@ -48,8 +48,6 @@ from ..exec.runner import _check_default_stream, ensure_not_capturing
 from ..seeds import SeedState, _is_rng
 # isinstance checks use this alias: tests monkeypatch the module's SeedState name.
 from ..seeds import SeedState as _SeedStateType
-from .._types.runtime import _snapshot_config
-from .._types import TrackGenConfig
 from ..results import Track
 
 if TYPE_CHECKING:  # pragma: no cover - track_gen.plugin stays lazy at import time
@@ -58,7 +56,6 @@ if TYPE_CHECKING:  # pragma: no cover - track_gen.plugin stays lazy at import ti
 
 __all__ = [
     "Track",
-    "TrackGenConfig",
     "TrackGenerator",
 ]
 
@@ -103,218 +100,107 @@ class TrackGenerator:
     Post-solve smoothing is controlled by the XPBD relaxation parameters.
     """
 
-    def __init__(self, config, rng=None, *, seeds=None,
+    def __init__(self, spec: "PipelineSpec", rng=None, *, seeds=None,
                  stream: "wp.Stream | None" = None,
                  out: "Track | None" = None) -> None:
         """
         Args:
-            config: A ``TrackGenConfig`` (the default stage list,
-                ``track_gen.pipeline.legacy.to_pipeline_spec(config)``), or a
-                ``track_gen.pipeline.PipelineSpec`` (e.g. from
-                ``track_gen.pipeline.presets.track``) run as given.
-                ``config.generator`` / the spec's generator must be a registered
-                generator (see ``track_gen.plugin.registry.available("generator")``).
-                The generator keeps a private copy (a ``wp.Device`` value is shared,
-                not copied): mutating ``config`` afterwards has no effect.
+            spec: A track :class:`track_gen.pipeline.PipelineSpec` (e.g. from
+                :func:`track_gen.presets.track` or hand-built).
             rng: Optional ``PerEnvSeededRNG`` on the generator's device; its per-env
                 seed values seed the pipeline's built-in Warp RNG (one base seed per
-                env). Its ``seeds_warp`` array is bound by pointer as :attr:`seeds`
-                (a :class:`~track_gen.seeds.SeedState` that also owns the per-env
-                epoch): the CURRENT seeds are read on every generation (also by every
-                graph replay). The generator never writes them;
-                ``rng.set_seeds_warp`` does, in place. ``None`` (and no ``seeds``):
-                owned seeds ``0 .. E-1``.
+                env). Its ``seeds_warp`` array is bound by pointer as :attr:`seeds`.
             seeds: Instead of ``rng``: anything :class:`~track_gen.seeds.SeedState`
                 accepts (an int base seed, an ``[E]`` int32 ``wp.array`` bound by
                 pointer, a ``PerEnvSeededRNG``) or a ``SeedState``.
             stream: optional default ``wp.Stream`` for calls that pass no ``stream=``
                 and run outside an ambient ``LaunchContext`` scope (see
                 :mod:`track_gen.exec`).
-            out: optional caller-owned ``Track`` the pipeline writes INTO: the
-                generator's result IS ``out`` (stable caller pointers, so a
-                caller graph built over it keeps working). Every array and ``layout``
-                is required and checked against the pipeline's layout; none may be
-                ``None``. Use ``Track.alloc(Layout(...))`` for complete storage.
-                A view of a larger result
-                (``out=big.view(e0, e1)``) makes a mixed batch: several generators
-                writing disjoint env ranges of one ``Track`` (overlapping a live
-                generator's result raises ``PlanError``: release a generator
-                before building another into its storage); with ``seeds`` / ``rng``
-                left ``None`` (or an int) env ``e`` of the view is seeded with
-                ``base + e0 + e``, as in one batch. A seed array, a
-                ``PerEnvSeededRNG`` (``PerEnvSeededRNG(seeds=0, num_envs=4)`` holds
-                seeds ``0 .. 3`` for EVERY view it is given to) or a ``SeedState`` is
-                bound as given, with no offset: give each generator of a mixed batch
-                its own seeds (e.g. slices of one seed array). An ``out.attributes``
-                key is bound when this pipeline exports it; on a view, any other key
-                is filled once with its padding (NaN / ``-1``) and never written (on
-                a whole result it raises ``ValueError``). The construction-time
-                warm-up writes into ``out``.
+            out: optional caller-owned ``Track`` (or ``Track.view(e0, e1)``) the
+                pipeline writes into in place.
 
         Raises:
-            ValueError: if both ``rng`` and ``seeds`` are given.
-            TypeError: if ``config`` is neither a ``TrackGenConfig`` nor a
-                ``PipelineSpec``.
-            ValueError: if ``config`` is a gate pipeline spec (``BatchSpec.max_gates``
-                set: use ``GateGenerator``).
-            ValueError: if the number of seeds in ``rng`` does not match
-                ``config.num_envs``.
-            ValueError: if ``config.generator`` is not a registered generator.
-            track_gen.plugin.PluginLoadError: if ``config.generator`` (or a stage the
-                spec / ``relax_solver`` / ``z_profile`` names) is provided by a
-                third-party plugin that failed to load (quarantined).
-            ValueError: if a generator-specific rule of the selected generator fails
-                (its ``Params.validate``: e.g. ``voronoi_control_points >= 6``, the
-                ``repulsive_*`` rules), ``config.generator_params`` has unknown keys
-                or conflicts with the flat fields, or a value is outside its lo/hi.
-            TypeError: if ``config.generator_params`` is not the generator's Params
-                class (or a mapping of its fields).
-            ValueError: if ``rng.seeds_warp`` is not an ``[E]`` int32 array on
-                ``config.device`` (it is bound by pointer, so the rng must live on
-                the generator's device).
-            ValueError: if ``config.relax_solver`` is not a registered relax stage
-                (the oracle-only ``"energy"`` / ``"tp_sobolev"`` included), if
-                ``config.z_profile`` is not a registered elevation stage.
+            ValueError: if both ``rng`` and ``seeds`` are given; if ``spec`` is a gate
+                pipeline (``BatchSpec.max_gates`` set); if ``rng`` env count or device
+                mismatches ``spec.batch``; if generator or stage params fail validation.
+            TypeError: if ``spec`` is not a :class:`~track_gen.pipeline.PipelineSpec`.
             track_gen.pipeline.PlanError: an invalid ``PipelineSpec``.
             track_gen.exec.CaptureError: if the resolved stream or Warp's current
-                stream is capturing (construction allocates and runs a real warm-up
-                pass); raised before anything is allocated.
+                stream is capturing.
         """
         if rng is not None and seeds is not None:
             raise ValueError("pass rng= or seeds=, not both")
-        from ..pipeline import legacy as _legacy
         from ..pipeline import planner as _planner
         from ..pipeline.spec import PipelineSpec
         from ..plugin import registry
         from ..plugin.params import _new_param_table
         from ..pipeline._binding import _StageGenerator, bind_generator
 
-        if isinstance(config, PipelineSpec):
-            spec = config
-            _planner._check_spec_shape(spec)
-            _planner._check_topology(spec, registry)
-            if spec.batch.max_gates is not None:
-                raise ValueError("TrackGenerator runs a track pipeline; this spec is a gate "
-                                 "pipeline (BatchSpec.max_gates set): use GateGenerator")
-            E_spec = int(spec.batch.num_envs)
-        elif isinstance(config, TrackGenConfig):
-            spec = None
-            E_spec = int(config.num_envs)
-        else:
-            raise TypeError(f"TrackGenerator expects a TrackGenConfig or a "
-                            f"track_gen.pipeline.PipelineSpec, got {type(config).__name__}")
-        # Catch an env-count mismatch at construction (clear message) rather than as an
-        # opaque wp.copy size error on the first generation.
-        if rng is not None and int(rng.seeds_warp.shape[0]) != E_spec:
-            field = "spec.batch.num_envs" if spec is not None else "config.num_envs"
+        if not isinstance(spec, PipelineSpec):
+            raise TypeError(
+                f"TrackGenerator expects a track_gen.pipeline.PipelineSpec, "
+                f"got {type(spec).__name__}"
+            )
+        _planner._check_spec_shape(spec)
+        _planner._check_topology(spec, registry)
+        if spec.batch.max_gates is not None:
             raise ValueError(
-                f"rng has {int(rng.seeds_warp.shape[0])} seeds but {field}="
-                f"{E_spec!r}; construct the rng with num_envs={E_spec!r}."
+                "TrackGenerator runs a track pipeline; this spec is a gate "
+                "pipeline (BatchSpec.max_gates set): use GateGenerator"
+            )
+        E = int(spec.batch.num_envs)
+        dev = str(spec.batch.device)
+        if rng is not None and int(rng.seeds_warp.shape[0]) != E:
+            raise ValueError(
+                f"rng has {int(rng.seeds_warp.shape[0])} seeds but spec.batch.num_envs="
+                f"{E!r}; construct the rng with num_envs={E!r}."
             )
 
-        # Resolve the generator and its Params (generator_params, or from_legacy of the
-        # flat fields) and run the generator-specific validation, for the selected
-        # generator only. Host-only: nothing is allocated yet.
-        if spec is not None:
-            binding = bind_generator("generator", _legacy.generator_config(spec),
-                                     registry=registry)
-            self._user_config = spec
-        else:
-            binding = bind_generator("generator", config, registry=registry)
-            # The default stage list (raises the relax_solver / z_profile /
-            # smooth_finish errors).
-            spec = _legacy._to_pipeline_spec(binding.run_config, binding)
-            # _user_config is the config as passed (reported by `config`).
-            self._user_config = binding.user_config
+        binding = bind_generator(spec, registry=registry)
+        self._spec = spec
         self._generator_spec = binding.pipeline_spec
-        # Snapshots: the pipeline bakes host scalars from the config into its launches
-        # (and into any recorded graph), so later mutation of the caller's object must
-        # not change what this generator emits. _config is what the pipeline reads (the
-        # resolved built-in Params written back onto the flat fields).
-        self._config = binding.run_config
-        config = self._config
         source = rng if rng is not None else seeds
         self._rng = source if _is_rng(source) else None
-        # out= a view of a larger result: default / int seeds are offset by the view's
-        # first env (a mixed batch is seeded like one batch, roadmap PR13b).
         source = _planner._offset_seeds(source, out)
 
-        E = int(config.num_envs)
-        dev = str(config.device)
-        # Refuse a capture BEFORE allocating: the allocations and zero-fills below run
-        # on Warp's current stream and would otherwise land in the caller's graph.
         _check_default_stream(dev, stream)
-        ensure_not_capturing(dev, default_stream=stream, label=config.generator)
+        ensure_not_capturing(dev, default_stream=stream, label=binding.name)
 
-        # Per-env (seed, epoch): the rng's seeds_warp bound by pointer (read live at
-        # every generation, never written by the generator) plus an owned epoch. Its
-        # methods default to this generator's stream, so they stay ordered with it.
         seed_state = source if isinstance(source, _SeedStateType) else \
             SeedState(E, dev, source, default_stream=stream)
 
-        # Plan and allocate the pipeline once: the persistent output Track, the [E]
-        # effective-seed buffer (written from (seeds, epoch) at the start of every
-        # generation, inside the graph), every channel and stage scratch. All are
-        # reused across every generation; the hot path never allocates.
         program = _planner._build(spec, binding=binding, seeds=seed_state, stream=stream,
                                   prepare=False, owner=self, registry=registry, out=out,
                                   register=False)
         self._track: Track = program.result
-        # The PR9 scratch holder, as a view aliasing the program's buffers.
-        self._scratch = _legacy._scratch_view(program)
         self._seed_buf: wp.array = program.seed
         self._runner = program.runner
         self._seed_state: SeedState = seed_state
-        # Pipelines with HOST stages (a host-driven generator or stage) run those
-        # eagerly (the rest from per-segment graphs on CUDA) and refuse to be recorded
-        # into a caller's graph.
         self._capturable = program.capturable
 
-        # Runtime parameters: the generator's, and every stage with a DYNAMIC field
-        # (live [E] arrays, stable pointers), keyed by stage id.
         table = program.params
         self._params = _new_param_table({sid: table[sid] for sid in table
                                          if sid == "generator" or len(table[sid])})
         self._inputs = program.inputs
         self._regen_mask: wp.array = program.inputs["regen_mask"]
-        # Latch (live -> work) of the dynamic params / inputs (the program runs it after
-        # the effective-seed prologue of every generation); None for legacy generators.
         stage = self._generator_spec if isinstance(self._generator_spec, _StageGenerator) \
             else None
         self._latch = stage.latch if stage is not None and stage._pairs else None
         self._program = program
 
-        # One real eager generation outside any capture (loads every module the hot
-        # path uses; leaves the batch for the rng's current seeds in self._track), then
-        # a host wait on its stream: the result is complete when construction returns.
         program.prepare()
-        # Only now does this generator hold its result storage (the out= overlap
-        # registry): a construction that raised leaves nothing to refuse a retry.
         _planner._register_result(program, program.result)
 
     # -- properties ---------------------------------------------------------------
     @property
-    def config(self) -> "TrackGenConfig | PipelineSpec":
-        """A copy of the configuration this generator was built with, as passed (a
-        ``wp.Device`` value is shared, not copied), with a mapping
-        ``generator_params`` normalised to its Params instance; for a generator built
-        from a ``PipelineSpec``, that spec (immutable). ``TrackGenerator(gen.config,
-        rng)`` builds an identical generator, with the construction-time (initial)
-        values of any DYNAMIC parameters. A flat config retains ``spacing=None``
-        for automatic spacing; ``resolved_spacing`` is its numeric step.
-        A later ``params[...].set(...)`` is not
-        reflected here: the current values are the live arrays,
+    def spec(self) -> "PipelineSpec":
+        """The immutable :class:`~track_gen.pipeline.PipelineSpec` this generator was
+        built with. ``TrackGenerator(gen.spec, rng)`` builds an identical generator,
+        with the construction-time (initial) values of any dynamic parameters. Later
+        ``params[...].set(...)`` updates are not reflected here: live values live in
         ``gen.params[stage_id][field]``.
-
-        Read-only in effect: mutating the returned object (or the object passed to
-        the constructor) does not change this generator. Build a new generator to
-        change the configuration; dynamic parameters change through :attr:`params`.
         """
-        from ..pipeline.spec import PipelineSpec
-
-        if isinstance(self._user_config, PipelineSpec):
-            return self._user_config
-        return _snapshot_config(self._user_config)
+        return self._spec
 
     @property
     def program(self):
@@ -453,7 +339,7 @@ class TrackGenerator:
     def _run(self, ctx: "LaunchContext | None" = None) -> None:
         """Backward-compatible alias: run :meth:`_enqueue` on ``ctx`` (default:
         ``LaunchContext.current(device)``, Warp's current stream)."""
-        self._enqueue(ctx or LaunchContext.current(str(self._config.device)))
+        self._enqueue(ctx or LaunchContext.current(str(self._spec.batch.device)))
 
     # -- public calls -------------------------------------------------------------
     def _check_num_or_ids(self, num_or_ids) -> None:
@@ -466,9 +352,10 @@ class TrackGenerator:
                 "TrackGenerator.generate() does not accept explicit environment ids; "
                 "construct a generator with the desired fixed num_envs instead."
             )
-        if int(num_or_ids) != self._config.num_envs:
+        num_envs = int(self._spec.batch.num_envs)
+        if int(num_or_ids) != num_envs:
             raise ValueError(
-                f"TrackGenerator is fixed-batch for {self._config.num_envs} envs; "
+                f"TrackGenerator is fixed-batch for {num_envs} envs; "
                 f"got num_or_ids={num_or_ids}. "
                 f"Construct a new TrackGenerator with num_envs={num_or_ids} instead."
             )

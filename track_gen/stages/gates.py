@@ -68,14 +68,10 @@ GATE_EXPORTS = types.MappingProxyType({
 
 
 def _alloc_gate_sequence(layout):
-    """The gate pipeline's result :class:`~track_gen.GateSequence`, allocated as
-    0.2.0.dev3 did (NaN-filled per-gate fields, zero ``count`` / ``valid`` /
-    ``generation``), plus the zeroed ``fail_mask`` (``alloc_gate_sequence``'s).
-    ``layout.stride`` is ``max_gates``."""
-    E, G, dev = int(layout.num_envs), int(layout.stride), str(layout.device)
-    gates = _wg.alloc_gate_sequence(types.SimpleNamespace(num_envs=E, max_gates=G,
-                                                          device=dev))
-    return gates
+    """The gate pipeline's result :class:`~track_gen.GateSequence`, allocated with
+    NaN-filled per-gate fields, zero ``count`` / ``valid`` / ``generation`` /
+    ``fail_mask``. ``layout.stride`` is ``max_gates``."""
+    return _wg.alloc_gate_sequence(layout)
 
 
 def _supported_orderings(registry, name: str) -> "list[str]":

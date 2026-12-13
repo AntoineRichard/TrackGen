@@ -204,22 +204,9 @@ _SIZE_REMEDY = ("a per-env size is a generator field: declare size = plugin.dyna
                 "that applies its scale")
 
 
-#: ... and why a legacy spec cannot (its ``params=`` class takes static fields only).
-_LEGACY_SIZE_REMEDY = ("a legacy GeneratorSpec has no per-env size: "
-                       "port it to a Stage (docs/contributing/writing-a-generator.rst), "
-                       "then declare size")
-
-
-def _size_remedy(spec) -> str:
-    """The remedy of a generator without ``size``: ``_SIZE_REMEDY`` for a Stage (or an
-    unknown ``spec=None``), ``_LEGACY_SIZE_REMEDY`` for a legacy spec."""
-
-    return _SIZE_REMEDY if spec is None or _is_stage(spec) else _LEGACY_SIZE_REMEDY
-
-
 def _size_fields(reg, kind: str, name: str) -> "tuple[bool, str] | None":
-    """``(declares size, hint)`` of a registered generator's Params class (roadmap
-    PR13d), or ``None`` for an unknown name (``build`` reports it). Declares: a ``size``
+    """``(declares size, hint)`` of a registered generator's Params class,
+    or ``None`` for an unknown name (``build`` reports it). Declares: a ``size``
     field that follows the convention (a dynamic ``float``); a static or ``int`` one is
     the plugin's own and is never written."""
 
@@ -229,7 +216,7 @@ def _size_fields(reg, kind: str, name: str) -> "tuple[bool, str] | None":
     params_cls = _params_class(cls)
     hints = getattr(params_cls, "_field_hints", None) if params_cls else None
     hint = hints.get("size") if isinstance(hints, _MappingABC) else None
-    return _declares_size(params_cls), hint or _size_remedy(cls)
+    return _declares_size(params_cls), hint or _SIZE_REMEDY
 
 
 def _with_size(ref: StageRef, size, *, declares: "bool | None",

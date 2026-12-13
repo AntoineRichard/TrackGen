@@ -41,7 +41,7 @@ contracts. ``import track_gen`` does not import this pipeline package.
 from __future__ import annotations
 
 from ..stages.channels import BUILTIN_FAIL_BITS, GATE_FAIL_BITS
-from . import legacy, presets
+from . import presets
 from .ingest import load_centerlines
 from .planner import PlanError, build
 from .producer import Producer
@@ -61,7 +61,6 @@ __all__ = [
     "Segment",
     "StageRef",
     "build",
-    "legacy",
     "load_centerlines",
     "presets",
 ]

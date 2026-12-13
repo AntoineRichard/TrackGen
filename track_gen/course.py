@@ -99,7 +99,6 @@ from ._kernels.rng_utils import PerEnvSeededRNG
 from ._types.runtime import _init
 from .ops.check import check_array as _check_arr
 from ._facades.track_generator import TrackGenerator
-from ._types import GateGenConfig, TrackGenConfig
 from .results import GateSequence, Track
 
 
@@ -119,225 +118,6 @@ _F32_MIN_POSITIVE = 2.0 ** -149
 def _wrap_int32(value: int) -> int:
     """``value`` reduced to the int32 range with two's-complement wrap-around."""
     return ((int(value) + 2**31) % 2**32) - 2**31
-
-
-@dataclass(frozen=True)
-class CourseConfig:
-    """Configuration for :class:`Course`. Strict option applicability:
-    inapplicable options raise instead of being silently ignored.
-
-    Attributes
-    ----------
-    mode : str
-        ``"track"`` or ``"gates"``.
-    gen : TrackGenConfig or GateGenConfig
-        Generator config; its type must match ``mode``. ``num_envs`` and
-        ``device`` are taken from here. Gates mode requires
-        ``gen.gate_width > 0`` (a width-0 gate can never be crossed). The
-        width is per env (``gate_frames.gate_width``): a
-        scalar ``set`` of a value ``<= 0`` is refused, but an ``[E]`` array
-        written after construction is not range-checked (a value ``<= 0`` is
-        used as 0): keep it ``> 0``, or those envs' gates can never be
-        passed.
-    seeds : int or wp.array
-        Initial per-env RNG seeding (forwarded to ``PerEnvSeededRNG``).
-    collision : str or None
-        Track mode only: ``"segments"``, ``"sdf"``, or ``None`` (no
-        out-of-bounds checking — progress-only bundles are legal).
-    sdf_resolution : int or None
-        Track mode with ``collision="sdf"`` only; ``None`` -> 128. The
-        facade always uses ``CollisionChecker``'s AUTO SDF padding
-        (``sdf_padding=None``, i.e. 10% of each env's larger AABB extent);
-        ``sdf_padding`` itself is not exposed here.
-    heightfield_resolution : int or None
-        Track mode only; when set (``>= 8``), builds a
-        :class:`~track_gen.heightfield.HeightFieldBaker` exposed as
-        ``course.heightfield`` and re-baked on every ``generate()`` (nearest-edge
-        road-surface grid for external physics solvers). Uses the baker's AUTO padding
-        (10% of each env's larger AABB extent). ``None`` (default) means no heightfield.
-    post_radius : float
-        Gates mode only: > 0 enables ``DiscChecker`` gate-post collision.
-    frame_collision : bool
-        Gates mode only: ``True`` enables ``FrameChecker`` sphere-vs-gate-frame
-        collision (each square gate = four thin oriented frame members).
-        Mutually exclusive with ``post_radius > 0`` (choose discs OR frames);
-        requires ``frame_thickness``, ``frame_depth`` and ``agent_radius`` all
-        > 0.
-    frame_thickness : float
-        Gates mode with ``frame_collision`` only (required, > 0): thickness of
-        the frame members (their extent across the opening plane).
-    frame_depth : float
-        Gates mode with ``frame_collision`` only (required, > 0): depth of the
-        frame members along the gate-forward axis.
-    agent_radius : float
-        Gates mode with ``frame_collision`` only (required, > 0): the agent
-        sphere radius for frame collision (posts are exclusive, so this cannot
-        ride ``post_radius``).
-    checkpoint_spacing : float or None
-        Track mode only (required there): centerline checkpoint spacing.
-    max_checkpoints : int or None
-        Track mode only: the checkpoint capacity per env (``>= 3``), forwarded to
-        ``CheckpointSampler``. ``None`` (default): the plan's
-        size-independent bound ``max(3, ceil(max_loop_length / checkpoint_spacing))``
-        with ``max_loop_length = 1.5 * N_max * spacing + dZ``
-        (:meth:`track_gen.tools.ComponentContext.for_producer`; 70 at the
-        ``TrackGenConfig`` defaults and ``checkpoint_spacing=0.5``), or, when the plan
-        declares none (an elevation whose ``z_min`` / ``z_max`` declare no range, a
-        variable width, a plugin geometry stage), the construction batch's readback
-        (``ceil(1.5 * max valid centerline perimeter / checkpoint_spacing)``).
-        A defaulted capacity that clips a valid env of the first batch warns
-        (``UserWarning``) at construction. To keep a fixed shape (the capacity an
-        earlier release derived from the batch, for example), pass it explicitly
-        (``course.checkpoints.position.shape[0] // num_envs`` reads the current one).
-    max_boxes : int
-        Collision query stride (boxes per env). Must be >= 1.
-    samples_per_gate : int
-        Gates mode only: centerline samples per gate for the
-        ``CourseLine`` spline (>= 2). Default 8.
-    localize_window : int or None
-        Gates mode only: forwarded as ``TrackLocalizer(warm_window=...)``;
-        ``None`` (default) means full cold scans every query.
-    """
-
-    mode: str
-    gen: "TrackGenConfig | GateGenConfig"
-    seeds: "int | wp.array" = 0
-    collision: "str | None" = None
-    sdf_resolution: "int | None" = None
-    heightfield_resolution: "int | None" = None
-    post_radius: float = 0.0
-    frame_collision: bool = False
-    frame_thickness: float = 0.0
-    frame_depth: float = 0.0
-    agent_radius: float = 0.0
-    checkpoint_spacing: "float | None" = None
-    max_checkpoints: "int | None" = None
-    max_boxes: int = 1
-    samples_per_gate: int = 8
-    localize_window: "int | None" = None
-
-    def __post_init__(self):
-        if self.mode not in ("track", "gates"):
-            raise ValueError(
-                f"mode must be 'track' or 'gates', got {self.mode!r}")
-        if int(self.max_boxes) < 1:
-            raise ValueError(f"max_boxes must be >= 1, got {self.max_boxes!r}")
-        if self.mode == "track":
-            if not isinstance(self.gen, TrackGenConfig):
-                raise ValueError(
-                    "mode='track' requires gen to be a TrackGenConfig, got "
-                    f"{type(self.gen).__name__}")
-            if float(self.post_radius) != 0.0:
-                raise ValueError(
-                    "post_radius applies to gates mode only (got "
-                    f"{self.post_radius!r})")
-            if self.frame_collision:
-                raise ValueError(
-                    "frame_collision applies to gates mode only (got "
-                    f"{self.frame_collision!r})")
-            for _name in ("frame_thickness", "frame_depth", "agent_radius"):
-                if float(getattr(self, _name)) != 0.0:
-                    raise ValueError(
-                        f"{_name} applies to gates mode only (got "
-                        f"{getattr(self, _name)!r})")
-            if self.collision not in (None, "segments", "sdf"):
-                raise ValueError(
-                    "collision must be one of {None, 'segments', 'sdf'}, got "
-                    f"{self.collision!r}")
-            if self.checkpoint_spacing is None \
-                    or not (float(self.checkpoint_spacing) > 0.0):
-                raise ValueError(
-                    "track mode requires checkpoint_spacing > 0, got "
-                    f"{self.checkpoint_spacing!r}")
-            if self.sdf_resolution is not None:
-                if self.collision != "sdf":
-                    raise ValueError(
-                        "sdf_resolution applies only with collision='sdf'")
-                if int(self.sdf_resolution) < 8:
-                    raise ValueError(
-                        f"sdf_resolution must be >= 8, got {self.sdf_resolution!r}")
-            if self.heightfield_resolution is not None \
-                    and int(self.heightfield_resolution) < 8:
-                raise ValueError(
-                    "heightfield_resolution must be >= 8, got "
-                    f"{self.heightfield_resolution!r}")
-            if self.max_checkpoints is not None and int(self.max_checkpoints) < 3:
-                raise ValueError(
-                    f"max_checkpoints must be >= 3, got {self.max_checkpoints!r}")
-            if int(self.samples_per_gate) != 8:
-                raise ValueError(
-                    "samples_per_gate is a gates-mode option (got "
-                    f"{self.samples_per_gate!r})")
-            if self.localize_window is not None:
-                raise ValueError(
-                    "localize_window is a gates-mode option (got "
-                    f"{self.localize_window!r})")
-        else:
-            if not isinstance(self.gen, GateGenConfig):
-                raise ValueError(
-                    "mode='gates' requires gen to be a GateGenConfig, got "
-                    f"{type(self.gen).__name__}")
-            if self.collision is not None:
-                raise ValueError(
-                    "collision is a track-mode option; gates mode uses "
-                    "post_radius (got collision="
-                    f"{self.collision!r})")
-            if self.sdf_resolution is not None:
-                raise ValueError("sdf_resolution is a track-mode option")
-            if self.heightfield_resolution is not None:
-                raise ValueError(
-                    "heightfield_resolution is a track-mode option")
-            if self.checkpoint_spacing is not None:
-                raise ValueError(
-                    "checkpoint_spacing is a track-mode option; gates mode "
-                    "uses the gates themselves as checkpoints")
-            if self.max_checkpoints is not None:
-                raise ValueError("max_checkpoints is a track-mode option")
-            if not (float(self.post_radius) >= 0.0):
-                raise ValueError(
-                    f"post_radius must be >= 0, got {self.post_radius!r}")
-            if self.frame_collision and float(self.post_radius) > 0.0:
-                raise ValueError(
-                    "frame_collision and post_radius > 0 are mutually "
-                    "exclusive: choose gate-post discs OR gate frames (got "
-                    f"post_radius={self.post_radius!r})")
-            if self.frame_collision:
-                for _name in ("frame_thickness", "frame_depth", "agent_radius"):
-                    if not (float(getattr(self, _name)) > 0.0):
-                        raise ValueError(
-                            f"frame_collision requires {_name} > 0, got "
-                            f"{getattr(self, _name)!r}")
-            else:
-                for _name in ("frame_thickness", "frame_depth", "agent_radius"):
-                    if float(getattr(self, _name)) != 0.0:
-                        raise ValueError(
-                            f"{_name} requires frame_collision=True (got "
-                            f"{getattr(self, _name)!r})")
-            if not (float(self.gen.gate_width) > 0.0):
-                raise ValueError(
-                    "gates mode requires gen.gate_width > 0: a width-0 gate "
-                    "has a degenerate crossing segment and can never be "
-                    "passed")
-            if int(self.samples_per_gate) < 2:
-                raise ValueError(
-                    "samples_per_gate must be >= 2, got "
-                    f"{self.samples_per_gate!r}")
-            if self.localize_window is not None \
-                    and int(self.localize_window) < 1:
-                raise ValueError(
-                    "localize_window must be >= 1 (or None for full scans), "
-                    f"got {self.localize_window!r}")
-        # max_boxes is the collision-query stride; without a collision checker
-        # it is a dead option (track: collision=None; gates: post_radius==0).
-        if int(self.max_boxes) > 1:
-            has_checker = (self.mode == "track" and self.collision is not None) \
-                or (self.mode == "gates" and float(self.post_radius) > 0.0)
-            if not has_checker:
-                raise ValueError(
-                    "max_boxes > 1 is a collision-query stride but this course "
-                    "has no box/disc collision checker (track: set collision; "
-                    "gates: set post_radius > 0 — frame_collision uses sphere "
-                    f"binding and ignores max_boxes), got max_boxes={self.max_boxes!r}")
 
 
 # ---------------------------------------------------------------------------------------
@@ -505,16 +285,7 @@ _HOT_METHODS = ("attach", "bind", "on_generate", "step", "reset")
 #: The 0.x bind names: accepted on every course, ignored when no component declares them.
 _LEGACY_INPUTS = ("position", "orientation", "half_extents", "box_position")
 
-
-class _Required:
-    """``bind()``'s ``position`` default: an omitted ``position`` is the 0.x
-    ``TypeError`` on a config course, "not given" on a composed one."""
-
-    def __repr__(self) -> str:
-        return "<required on a CourseConfig course>"
-
-
-_MISSING = _Required()
+_MISSING = object()
 
 #: id(producer) -> (weakref(producer), weakref(the Course driving it)): a newer Course
 #: over the same producer (by identity) supersedes the older one (one course per
@@ -731,34 +502,20 @@ class Course:
         track_gen.exec.CaptureError: a capture is open (before anything is allocated).
     """
 
-    def __init__(self, generator=None, components=(), *, stream=None, prepare: bool = True,
-                 config: "CourseConfig | None" = None) -> None:
+    def __init__(self, generator, components=(), *, stream=None,
+                 prepare: bool = True) -> None:
         _init()
-        if config is not None:
-            if generator is not None:
-                raise TypeError("Course: pass a generator (or a CourseConfig) or config=, "
-                                "not both")
-            generator = config
         if hasattr(components, "attach") or isinstance(components, (str, bytes)):
             raise TypeError("Course: components must be a sequence of components, got "
                             f"{type(components).__name__} (pass [component])")
         comps = list(components)
-        if isinstance(generator, CourseConfig):
-            if comps or stream is not None or not prepare:
-                raise TypeError("Course(CourseConfig) takes no components / stream / "
-                                "prepare: use Course(generator, components, ...) or the "
-                                "presets Course.track / Course.gates")
-            self._init_from_config(generator)
-            return
         if generator is None:
             raise TypeError("Course() needs a generator (a TrackGenerator, GateGenerator, "
-                            "Program or Producer) or a CourseConfig")
-        if isinstance(generator, (TrackGenConfig, GateGenConfig)) or _is_spec(generator):
+                            "Program or Producer)")
+        if _is_spec(generator):
             raise TypeError(f"Course(generator, components) takes a built generator, got a "
                             f"{type(generator).__name__}: use Course.track(...) / "
-                            f"Course.gates(...) for a config or a spec, or "
-                            f"Course.from_config(CourseConfig)")
-        self._cfg = None
+                            f"Course.gates(...) for a PipelineSpec")
         self._setup(generator, comps, stream=stream, prepare=prepare)
 
     def _unwrap_producer_for_context(self):
@@ -766,20 +523,6 @@ class Course:
         return self.generator
 
     # -- front doors -----------------------------------------------------------------
-    @classmethod
-    def from_config(cls, config: "CourseConfig") -> "Course":
-        """The 0.x course of a :class:`CourseConfig` (``Course(config)`` is an alias):
-        the generator and components selected by the config. See :ref:`courses` for
-        component presets, validity handling and checkpoint capacity.
-
-        Raises:
-            TypeError: ``config`` is not a ``CourseConfig``.
-        """
-        if not isinstance(config, CourseConfig):
-            raise TypeError(f"Course.from_config takes a CourseConfig, got "
-                            f"{type(config).__name__}")
-        return cls(config)
-
     @classmethod
     def track(cls, source, *, checkpoint_spacing: float,
               collision: "str | object | None" = None,
@@ -930,35 +673,6 @@ class Course:
             comps.append(collision)
         comps.append(_tools.Localizer(warm_window=localize_window, source="centerline"))
         return cls(gen, comps + extra, stream=stream, prepare=prepare)
-
-    def _init_from_config(self, config: CourseConfig) -> None:
-        """The 0.x construction (the same allocations, attach order, module loads and
-        warm-up, byte for byte and launch for launch)."""
-        self._cfg = config
-        E = int(config.gen.num_envs)
-        # Canonicalize via Warp: "cuda" -> "cuda:0" so the string matches
-        # str(arr.device) in _check_arr (bind/seed validation would otherwise
-        # reject cuda:0 buffers when the config used the "cuda" alias).
-        device = wp.get_device(config.gen.device)
-        self._E, self._device = E, str(device)
-        if isinstance(config.seeds, wp.array):
-            self._validate_seed_array(config.seeds)
-        label = f"course[{config.gen.generator}]"
-        # Refuse a capture BEFORE the first allocation (the rng's).
-        ensure_not_capturing(device, label=label)
-        rng = PerEnvSeededRNG(seeds=config.seeds, num_envs=E, device=self._device)
-        # The generator prepares itself (one real generation), so its result already
-        # holds the batch for the initial seeds.
-        if config.mode == "track":
-            gen = TrackGenerator(config.gen, rng)
-        else:
-            gen = GateGenerator(config.gen, rng)
-            # Roadmap PR13d: gate_frames.gate_width is per env; keep the construction
-            # check's invariant for a scalar set() (an array is not range-checked: a
-            # value <= 0 is used as 0, and those envs' gates can never be passed).
-            _narrow_gate_width(gen)
-        self._setup(gen, _components_for(config), stream=None, prepare=True, label=label,
-                    rng=rng)
 
     def _setup(self, generator, components, *, stream, prepare: bool, label=None,
                rng=None) -> None:
@@ -1119,12 +833,10 @@ class Course:
                 continue
             where = "checkpoint_sampler.truncated" if c.name == "checkpoints" else \
                 f"components[{c.name!r}].utility.truncated"
-            fix = "CourseConfig.max_checkpoints" if self._cfg is not None else \
-                "max_checkpoints"
             warnings.warn(
                 f"Course: the default max_checkpoints={c.utility.max_checkpoints} "
                 f"({c.defaulted}) clips the checkpoint ring of {n} valid env(s) of the "
-                f"first batch ({where}); pass a larger {fix}", UserWarning,
+                f"first batch ({where}); pass a larger max_checkpoints", UserWarning,
                 stacklevel=_user_stacklevel())
 
     # -- state -----------------------------------------------------------------------
@@ -1190,29 +902,8 @@ class Course:
                              f"{tuple(mask.strides)}); pass a contiguous copy")
 
     def _needs_boxes(self) -> bool:
-        if self._cfg is None:
-            return any("orientation" in dict(getattr(c, "inputs", {}) or {})
-                       for c in self._components)
-        # Frame collision binds a sphere (position only) — no oriented-box
-        # yaw/half_extents buffers — so it is deliberately excluded here.
-        cfg = self._cfg
-        if cfg.mode == "gates" and cfg.frame_collision:
-            return False
-        return (cfg.mode == "track" and cfg.collision is not None) or \
-               (cfg.mode == "gates" and cfg.post_radius > 0.0)
-
-    def _validate_bind_args(self, a: dict) -> None:
-        """Eagerly validate bound buffers (config course) — E, max_boxes, device are all
-        known at construction, so shape/dtype/device errors surface at ``bind()`` rather
-        than at the first ``step()``."""
-        E = self._E
-        self._check_arr("position", a["position"], (E,), wp.vec3f)
-        if self._needs_boxes():
-            nb = (E * self._cfg.max_boxes,)
-            self._check_arr("orientation", a["orientation"], nb, wp.quatf)
-            self._check_arr("half_extents", a["half_extents"], nb, wp.vec2f)
-            if self._cfg.max_boxes > 1:
-                self._check_arr("box_position", a["box_position"], nb, wp.vec3f)
+        return any("orientation" in dict(getattr(c, "inputs", {}) or {})
+                   for c in self._components)
 
     def _check_owner(self) -> None:
         if self._superseded:
@@ -1275,8 +966,6 @@ class Course:
                 > 1``).
         """
         if position is _MISSING:
-            if self._cfg is not None:
-                raise TypeError("Course.bind() missing 1 required argument: 'position'")
             position = None
         token, hits = _rebind_open()
         ok = False
@@ -1293,19 +982,6 @@ class Course:
             _rebind_close(token, hits, stacklevel=2)
 
     def _bind(self, given: dict) -> None:
-        if self._cfg is not None:
-            needs_boxes = self._needs_boxes()
-            if needs_boxes and (given.get("orientation") is None or
-                                given.get("half_extents") is None):
-                raise RuntimeError(
-                    "this course has a collision checker: bind orientation and "
-                    "half_extents as well")
-            if needs_boxes and self._cfg.max_boxes > 1 and \
-                    given.get("box_position") is None:
-                raise RuntimeError(
-                    "max_boxes > 1: bind a separate box_position "
-                    "[E*max_boxes] buffer")
-            self._validate_bind_args({k: given.get(k) for k in _LEGACY_INPUTS})
         declared: set = set()
         for c in self._components:
             ins = dict(getattr(c, "inputs", {}) or {})
@@ -1770,35 +1446,8 @@ class Course:
 
 
 # ---------------------------------------------------------------------------------------
-# The 0.x component sets and the preset helpers
+# Preset helpers
 # ---------------------------------------------------------------------------------------
-
-def _components_for(cfg: CourseConfig) -> list:
-    """The ordered components of a :class:`CourseConfig` (0.x order: ``on_generate`` /
-    ``step`` run in this order, step: progress, collision, localizer). A defaulted
-    checkpoint capacity is ``"auto"`` (the plan bound, else the construction readback);
-    the bakes declare no ``size_hi`` (no resolution warning on the 0.x path)."""
-    if cfg.mode == "track":
-        M = cfg.max_checkpoints
-        comps = [_tools.Checkpoints(cfg.checkpoint_spacing,
-                                    max_checkpoints="auto" if M is None else M),
-                 _tools.Progress()]
-        if cfg.collision is not None:
-            comps.append(_tools.BandCollision(cfg.collision, max_boxes=cfg.max_boxes,
-                                              sdf_resolution=cfg.sdf_resolution or 128,
-                                              size_hi=None))
-        if cfg.heightfield_resolution is not None:
-            comps.append(_tools.HeightFieldBake(cfg.heightfield_resolution, size_hi=None))
-        return comps
-    comps = [_tools.GateCheckpoints(), _tools.CenterlineFromGates(cfg.samples_per_gate),
-             _tools.Progress()]
-    if cfg.post_radius > 0.0:
-        comps.append(_tools.DiscCollision(cfg.post_radius, max_boxes=cfg.max_boxes))
-    elif cfg.frame_collision:
-        comps.append(_tools.FrameCollision(cfg.agent_radius, cfg.frame_thickness,
-                                           cfg.frame_depth))
-    comps.append(_tools.Localizer(warm_window=cfg.localize_window, source="centerline"))
-    return comps
 
 
 class _Named:
@@ -1870,16 +1519,8 @@ def _built(source, family: str):
             raise TypeError(f"Course.{family}: this PipelineSpec is a "
                             f"{_family_of_spec(source)} pipeline: use {other}")
         return None
-    want = TrackGenConfig if family == "track" else GateGenConfig
-    if isinstance(source, want):
-        return None
-    if isinstance(source, (TrackGenConfig, GateGenConfig)):
-        raise TypeError(f"Course.{family}: a {type(source).__name__} configures the other "
-                        f"family: use {other}")
-    raise TypeError(f"Course.{family} takes a {want.__name__}, a PipelineSpec, or a built "
-                    f"generator / Program, got {type(source).__name__}"
-                    + (" (use Course.from_config)" if isinstance(source, CourseConfig)
-                       else ""))
+    raise TypeError(f"Course.{family} takes a PipelineSpec or a built "
+                    f"generator / Program, got {type(source).__name__}")
 
 
 def _param(params, name: str):
@@ -1892,18 +1533,15 @@ def _param(params, name: str):
 
 
 def _stage_refs(source) -> list:
-    """The stage refs of a spec, or of a built generator / Program's spec (``[]`` for a
-    config)."""
+    """The stage refs of a spec, or of a built generator / Program's spec."""
     prog = _program_of(source)
     spec = getattr(prog, "spec", None) if prog is not None else source
     return list(getattr(spec, "stages", None) or ())
 
 
 def _gate_width_value(source) -> "float | None":
-    """The construction ``gate_frames.gate_width`` of a ``GateGenConfig``, a spec or a
+    """The construction ``gate_frames.gate_width`` of a spec or a
     built generator / Program, read before anything is built (``None``: none)."""
-    if isinstance(source, GateGenConfig):
-        return float(source.gate_width)
     prog = _program_of(source)
     if prog is not None:
         frames = prog.params["gate_frames"] if "gate_frames" in prog.params else None
@@ -1953,4 +1591,4 @@ def _narrow_gate_width(gen) -> None:
                        "> 0 in Course gates mode (a width-0 gate has a "
                        "degenerate crossing segment and can never be passed)")
 
-__all__ = ["Course", "CourseConfig", "StepResult"]
+__all__ = ["Course", "StepResult"]

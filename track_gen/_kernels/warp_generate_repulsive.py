@@ -1089,8 +1089,7 @@ class Repulsive(Stage):
     writes = {"xy": "raw.xy", "valid": "gen.valid", "barriers": "gen.repulsive.barriers"}
 
     def capacity(self, params, layout):
-        # The last coarse-to-fine stage is the raw resolution (== num_points, checked by
-        # RepulsiveParams against the config).
+        # The last coarse-to-fine stage governs the raw centerline resolution.
         return {"raw": int(tuple(params.repulsive_stages)[-1])}
 
     @staticmethod

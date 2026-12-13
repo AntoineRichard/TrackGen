@@ -51,20 +51,14 @@ from ._validate import (
     _stage_bounds,
     _stage_hints,
 )
-from . import legacy
 from ._binding import _StageGenerator, bind_generator, param_table
 from .program import _PROGRAM_TOKEN, InputInfo, Program
 from .spec import PipelineSpec
 
 
 def _bind(spec: PipelineSpec, registry):
-    """The generator binding of ``spec`` (its first stage): a gate generator through
-    ``legacy.gate_generator_config(spec)``, a centerline generator (a track pipeline, or
-    the stations source of a gate pipeline) through ``legacy.generator_config(spec)``."""
-    if spec.stages[spec._generator_index()].kind == _GATE_GENERATOR:
-        return bind_generator(_GATE_GENERATOR, legacy.gate_generator_config(spec),
-                              registry=registry)
-    return bind_generator(_GENERATOR, legacy.generator_config(spec), registry=registry)
+    """The generator binding of ``spec`` (its generator stage)."""
+    return bind_generator(spec, registry=registry)
 
 
 def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
@@ -102,11 +96,7 @@ def _build(spec: PipelineSpec, *, binding, seeds=None, out=None, stream=None,
         seeds = _offset_seeds(seeds, out)
     adapter = binding.pipeline_spec if isinstance(binding.pipeline_spec, _StageGenerator) \
         else None
-    if adapter is not None:
-        raw = int(adapter.raw_points)
-    else:
-        raw = int(getattr(binding.run_config, "num_points", 0) or 0) \
-            if binding.kind == _GENERATOR else 0
+    raw = int(adapter.raw_points) if adapter is not None else 0
     _check_default_stream(dev, stream)
 
     # -- 6: shared allocations (refuse a capture first; the seeds' own checks next) ---

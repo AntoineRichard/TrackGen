@@ -522,9 +522,8 @@ def _check_provided(slots) -> None:
 
 
 def _capture_classes(slots, binding) -> list:
-    """Each slot's ``CaptureClass``: the generator's from its binding (a Stage's
-    ``capture_class`` of its static params; a legacy spec: STATIC if ``capturable`` else
-    HOST), every other stage's ``capture_class`` of its (static) params."""
+    """Each slot's ``CaptureClass``: the generator's from its binding, every other
+    stage's ``capture_class`` of its static params."""
 
     caps = []
     for s in slots:
@@ -541,10 +540,6 @@ def _capture_classes(slots, binding) -> list:
 
 def _host_label(s, binding) -> str:
     """How the ``require_caller_capturable`` refusal names a HOST slot."""
-
-    if s.generator is not None and not _is_stage(binding.spec):
-        return (f"{s.id!r} ({s.ref.kind} {s.ref.name!r}, {type(binding.spec).__name__} "
-                f"capturable=False)")
     return f"{s.id!r} ({s.ref.kind}.{s.ref.name})"
 
 
@@ -581,21 +576,14 @@ def _segments(slots, caps) -> tuple:
 
 def _slot_info(s, cap, binding, dev):
     """The per-slot context of ``s`` (``track_gen.exec.host._SlotInfo``): its id, label,
-    declared capture class (``None``: a legacy generator spec, unchecked) and, for a
-    HOST Stage slot, its build-time ``[1]`` int32 host buffer (``HostOps.read_i32``)."""
+    declared capture class and, for a HOST Stage slot, its build-time ``[1]`` int32 host
+    buffer (``HostOps.read_i32``)."""
 
-    legacy = s.generator is not None and not _is_stage(binding.spec)
-    if legacy:
-        label = f"{s.ref.kind} {s.ref.name!r} ({type(binding.spec).__name__})"
-        declared = None
-    else:
-        cls = binding.spec if s.generator is not None else s.cls
-        label = f"{s.ref.kind} {s.ref.name!r} ({cls.__module__}.{cls.__qualname__})"
-        declared = cap
-    i32 = None
-    if cap is CaptureClass.HOST and not legacy:
-        i32 = wp.zeros(1, dtype=wp.int32, device="cpu", pinned=dev.is_cuda)
-    return _SlotInfo(s.id, label, declared, str(dev.alias), i32)
+    cls = binding.spec if s.generator is not None else s.cls
+    label = f"{s.ref.kind} {s.ref.name!r} ({cls.__module__}.{cls.__qualname__})"
+    i32 = wp.zeros(1, dtype=wp.int32, device="cpu", pinned=dev.is_cuda) \
+        if cap is CaptureClass.HOST else None
+    return _SlotInfo(s.id, label, cap, str(dev.alias), i32)
 
 
 def _missing_hint(ch: str, s: _Slot, slots, gate: bool) -> str:
