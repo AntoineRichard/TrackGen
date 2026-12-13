@@ -680,7 +680,7 @@ def test_stage_builder_is_created_by_the_orchestrator_only():
 
 
 def test_private_pipeline_helpers_refuse_a_stage_class(toys):
-    from track_gen._src import warp_pipeline
+    from track_gen.pipeline import _legacy_inflate as warp_pipeline
 
     cfg = TrackGenConfig(generator="toy.wobble", device=DEV, num_envs=E)
     gen = _gen()

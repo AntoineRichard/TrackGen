@@ -1882,7 +1882,7 @@ def test_a_renormalized_gate_generator_with_a_static_size_of_its_own(plugin_regi
     import dataclasses
 
     from track_gen import plugin
-    from track_gen._src.generator_binding import bind_generator
+    from track_gen.pipeline._binding import bind_generator
     from track_gen._src.warp_generate_gates import GateBezier
 
     @dataclasses.dataclass(frozen=True, kw_only=True)

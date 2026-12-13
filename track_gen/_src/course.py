@@ -752,6 +752,10 @@ class Course:
         self._cfg = None
         self._setup(generator, comps, stream=stream, prepare=prepare)
 
+    def _unwrap_producer_for_context(self):
+        """Return this Course's underlying producer for ``ComponentContext.for_producer``."""
+        return self.generator
+
     # -- front doors -----------------------------------------------------------------
     @classmethod
     def from_config(cls, config: "CourseConfig") -> "Course":

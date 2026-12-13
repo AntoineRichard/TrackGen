@@ -23,6 +23,7 @@ import warp as wp
 from tests import _channel_toys as toys
 from track_gen import PerEnvSeededRNG, TrackGenerator
 from track_gen._src import warp_pipeline, warp_relax, warp_width
+from track_gen.pipeline import _legacy_inflate
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import (BUILTIN_FAIL_BITS, PipelineSpec, PlanError, StageRef,
                                 build, presets)
@@ -573,22 +574,22 @@ def test_legacy_offset_and_inflate_without_hw_out_allocate_nothing():
         out2=stag.out2, ctr2=stag.ctr2, inn2=stag.inn2, tan2=stag.tan2, nrm2=stag.nrm2,
         z=stag.z, fail=stag.fail)
     assert dev3.hw_out is None
-    scratch = warp_pipeline._Scratch(inflate=dev3, cs_seg=s.cs_seg, cs_s=s.cs_s)
-    out, _ = warp_pipeline._inflate_warp_alloc(gen._config)
+    scratch = _legacy_inflate._Scratch(inflate=dev3, cs_seg=s.cs_seg, cs_s=s.cs_s)
+    out, _ = _legacy_inflate._inflate_warp_alloc(gen._config)
     p = gen.program
     center, count = p.tap("cl.xy", after="relax"), p.tap("cl.count")
     ctx = LaunchContext.for_call(DEV)
-    warp_pipeline._inflate_warp(center, gen._config, out=out, valid=p.tap("gen.valid"),
+    _legacy_inflate._inflate_warp(center, gen._config, out=out, valid=p.tap("gen.valid"),
                                count=count, scratch=scratch, seeds=gen._seed_buf,
                                truncated=out.truncated, ctx=ctx)
     with no_allocation():
         warp_pipeline.offset(stag.ctr2, stag.nrm2, 0.1, stag.out2, stag.inn2, stag.area_a,
                              stag.area_b, count, ctx=ctx)
-        warp_pipeline._inflate_warp(center, gen._config, out=out, valid=p.tap("gen.valid"),
+        _legacy_inflate._inflate_warp(center, gen._config, out=out, valid=p.tap("gen.valid"),
                                    count=count, scratch=scratch, seeds=gen._seed_buf,
                                    truncated=out.truncated, ctx=ctx)
     # The PR9 composition binds the offset's half-width as its Track's.
-    ref_track, ref_scratch = warp_pipeline._inflate_warp_alloc(gen._config)
+    ref_track, ref_scratch = _legacy_inflate._inflate_warp_alloc(gen._config)
     assert ref_scratch.inflate.hw_out is ref_track.half_width
     # A given hw_out is checked on the host (the kernel writes every slot of out_outer).
     flat = int(stag.out2.shape[0])

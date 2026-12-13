@@ -1,6 +1,7 @@
 """Private numeric reference wrappers for pre-ops test inputs."""
 from __future__ import annotations
 from track_gen._src import warp_pipeline as _implementation
+from track_gen.pipeline import _legacy_inflate as _legacy_impl
 from track_gen._src.runtime import _init, _sync
 from track_gen.ops import resample as _ops_resample
 from track_gen.ops.resample import *
@@ -9,6 +10,7 @@ from track_gen.ops.geometry import _self_intersections_launch, _turning_launch
 from track_gen.ops.fill import _fill_f32_k, _fill_i32_k
 
 globals().update({k: v for k, v in vars(_implementation).items() if not k.startswith("__")})
+globals().update({k: v for k, v in vars(_legacy_impl).items() if not k.startswith("__")})
 
 def self_intersections_inplace(poly_wp, count_wp, out_wp, n_max,
                                ctx: "LaunchContext | None" = None):
@@ -654,4 +656,4 @@ from track_gen._src.warp_generate import _corner_angles_gate_k, _gates_combine_k
 def _inflate_warp_alloc(config, generator_spec=None, *, seed=None):
     if generator_spec is None:
         generator_spec = _scalar_spec(config.generator)
-    return _implementation._inflate_warp_alloc(config, generator_spec, seed=seed)
+    return _legacy_impl._inflate_warp_alloc(config, generator_spec, seed=seed)

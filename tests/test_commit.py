@@ -18,7 +18,7 @@ import warp as wp
 from tests._pr13d_delta import assert_latch_block
 from tests._stage_toys import KMAX, register
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
-from track_gen._src import warp_pipeline
+from track_gen.pipeline import _legacy_inflate as warp_pipeline
 from track_gen._src.checkpoints import CheckpointSampler
 from track_gen._src.collision import CollisionChecker
 from track_gen._src.localize import TrackLocalizer

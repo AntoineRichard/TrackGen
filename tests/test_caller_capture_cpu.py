@@ -717,7 +717,8 @@ def test_facade_construction_refuses_a_capturing_current_stream_before_allocatin
     from track_gen.stages import gates as stages_gates
     from track_gen.stages import track as stages_track
 
-    for mod, name in ((warp_pipeline, "_inflate_warp_alloc"),
+    from track_gen.pipeline import _legacy_inflate as _li
+    for mod, name in ((_li, "_inflate_warp_alloc"),
                       (stages_gates, "_alloc_gate_sequence"),
                       (stages_track, "_alloc_track")):
         real = getattr(mod, name)

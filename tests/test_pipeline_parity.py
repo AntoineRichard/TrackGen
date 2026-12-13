@@ -39,7 +39,7 @@ from tests._pr13d_delta import LATCH_ALL
 from tests.tools._golden_config import keep_config
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from tests._reference_generators import warp_pipeline
-from track_gen._src.generator_binding import _StageGenerator, bind_generator
+from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.exec import LaunchContext
 from track_gen.plugin import GeneratorSpec, registry
 from track_gen.testing.trace import trace_launches

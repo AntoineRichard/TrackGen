@@ -107,7 +107,7 @@ import warp as wp  # noqa: E402
 from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator  # noqa: E402
 from tests._reference_generators import warp_pipeline  # noqa: E402
 from tests._reference_generators import spec as _reference_generator_spec  # noqa: E402
-from track_gen._src.generator_binding import _StageGenerator  # noqa: E402
+from track_gen.pipeline._binding import _StageGenerator  # noqa: E402
 from track_gen.exec import LaunchContext  # noqa: E402
 from track_gen.pipeline import GATE_FAIL_BITS, presets  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402

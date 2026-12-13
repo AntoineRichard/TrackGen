@@ -109,7 +109,7 @@ def test_pipeline_without_offset_keeps_nan_width_storage(with_out, device):
 @pytest.mark.parametrize("device", ["cpu", pytest.param("cuda:0", marks=pytest.mark.cuda)])
 def test_private_inflation_populates_required_diagnostics_and_width(device):
     from track_gen import TrackGenConfig
-    from track_gen._src import warp_pipeline
+    from track_gen.pipeline import _legacy_inflate as warp_pipeline
     from track_gen.exec import LaunchContext
 
     n = 32

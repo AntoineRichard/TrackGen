@@ -75,7 +75,7 @@ def test_flat_matches_goldens_locally():
 
 
 def test_standalone_inflate_rejects_nonflat_without_seeds():
-    from track_gen._src import warp_pipeline
+    from track_gen.pipeline import _legacy_inflate as warp_pipeline
     cfg = TrackGenConfig(device="cpu", num_envs=1, z_profile="uniform",
                          z_min=0.5, z_max=1.0)
     center = wp.zeros(cfg.num_points, dtype=wp.vec2f, device="cpu")
@@ -90,7 +90,7 @@ def test_track_frames3_padding_is_nan_and_degenerate_row_zeroed():
     Track NaN-padding contract), and that the m < 3 branch returned without
     NaN-filling the row or zeroing length[e].
     """
-    from track_gen._src import warp_pipeline
+    from track_gen.pipeline import _legacy_inflate as warp_pipeline
 
     # Part 1: a normal non-flat batch. Every env's padding slots (i >=
     # count[e]) must be all-NaN in both tangent and arclen.

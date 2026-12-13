@@ -31,10 +31,11 @@ import numpy as np
 import pytest
 import warp as wp
 
+from track_gen._types import runtime
+from track_gen.pipeline import _legacy_inflate
 from track_gen._src import (
     localize,
     rng_kernels,
-    runtime,
     warp_gate,
     warp_generate,
     warp_generate_checkpoint,
@@ -732,8 +733,8 @@ def _legacy_offset_without_hw_out():
         area_a=stag.area_a, area_b=stag.area_b, kappa=stag.kappa, w=stag.w,
         out2=stag.out2, ctr2=stag.ctr2, inn2=stag.inn2, tan2=stag.tan2, nrm2=stag.nrm2,
         z=stag.z, fail=stag.fail)
-    scratch = warp_pipeline._Scratch(inflate=dev3, cs_seg=s.cs_seg, cs_s=s.cs_s)
-    out, _ = warp_pipeline._inflate_warp_alloc(gen._config)
+    scratch = _legacy_inflate._Scratch(inflate=dev3, cs_seg=s.cs_seg, cs_s=s.cs_s)
+    out, _ = _legacy_inflate._inflate_warp_alloc(gen._config)
     center = gen.program.tap("cl.xy", after="relax")
     count, valid = gen.program.tap("cl.count"), gen.program.tap("gen.valid")
     ctx = LaunchContext.for_call(DEV)
@@ -741,7 +742,7 @@ def _legacy_offset_without_hw_out():
     def hot():
         warp_pipeline.offset(stag.ctr2, stag.nrm2, 0.1, stag.out2, stag.inn2,
                              stag.area_a, stag.area_b, count, ctx=ctx)
-        warp_pipeline._inflate_warp(center, gen._config, out=out, valid=valid,
+        _legacy_inflate._inflate_warp(center, gen._config, out=out, valid=valid,
                                    count=count, scratch=scratch, seeds=gen._seed_buf,
                                    truncated=out.truncated, ctx=ctx)
     return hot
@@ -860,14 +861,14 @@ def _inflate_fixed_n():
     gen = TrackGenerator(cfg, _rng())
     gen.generate()
     N = int(cfg.num_points)
-    out, scratch = warp_pipeline._inflate_warp_alloc(
+    out, scratch = _legacy_inflate._inflate_warp_alloc(
         TrackGenConfig(device=DEV, num_envs=E, N_max=N))
     center = gen._scratch.gen_centerline
 
     ctx = LaunchContext.for_call(DEV)
 
     def hot():
-        warp_pipeline._inflate_warp(center, cfg, out=out, scratch=scratch, ctx=ctx)
+        _legacy_inflate._inflate_warp(center, cfg, out=out, scratch=scratch, ctx=ctx)
     return hot
 
 
@@ -977,19 +978,30 @@ _PIPELINE_MODULES = (
     # closures and methods; every module-level function is construction-time
     pipeline_mod, stages_mod,
     *(importlib.import_module(f"track_gen.pipeline.{m}")
-      for m in ("spec", "planner", "program", "legacy", "presets", "ingest")),
+      for m in ("spec", "_binding", "_legacy_inflate", "_validate", "_allocate",
+                "_compile", "planner", "program", "legacy", "presets", "ingest")),
     *(importlib.import_module(f"track_gen.stages.{m}")
-      for m in ("channels", "params", "track", "commit", "gates", "randomize",
-                "external")),
+      for m in ("_common", "builtins", "channels", "params", "repulsive", "track",
+                "commit", "gates", "randomize", "external")),
 )
 
 # Construction-time functions (allocation, registration, host precompute for sizing).
 # They run before any probe and are allowed to allocate or read back.
 _CONSTRUCTION_ONLY = {
-    'track_gen._src.warp_pipeline': {
+    'track_gen.pipeline._legacy_inflate': {
         '_fill_knot_scratch',
         '_inflate_warp_alloc',
         '_registered_generator_spec',
+        '_reject_stage_class',
+    },
+    'track_gen.pipeline._binding': {
+        '_is_flat',
+        '_size_erased',
+        '_stride',
+        '_with_flat_size',
+        'bind_generator',
+        'param_table',
+        'raw_attributes',
     },
     'track_gen._src.warp_gate': {
         '_gate_center_distance',
@@ -1060,9 +1072,7 @@ _CONSTRUCTION_ONLY = {
         '_carry_kernel',
         '_check_tables',
     },
-    'track_gen.pipeline.planner': {
-        '_bind',
-        '_build',
+    'track_gen.pipeline._validate': {
         '_capture_classes',
         '_carry_set',
         '_check_agreement',
@@ -1077,11 +1087,10 @@ _CONSTRUCTION_ONLY = {
         '_check_gate_out',
         '_check_gate_plan',
         '_check_out',
-        '_check_overlap',
         '_check_param_writers',
+        '_check_post_validity_contracts',
         '_check_provided',
         '_check_renormalized_size',
-        '_check_repulsive_clearance',  # planner port/ordering checks, before hot calls
         '_check_result_out',
         '_check_seeds',
         '_check_size_truncation',
@@ -1092,33 +1101,44 @@ _CONSTRUCTION_ONLY = {
         '_domain_layout',
         '_draw_bounds',
         '_effective_ports',
-        '_env_span',
         '_export_sources',
         '_gen_slot',
         '_host_label',
         '_is_int',
-        '_is_partial',
         '_is_raw_family',
         '_is_seed_form',
         '_label',
-        '_live_overlaps',
         '_missing_hint',
-        '_offset_seeds',
-        '_pad_value',
         '_plan_channels',
         '_plugin_params',
+        '_private_channels_of',
         '_ref_param',
-        '_register_result',
         '_resolve',
-        '_result_attributes',
         '_result_kind',
-        '_root_of',
-        '_seed_state',
         '_segments',
         '_slot_info',
+        '_slot_private_channels',
         '_stage_bounds',
         '_stage_class',
         '_stage_hints',
+    },
+    'track_gen.pipeline._allocate': {
+        '_check_overlap',
+        '_env_span',
+        '_is_partial',
+        '_live_overlaps',
+        '_offset_seeds',
+        '_pad_value',
+        '_register_result',
+        '_result_attributes',
+        '_root_of',
+        '_seed_state',
+    },
+    'track_gen.pipeline._compile': {
+        '_bind',
+        '_build',
+    },
+    'track_gen.pipeline.planner': {
         'build',
     },
     'track_gen.pipeline.legacy': {
@@ -1147,6 +1167,7 @@ _CONSTRUCTION_ONLY = {
         '_param',
         '_preferred_relax',
         '_provides',
+        '_required_post_validity',
         '_relax_on',
         '_sel_name',
         '_select',
@@ -1176,13 +1197,12 @@ _CONSTRUCTION_ONLY = {
         'register',
         'register_builtins',
     },
-    'track_gen.stages.channels': {
-        '_c',
-        'channel_domain',
-        'family_key',
-        'is_gate_channel',
-        'is_plugin_channel',
-        'required_port_domain',
+    'track_gen.stages._common': {
+        '_carry_ops',
+        '_tables',
+    },
+    'track_gen.stages.builtins': {
+        'register',
     },
     'track_gen.stages.params': {
         '_check_control_points',
@@ -1194,18 +1214,12 @@ _CONSTRUCTION_ONLY = {
     },
     'track_gen.stages.track': {
         '_alloc_track',
-        '_carry_ops',
-        '_tables',
         '_with_half_width',
         '_zcfg',
         '_zdyn',
-        'raw_attributes',
     },
     'track_gen.stages.gates': {
         '_alloc_gate_sequence',
-        '_default_order',
-        '_orderings_of',
-        '_preferred',
         '_supported_orderings',
     },
 }

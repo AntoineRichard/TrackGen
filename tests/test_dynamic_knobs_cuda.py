@@ -94,7 +94,7 @@ from track_gen import (  # noqa: E402
     TrackGenerator,
 )
 from tests._reference_generators import warp_pipeline  # noqa: E402
-from track_gen._src.generator_binding import _StageGenerator  # noqa: E402
+from track_gen.pipeline._binding import _StageGenerator  # noqa: E402
 from track_gen.exec import LaunchContext  # noqa: E402
 from track_gen.pipeline import presets  # noqa: E402
 from track_gen.plugin import registry  # noqa: E402

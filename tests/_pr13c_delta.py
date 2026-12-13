@@ -24,8 +24,8 @@ from __future__ import annotations
 
 import math
 
-LATCH_ALL = "track_gen._src.generator_binding._latch_all_f32_k"
-LATCH_MASKED = "track_gen._src.generator_binding._latch_masked_f32_k"
+LATCH_ALL = "track_gen.ops.latch._latch_all_f32_k"
+LATCH_MASKED = "track_gen.ops.latch._latch_masked_f32_k"
 _EFFECTIVE = ("_effective_seed_k", "_effective_seed_masked_k")
 
 #: scalar kernel -> (its twin, the scalar argument indices that became [E] arrays).

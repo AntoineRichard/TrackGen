@@ -140,9 +140,25 @@ def _roles(c, extra=()):
     return buffers_of(*objs, root=names)
 
 
+_LEGACY_KERNEL_MODULES = {
+    "track_gen.ops.latch.": "track_gen._src.generator_binding.",
+}
+
+
+def _canonical_kernel(name):
+    if isinstance(name, str):
+        for cur, legacy in _LEGACY_KERNEL_MODULES.items():
+            if name.startswith(cur):
+                return legacy + name[len(cur):]
+    return name
+
+
 def _topology(trace, roles) -> "tuple[str, list]":
     """``"<launches>:<sha>"`` of a trace's topology, and the topology itself."""
-    topo = trace.topology(roles, scalars=True)
+    topo = [
+        (rec[0], _canonical_kernel(rec[1]), *rec[2:])
+        for rec in trace.topology(roles, scalars=True)
+    ]
     return f"{len(topo)}:{_sha(topo)}", topo
 
 

@@ -21,7 +21,7 @@ import warp as wp
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from tests._reference_generators import warp_pipeline
 from tests._pr13c_delta import ELEVATION_LATCHES, pr13c_sequence
-from track_gen._src.generator_binding import _StageGenerator, bind_generator
+from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.exec import LaunchContext
 from track_gen.pipeline import build, legacy
 from track_gen.plugin import registry

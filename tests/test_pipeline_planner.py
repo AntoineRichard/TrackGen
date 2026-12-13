@@ -21,6 +21,7 @@ import warp as wp
 from track_gen import PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from track_gen import stages
 from track_gen._src import warp_pipeline
+from track_gen.pipeline import _legacy_inflate
 from track_gen.exec import CaptureError, LaunchContext
 from track_gen.pipeline import (BatchSpec, PipelineSpec, PlanError, Program, StageRef,
                                 build, legacy)
@@ -221,7 +222,7 @@ def test_standalone_build_equals_track_generator(kw):
 
 
 def test_build_into_out_binds_the_track_buffers():
-    out = warp_pipeline._inflate_warp_alloc(_cfg())[0]
+    out = _legacy_inflate._inflate_warp_alloc(_cfg())[0]
     program = build(_spec(), seeds=5, out=out)
     assert program.result is out
     for field, ch in (("arclen", "cl.arclen2"), ("length", "cl.length2"),
@@ -233,7 +234,7 @@ def test_build_into_out_binds_the_track_buffers():
 
 
 def test_build_rejects_a_mismatched_out():
-    out = warp_pipeline._inflate_warp_alloc(_cfg(N_max=200))[0]
+    out = _legacy_inflate._inflate_warp_alloc(_cfg(N_max=200))[0]
     with pytest.raises(ValueError, match=r"out: a Track for Layout\(2, 200,.*this pipeline writes Layout\(2, 384,"):
         build(_spec(), out=out)
 
@@ -692,7 +693,7 @@ def test_the_elevated_lift_writes_its_own_arc_tables():
 def test_track_generator_scratch_is_a_view_of_the_program():
     gen = TrackGenerator(_cfg(), PerEnvSeededRNG(seeds=3, num_envs=E, device=DEV))
     p, s = gen._program, gen._scratch
-    assert isinstance(s, warp_pipeline._Scratch)
+    assert isinstance(s, _legacy_inflate._Scratch)
     assert s.generator_spec is gen._generator_spec
     assert s.gen_centerline is p._channel("raw.xy") and s.gen_valid is p._channel("gen.valid")
     assert s.cs_center is p._channel("cl.xy", after="resample")

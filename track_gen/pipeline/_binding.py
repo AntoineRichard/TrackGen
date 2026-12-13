@@ -17,26 +17,32 @@ generator callable by :class:`_StageGenerator` (``alloc`` through a StageBuilder
 A gate generator Stage (``output="anchors"``) is bound as is: the planner
 builds it like any other stage of the gate pipeline.
 
+:class:`_GeneratorSlot` is the pipeline slot wrapper for stage 0 (centerline generators),
+living here with :class:`_StageGenerator` so :mod:`track_gen.stages` stays completely
+independent of generator binding.
+
 Host-only: binding allocates nothing and launches nothing.
 """
 from __future__ import annotations
 
 import dataclasses
 import numbers
-import sys
 import types
-from typing import Any, Mapping
+from typing import Any, Callable, Mapping
 
 import warp as wp
 
-from .._types.runtime import _init, _outside_track_gen_stacklevel, _snapshot_config
+from .._types.runtime import _init, _snapshot_config
+from ..exec.context import LaunchContext, resolve as _resolve_ctx
 from ..ops.latch import _LATCH_ALL, _LATCH_MASKED
 from ..plugin._registry import _default_order, _params_class, _preferred
+from ..plugin.channels import CHANNELS
 from ..plugin.params import (NoParams, ParamTable, _check_values, _coerce,
                              _declares_size, _field_hints, _fields, _instance_bounds,
                              _new_param_table, _new_stage_params, _static_view)
 from ..plugin.stage import (_FAMILY_RESOLVER, CaptureClass, InputInfo, Layout,
-                            _close_builder, _declared_of, _is_stage, _new_builder)
+                            _close_builder, _declared_of, _is_raw_attribute, _is_stage,
+                            _new_builder)
 
 _STAGE_ID = "generator"
 
@@ -66,7 +72,7 @@ def _stride(kind: str, config) -> int:
 
 
 def _is_flat(params) -> bool:
-    from .builtin_params import _FlatParams  # noqa: PLC0415
+    from .._src.builtin_params import _FlatParams  # noqa: PLC0415
 
     return isinstance(params, _FlatParams)
 
@@ -148,8 +154,6 @@ def bind_generator(kind: str, config, *, registry) -> GeneratorBinding:
     if params is not None:
         if _is_flat(params):
             params._apply_legacy(run)
-        from ..plugin.params import _declares_size  # noqa: PLC0415
-
         size_field = getattr(type(params), "__dataclass_fields__", {}).get("size")
         # Only a size that follows the per-env convention (a dynamic float) is ever
         # written: a static or int size is the plugin's own field.
@@ -243,7 +247,6 @@ class _StageGenerator:
     makes. Built once (:meth:`build`, by the pipeline's generator slot, or by the PR9
     ``_inflate_warp_alloc``)."""
 
-
     def __init__(self, stage, spec, params, layout: Layout, *, scale: float,
                  raw_points: int, capturable: bool, capture=None,
                  writes: "Mapping[str, str] | None" = None) -> None:
@@ -291,7 +294,6 @@ class _StageGenerator:
         if self._built is not None:
             raise RuntimeError(f"Stage generator {self.name!r} is already built; its "
                                f"buffers are bound at build (construct a new generator)")
-        from ..exec.context import LaunchContext  # noqa: PLC0415
 
         E, dev = self.layout.num_envs, self.layout.device
         drawn = dict(drawn or {})
@@ -363,13 +365,94 @@ class _StageGenerator:
 
     def generate(self, seeds_wp, config, out_centerline, out_valid_wp, scratch,
                  ctx=None) -> None:
-        from ..exec.context import resolve  # noqa: PLC0415
-
         if self._built is None or out_centerline is not self._out_xy \
                 or out_valid_wp is not self._out_valid:
             raise RuntimeError(f"Stage generator {self.name!r}: its output buffers are "
                                f"bound at build; run it through TrackGenerator")
-        ctx = resolve(ctx, self.layout.device)
+        ctx = _resolve_ctx(ctx, self.layout.device)
         if seeds_wp is not self._seed:
             ctx.copy(self._seed, seeds_wp)          # private direct calls only
         self._enqueue(ctx)
+
+
+# ---------------------------------------------------------------------------------------
+# The generator slot (stage 0 of a centerline pipeline)
+# ---------------------------------------------------------------------------------------
+
+
+def raw_attributes(binding) -> "list[str]":
+    """The raw attribute channels a bound centerline generator Stage declares for its
+    params (``raw.z``, ``raw.half_width``, ``raw.<pkg>.<name>``; ``Stage.declare``), in
+    declaration order; ``[]`` for a legacy spec. ``binding`` may also be a generator
+    class (its class-level ``writes``)."""
+    if _is_stage(binding):
+        writes = dict(binding.writes)
+    elif _is_stage(getattr(binding, "spec", None)):
+        writes = dict(binding.writes)
+    else:
+        return []
+    return [ch for ch in writes.values() if _is_raw_attribute(ch)]
+
+
+class _GeneratorSlot:
+    """Stage 0: runs the bound generator as in the frozen PR9 composition in
+    ``tests/_reference_generators``.
+
+    A Stage plugin (its ``_StageGenerator`` adapter) is built on the PR8 builder code
+    path (``adapter.build``) bound to this slot's ``raw.xy`` / ``gen.valid`` versions and
+    the Program's seed; a ``GeneratorSpec`` gets ``alloc_scratch(run_config)`` and its
+    ``generate`` with the required ``ctx=`` argument.
+    """
+
+    kind = "generator"
+    Params = NoParams
+    reads = types.MappingProxyType({"seed": "seed"})
+    writes = types.MappingProxyType({"xy": "raw.xy", "valid": "gen.valid"})
+
+    def __init__(self, binding) -> None:
+        self.binding = binding
+        self.name = binding.name
+        self.scratch = None            # the generator's private scratch (_scratch.gen)
+        self.plan_hints: dict = {}     # read-only hints supplied by the planner
+        # The fields a randomize.* stage draws: field -> [E] array (set by the planner).
+        self.drawn: dict = {}
+        # A Stage generator's raw attributes (roadmap PR13a): one write port each, named
+        # after its channel (the planner carries them; static, before any build). Its
+        # DECLARED writes for its params (Stage.declare, roadmap PR13b).
+        attrs = raw_attributes(binding)
+        private = getattr(binding.spec, "_private_channels", {})
+        for ch in binding.writes.values():
+            if ch in private and ch not in attrs:
+                attrs.append(ch)
+        if attrs:
+            self.writes = types.MappingProxyType(
+                {"xy": "raw.xy", "valid": "gen.valid", **{ch: ch for ch in attrs}})
+
+    def build(self, b, params) -> Callable:
+        binding = self.binding
+        spec, run_cfg = binding.pipeline_spec, binding.run_config
+        seed = b.seed
+        xy = b.write("xy", wp.vec2f, per="raw")
+        valid = b.write("valid", wp.int32)
+        if isinstance(spec, _StageGenerator):
+            private = getattr(binding.spec, "_private_channels", {})
+
+            def resolve(channel, dtype, interp, export):
+                if channel in CHANNELS:
+                    per = CHANNELS[channel].per
+                elif channel in private:
+                    per = private[channel][1]
+                else:
+                    per = "raw"
+                return b.write(channel, dtype, per=per, interp=interp, export=export)
+            gen = spec.build(seed=seed, out_xy=xy, out_valid=valid, resolve=resolve,
+                             drawn=self.drawn, plan_hints=self.plan_hints)
+        else:
+            gen = spec.alloc_scratch(run_cfg)
+        self.scratch = gen
+        generate = spec.generate
+
+        def enqueue(ctx):
+            generate(seed, run_cfg, out_centerline=xy, out_valid_wp=valid,
+                     scratch=gen, ctx=ctx)
+        return enqueue

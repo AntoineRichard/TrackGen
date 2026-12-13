@@ -151,7 +151,7 @@ class GateGenerator:
         from ..pipeline import planner as _planner
         from ..pipeline.spec import PipelineSpec
         from ..plugin import registry
-        from .generator_binding import bind_generator
+        from ..pipeline._binding import bind_generator
 
         if isinstance(config, PipelineSpec):
             spec = config

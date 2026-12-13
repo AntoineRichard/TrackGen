@@ -324,8 +324,8 @@ def test_launches_and_segments():
     assert len(tr) == len(tp) + 2                         # draw + lo/hi latch - amp latch
     i = names.index("track_gen.stages.randomize._randomize_uniform_k")
     assert names[:i] == ["track_gen.seeds._effective_seed_k",
-                         "track_gen._src.generator_binding._latch_all_f32_k",
-                         "track_gen._src.generator_binding._latch_all_f32_k"]
+        "track_gen.ops.latch._latch_all_f32_k",
+        "track_gen.ops.latch._latch_all_f32_k"]
     assert names[i + 1] == "tests._plugin_toys._wobble_k"
     assert gen.program.spec.ids[0] == RID
     host = TrackGenerator(presets.track(num_envs=E, device=DEV, generator="toy.wobble_host",

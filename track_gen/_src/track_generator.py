@@ -186,7 +186,7 @@ class TrackGenerator:
         from ..pipeline.spec import PipelineSpec
         from ..plugin import registry
         from ..plugin.params import _new_param_table
-        from .generator_binding import _StageGenerator, bind_generator
+        from ..pipeline._binding import _StageGenerator, bind_generator
 
         if isinstance(config, PipelineSpec):
             spec = config

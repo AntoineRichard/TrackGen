@@ -51,7 +51,7 @@ def to_pipeline_spec(config, *, registry=None) -> PipelineSpec:
         track_gen.plugin.PluginLoadError: ``relax_solver`` / ``z_profile`` names a
             stage of a quarantined plugin.
     """
-    from .._src.generator_binding import bind_generator  # noqa: PLC0415
+    from ._binding import bind_generator  # noqa: PLC0415
     from .._src.types import GateGenConfig  # noqa: PLC0415
     from ..plugin import registry as _default_registry  # noqa: PLC0415
 
@@ -238,7 +238,7 @@ def to_gate_pipeline_spec(config, *, registry=None) -> PipelineSpec:
             ``size`` and no ``normalize.extent``: e.g. a legacy spec).
         track_gen.plugin.PluginLoadError: a name of a quarantined plugin.
     """
-    from .._src.generator_binding import bind_generator  # noqa: PLC0415
+    from ._binding import bind_generator  # noqa: PLC0415
     from ..plugin import registry as _default_registry  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
@@ -255,7 +255,7 @@ def _to_gate_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
     from ..plugin import registry as _default_registry  # noqa: PLC0415
     from ..plugin.params import _static_view  # noqa: PLC0415
     from ..stages.gates import _orderings_of, _preferred  # noqa: PLC0415
-    from .planner import _check_capacity  # noqa: PLC0415
+    from ._validate import _check_capacity  # noqa: PLC0415
     from .presets import _gate_stages  # noqa: PLC0415
 
     reg = _default_registry if registry is None else registry
@@ -437,7 +437,7 @@ def _scratch_view(program):
     meanings, so the frozen PR9 composition in ``tests/_reference_generators`` still
     runs on it. A slot
     whose stage is absent is ``None``."""
-    from .._src.warp_pipeline import InflateScratch, RelaxScratch, _Scratch  # noqa: PLC0415
+    from ._legacy_inflate import InflateScratch, RelaxScratch, _Scratch  # noqa: PLC0415
 
     ch = program._channel_or_none
     sc = program._scratch

@@ -40,7 +40,7 @@ _GEN_OVERRIDES = {
 def test_gate_flags_circles():
     """Self-test: the gate must see a batch of circles as compactness ~1.0, i.e. it reads
     the vec3f Track geometry correctly (a vec2f reshape of vec3f data scrambles x/y/z)."""
-    from track_gen._src import warp_pipeline
+    from track_gen.pipeline import _legacy_inflate as warp_pipeline
 
     wp.init()
     E, N = 4, 128

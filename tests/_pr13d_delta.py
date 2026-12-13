@@ -36,7 +36,7 @@ import warp as wp
 
 from tests._pr13c_delta import _short, pr13c_sequence
 
-_BINDING = "track_gen._src.generator_binding"
+_BINDING = "track_gen.ops.latch"
 LATCH_ALL = {"f32": f"{_BINDING}._latch_all_f32_k", "i32": f"{_BINDING}._latch_all_i32_k"}
 LATCH_MASKED = {"f32": f"{_BINDING}._latch_masked_f32_k",
                 "i32": f"{_BINDING}._latch_masked_i32_k"}

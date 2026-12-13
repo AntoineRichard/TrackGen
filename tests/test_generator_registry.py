@@ -43,7 +43,7 @@ def test_composite_scratch_has_no_flat_name_fallthrough():
     the pipeline's buffer of the same name)."""
     from types import SimpleNamespace
 
-    from track_gen._src.warp_pipeline import InflateScratch, _Scratch
+    from track_gen.pipeline._legacy_inflate import InflateScratch, _Scratch
 
     scratch = _Scratch(
         gen=SimpleNamespace(gen_private="gen_private"),

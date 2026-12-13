@@ -38,7 +38,7 @@ from tests.test_caller_capture_cpu import _FACADES, _fake_rng
 from track_gen import GateGenConfig, GateGenerator, PerEnvSeededRNG, TrackGenConfig, TrackGenerator
 from tests._reference_generators import warp_pipeline
 from track_gen.plugin import registry
-from track_gen._src.generator_binding import _StageGenerator, bind_generator
+from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.plugin import registry as _plugin_reg
 from track_gen.course import Course, CourseConfig
 from track_gen.exec import CaptureError, GraphRunner, LaunchContext, _compat

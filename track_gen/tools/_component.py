@@ -20,27 +20,15 @@ from typing import Mapping
 
 import warp as wp
 
-from .._src.types import _MEMBER_SCHEMA
+from .._types.runtime import _outside_track_gen_stacklevel as _user_stacklevel
 from ..exec.context import LaunchContext, _rebind_close, _rebind_open
 from ..ops.check import check_array as _check_arr
-from ..results import Layout, _check_and_bind, _members_of, _protocols
+from ..results import Layout, _MEMBER_SCHEMA, _check_and_bind, _members_of, _protocols
 
 __all__ = ["Component", "ComponentContext", "InputSpec"]
 
 #: The headroom of the ``max_loop_length`` capacity key over ``N_max * spacing``.
 LOOP_HEADROOM = 1.5
-
-
-def _user_stacklevel() -> int:
-    """The ``stacklevel`` (for a ``warnings.warn`` in the CALLER of this function) of the
-    first frame outside the ``track_gen`` package: the user's call."""
-    frame, level = sys._getframe(1), 1
-    while frame is not None:
-        name = frame.f_globals.get("__name__", "")
-        if name != "track_gen" and not name.startswith("track_gen."):
-            break
-        frame, level = frame.f_back, level + 1
-    return level
 
 
 @dataclasses.dataclass(frozen=True)
@@ -597,13 +585,14 @@ class ComponentContext:
                 ``bounds`` (a ``Track`` or another result, a minimal producer), or it
                 has no ``Layout``.
         """
-        from .._src.course import Course  # noqa: PLC0415 - import cycle
         from ..pipeline.program import Program  # noqa: PLC0415 - keeps import cheap
 
-        # Strict unwrapping: only a real Course gives its generator, and only a real
-        # Program is a plan (an unrelated `generator` / `program` / `spec` attribute of a
-        # third-party producer is its own business: its capacity / bounds are read).
-        obj = producer.generator if isinstance(producer, Course) else producer
+        # Strict unwrapping: only a Course (implementing _unwrap_producer_for_context)
+        # gives its generator, and only a real Program is a plan (an unrelated
+        # `generator` / `program` / `spec` attribute of a third-party producer is its own
+        # business: its capacity / bounds are read).
+        unwrap = getattr(producer, "_unwrap_producer_for_context", None)
+        obj = unwrap() if callable(unwrap) else producer
         inner = getattr(obj, "program", None)
         prog = inner if isinstance(inner, Program) else obj
         what = type(producer).__name__
