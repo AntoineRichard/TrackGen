@@ -22,5 +22,7 @@ public sibling module (flat namespace, no grab-bag ``utils``).
 """
 from ._src.collision import BoxContact, CollisionChecker
 from ._src.collision_discs import DiscChecker, DiscContact
+from ._src.gate_shapes import GateShape, RoundFrame, SquareFrame
 
-__all__ = ["BoxContact", "CollisionChecker", "DiscChecker", "DiscContact"]
+__all__ = ["BoxContact", "CollisionChecker", "DiscChecker", "DiscContact", "GateShape",
+           "RoundFrame", "SquareFrame"]

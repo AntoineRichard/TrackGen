@@ -21,8 +21,9 @@ import warp as wp
 
 from .hash import hash32
 
-__all__ = ["catmull_rom", "ccw", "cross2", "hash32", "nan0", "safe_normalize2",
-           "segments_cross"]
+__all__ = ["catmull_rom", "ccw", "cross2", "hash32", "nan0", "op_intersect",
+           "op_subtract", "op_union", "safe_normalize2", "sd_box", "sd_box2",
+           "sd_circle", "sd_extrude", "segments_cross"]
 
 
 @wp.func
@@ -94,3 +95,60 @@ def segments_cross(a: wp.vec2f, b: wp.vec2f, c: wp.vec2f, d: wp.vec2f) -> int:
     if hit_ab and hit_cd:
         return int(1)
     return int(0)
+
+
+@wp.func
+def sd_box(p: wp.vec3f, half: wp.vec3f) -> float:
+    """Signed distance from ``p`` to the origin-centred axis-aligned box with
+    half-extents ``half`` (negative inside)."""
+    q = wp.vec3f(wp.abs(p[0]) - half[0], wp.abs(p[1]) - half[1],
+                 wp.abs(p[2]) - half[2])
+    outside = wp.length(wp.vec3f(wp.max(q[0], 0.0), wp.max(q[1], 0.0),
+                                 wp.max(q[2], 0.0)))
+    inside = wp.min(wp.max(q[0], wp.max(q[1], q[2])), 0.0)
+    return outside + inside
+
+
+@wp.func
+def sd_box2(y: float, z: float, hy: float, hz: float) -> float:
+    """2-D signed distance from ``(y, z)`` to the origin-centred rectangle with
+    half-extents ``(hy, hz)`` (negative inside)."""
+    qy = wp.abs(y) - hy
+    qz = wp.abs(z) - hz
+    outside = wp.sqrt(wp.max(qy, 0.0) * wp.max(qy, 0.0) + wp.max(qz, 0.0) * wp.max(qz, 0.0))
+    return outside + wp.min(wp.max(qy, qz), 0.0)
+
+
+@wp.func
+def sd_circle(y: float, z: float, r: float) -> float:
+    """2-D signed distance from ``(y, z)`` to the origin-centred circle of radius
+    ``r`` (negative inside)."""
+    return wp.sqrt(y * y + z * z) - r
+
+
+@wp.func
+def sd_extrude(d2: float, x: float, half_depth: float) -> float:
+    """Extrude a 2-D signed distance ``d2`` along ``x`` to a slab of half-thickness
+    ``half_depth`` centred on ``x = 0`` (exact outside, negative inside)."""
+    wx = d2
+    wy = wp.abs(x) - half_depth
+    outside = wp.sqrt(wp.max(wx, 0.0) * wp.max(wx, 0.0) + wp.max(wy, 0.0) * wp.max(wy, 0.0))
+    return outside + wp.min(wp.max(wx, wy), 0.0)
+
+
+@wp.func
+def op_union(a: float, b: float) -> float:
+    """Union of two signed distances: ``min(a, b)``."""
+    return wp.min(a, b)
+
+
+@wp.func
+def op_subtract(a: float, b: float) -> float:
+    """``a`` minus ``b``: ``max(a, -b)``."""
+    return wp.max(a, -b)
+
+
+@wp.func
+def op_intersect(a: float, b: float) -> float:
+    """Intersection of two signed distances: ``max(a, b)``."""
+    return wp.max(a, b)
