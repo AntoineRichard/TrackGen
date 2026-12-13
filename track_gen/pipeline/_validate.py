@@ -4,7 +4,6 @@ from __future__ import annotations
 import dataclasses
 import math
 import numbers
-import types
 import warnings
 from collections.abc import Mapping as _MappingABC
 
@@ -22,7 +21,7 @@ from ..plugin.params import _check_values, _coerce, _declares_size, _f32, _field
 from ..plugin.stage import CaptureClass, Layout, _is_stage, _rewrite_problems, _write_rule_problem
 from ..results import GateSequence, Track, _validate_against
 from ..seeds import SeedState
-from ..stages import CHANNELS, OPEN_KINDS, SEED, commit as _commit_mod, gates as _gates_mod, track as _track_mod
+from ..stages import OPEN_KINDS, SEED, commit as _commit_mod, gates as _gates_mod, track as _track_mod
 from ..stages.channels import CHANNELS, ELEVATION_GATE_CHANNELS, FAIL, PER_CLASS, channel_domain, family_key, is_gate_channel, is_plugin_channel, required_port_domain
 from ..stages.gates import GATE_EXPORTS, GateValidityDefault, NormalizeExtent, OrderRaw, _orderings_of, _preferred
 from ..stages.track import ElevationFlat, LiftFlat, OffsetDefault, TRACK_EXPORTS, ValidityDefault, WidthConstant, Xpbd
@@ -347,7 +346,7 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
             if kind == "centerline":
                 slot.builtin = bool(reg._is_builtin(_GENERATOR, ref.name))
             if kind == "anchors":
-                slot.builtin = bool(reg.describe(_GATE_GENERATOR, ref.name).builtin)
+                slot.builtin = bool(reg._is_builtin(_GATE_GENERATOR, ref.name))
                 slot.capacity = _check_capacity(cls, cls().capacity(
                     _static_view(binding.params), slot_layout))
             anchored = kind == "anchors"
@@ -359,7 +358,7 @@ def _resolve(spec: PipelineSpec, binding, layout, registry=None) -> "list[_Slot]
                 cls = reg.get(ref.kind, ref.name)
             except ValueError as exc:            # unknown name (PluginLoadError passes)
                 raise PlanError(f"{_label(ref)}: {exc}") from None
-            builtin = bool(reg.describe(ref.kind, ref.name).builtin)
+            builtin = bool(reg._is_builtin(ref.kind, ref.name))
         else:
             cls = _stages.get(ref.kind, ref.name)
         if cls is None:

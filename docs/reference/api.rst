@@ -4,8 +4,8 @@ API reference
 =============
 
 Every name documented in this reference is public API. Private names (a leading underscore,
-anything under ``track_gen._src``) and the modules this reference does not list may
-change in any release.
+anything under ``track_gen._kernels``, ``track_gen._types``, or ``track_gen._facades``) and
+the modules this reference does not list may change in any release.
 
 The reference is split by module. This page holds the module map, the top-level
 ``track_gen`` names, every exception and warning the library raises, and the environment

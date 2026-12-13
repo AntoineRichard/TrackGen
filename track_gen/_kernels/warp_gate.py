@@ -34,7 +34,7 @@ from .collision_geom import _frame_quat, _safe_normalize3
 # Shared runtime helpers. _sync is re-exported for importers only: library code
 # syncs through ctx.sync() (a debug-only no-op unless TRACKGEN_DEBUG_SYNC=1).
 from .._types.runtime import _init as _initialize
-from .._types import GateGenConfig
+from .._types import GateGenConfig, Layout
 from ..results import GateSequence
 
 # The random_pairs order's salt (order.random_pairs).
@@ -655,7 +655,6 @@ def alloc_gate_sequence(config: GateGenConfig) -> GateSequence:
     G = int(config.max_gates)
     dev = str(config.device)
     flat = E * G
-    from .._types import Layout
 
     gates = GateSequence(
         position=wp.empty(flat, dtype=wp.vec3f, device=dev),

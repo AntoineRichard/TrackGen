@@ -172,8 +172,10 @@ def _preferred_relax(reg, name: str) -> str:
 
 
 def _required_post_validity(reg, name: str) -> "tuple[tuple[str, str], ...]":
-    """Track-pipeline post-validity stages declared by generator ``name``."""
+    """Track-pipeline post-validity stages declared by built-in generator ``name``."""
 
+    if not reg._is_builtin("generator", name):
+        return ()
     try:
         spec = _lookup(reg, "generator", name)
     except Exception:  # noqa: BLE001 - a quarantined plugin: build reports it

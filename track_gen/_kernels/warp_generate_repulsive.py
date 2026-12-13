@@ -68,7 +68,7 @@ _DISC_WEIGHT = 0.25
 # prototype's Bezier setup; keeping the numeric anchor avoids coupling layouts to
 # a different generator or to batch-dependent host measurements. Absolute road
 # width is reserved separately, so Repulsive's size also affects raw feasibility.
-# (_DOMAIN_SCALE_REF imported from track_gen.ops.constants.)
+# (_DOMAIN_SCALE_REF imported from .builtin_params.)
 
 
 class _RepulsiveScalars:

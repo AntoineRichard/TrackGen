@@ -9,10 +9,9 @@ import weakref
 
 import warp as wp
 
-from ._validate import PlanError, _PROLOGUE, _decl, _is_seed_form, _label
+from ._validate import PlanError, _decl, _is_seed_form, _label
 from .program import AttributeInfo
 from ..seeds import SeedState
-from ..stages import CHANNELS
 from ..stages.channels import CHANNELS, PLUGIN_FAIL_BITS, channel_domain, family_key, is_plugin_channel
 
 # ---------------------------------------------------------------------------------------

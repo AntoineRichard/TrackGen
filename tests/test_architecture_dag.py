@@ -87,19 +87,30 @@ ALLOWED_DEPS: dict[str, frozenset[str]] = {
     "_experimental": frozenset(),
 }
 
-# Tight allowlist for `# noqa: PLC0415` outside `track_gen/testing/`.
-# Keys are POSIX paths relative to repo root; values are max allowed count.
-PLC0415_ALLOWLIST: dict[str, int] = {
-    "track_gen/_kernels/builtin_params.py": 2,  # lazy warp dtype lookup
-    "track_gen/course.py": 1,                   # keep `import track_gen` free of plugin
-    "track_gen/exec/_compat.py": 7,             # Warp private/versioned module probing
-    "track_gen/exec/context.py": 1,             # optional torch interop
-    "track_gen/interop/__init__.py": 1,         # lazy submodule __getattr__
-    "track_gen/interop/torch.py": 1,            # optional torch interop
-    "track_gen/pipeline/spec.py": 1,            # pure data module; _jsonable only in to_dict
-    "track_gen/stages/__init__.py": 4,          # lazy built-in stage registration
-    "track_gen/tools/_component.py": 1,         # keep `import track_gen` free of pipeline/plugin
+# Tight AST allowlist for function-local imports outside ``track_gen/testing/`` and
+# ``track_gen/_experimental/`` (catches BOTH ``# noqa: PLC0415`` and un-annotated local
+# imports so cycle-hiding deferred imports can never silently creep back in).
+LOCAL_IMPORT_ALLOWLIST: dict[str, int] = {
+    "track_gen/_facades/gate_generator.py": 7,   # keep `import track_gen` free of pipeline/plugin
+    "track_gen/_facades/track_generator.py": 7,  # keep `import track_gen` free of pipeline/plugin
+    "track_gen/_kernels/builtin_params.py": 2,   # lazy warp dtype lookup
+    "track_gen/_kernels/warp_generate_gates.py": 2,  # lazy gate-gen helpers
+    "track_gen/collision.py": 2,                 # lazy collision_sdf kernels
+    "track_gen/course.py": 1,                    # keep `import track_gen` free of plugin
+    "track_gen/exec/_compat.py": 7,              # Warp private/versioned module probing
+    "track_gen/exec/context.py": 1,              # optional torch interop
+    "track_gen/interop/__init__.py": 1,          # lazy submodule __getattr__
+    "track_gen/interop/torch.py": 1,             # optional torch interop
+    "track_gen/pipeline/spec.py": 1,             # pure data module; _jsonable only in to_dict
+    "track_gen/stages/__init__.py": 4,           # lazy built-in stage registration
+    "track_gen/tools/_component.py": 1,          # keep `import track_gen` free of pipeline/plugin
 }
+
+# Tight AST allowlist for dynamic imports (``importlib.import_module`` / ``__import__``).
+DYNAMIC_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
+    "track_gen/interop/__init__.py",   # lazy .torch submodule
+    "track_gen/plugin/_registry.py",   # lazy built-in stage registration on first lookup
+})
 
 
 # ---------------------------------------------------------------------------------------
@@ -164,7 +175,11 @@ def _collect_runtime_imports(tree: ast.AST, cur_mod: str, is_pkg: bool,
             if len(matched) > 1:
                 base = cands[0]
                 specific = [m for m in matched if m != base]
-                matched = specific or [base]
+                # Keep `base` too when an ImportFrom mixes a submodule with a package symbol
+                # (e.g. `from ..stages import OPEN_KINDS, gates`), while dropping `base` for
+                # pure submodule imports (`from . import submod`) to avoid false edges.
+                non_mod_names = [c for c in cands[1:] if c not in known_mods]
+                matched = (specific + ([base] if base in known_mods and non_mod_names else [])) or [base]
             for target in matched:
                 if target != cur_mod:
                     edges.add(target)
@@ -347,6 +362,13 @@ def test_no_repulsive_special_casing_in_generic_layers():
                 hits.append(f"{rel}:{node.lineno} Name({node.id!r})")
             elif isinstance(node, ast.Attribute) and "repulsive" in node.attr.lower():
                 hits.append(f"{rel}:{node.lineno} Attr({node.attr!r})")
+            elif isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) and \
+                    "repulsive" in node.name.lower():
+                hits.append(f"{rel}:{node.lineno} Def({node.name!r})")
+            elif isinstance(node, ast.arg) and "repulsive" in node.arg.lower():
+                hits.append(f"{rel}:{node.lineno} Arg({node.arg!r})")
+            elif isinstance(node, ast.keyword) and node.arg and "repulsive" in node.arg.lower():
+                hits.append(f"{rel}:{node.lineno} Kwarg({node.arg!r})")
             elif isinstance(node, ast.Import):
                 for a in node.names:
                     if "repulsive" in a.name.lower() or (a.asname and "repulsive" in a.asname.lower()):
@@ -367,29 +389,71 @@ def test_no_repulsive_special_casing_in_generic_layers():
     assert hits == [], "Repulsive special-casing leaked into generic layers:\n" + "\n".join(hits)
 
 
-def test_plc0415_allowlist_stays_tight():
-    """Every ``# noqa: PLC0415`` outside ``track_gen/testing/`` must be explicitly
-    allowlisted so cycle-hiding deferred imports cannot creep back in."""
+def test_function_local_import_allowlist_stays_tight():
+    """Every function-local ``import`` / ``from ... import`` outside
+    ``track_gen/testing/`` and ``track_gen/_experimental/`` (annotated with
+    ``# noqa: PLC0415`` or not) must stay within :data:`LOCAL_IMPORT_ALLOWLIST`."""
     counts: dict[str, int] = defaultdict(int)
     for p in sorted(PKG_ROOT.rglob("*.py")):
         rel = p.relative_to(ROOT).as_posix()
         if rel.startswith("track_gen/testing/") or rel.startswith("track_gen/_experimental/"):
             continue
-        for line in p.read_text(encoding="utf-8").splitlines():
-            if "PLC0415" in line:
-                counts[rel] += 1
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
 
-    unexpected = sorted(set(counts) - set(PLC0415_ALLOWLIST))
+        class _LocalFinder(ast.NodeVisitor):
+            def __init__(self) -> None:
+                self.depth = 0
+
+            def visit_FunctionDef(self, node: ast.FunctionDef) -> None:
+                self.depth += 1
+                self.generic_visit(node)
+                self.depth -= 1
+
+            visit_AsyncFunctionDef = visit_FunctionDef
+
+            def visit_Import(self, node: ast.Import) -> None:
+                if self.depth > 0:
+                    counts[rel] += 1
+
+            def visit_ImportFrom(self, node: ast.ImportFrom) -> None:
+                if self.depth > 0:
+                    counts[rel] += 1
+
+        _LocalFinder().visit(tree)
+
+    unexpected = sorted(set(counts) - set(LOCAL_IMPORT_ALLOWLIST))
     over_budget = [
-        f"{path}: {counts[path]} > allowed {PLC0415_ALLOWLIST[path]}"
-        for path in sorted(set(counts) & set(PLC0415_ALLOWLIST))
-        if counts[path] > PLC0415_ALLOWLIST[path]
+        f"{path}: {counts[path]} > allowed {LOCAL_IMPORT_ALLOWLIST[path]}"
+        for path in sorted(set(counts) & set(LOCAL_IMPORT_ALLOWLIST))
+        if counts[path] > LOCAL_IMPORT_ALLOWLIST[path]
     ]
     assert not unexpected, (
-        "Unallowlisted `# noqa: PLC0415` deferred import(s) — hoist to module top level "
-        f"or justify in PLC0415_ALLOWLIST: {unexpected}"
+        "Unallowlisted function-local import(s) — hoist to module top level "
+        f"or justify in LOCAL_IMPORT_ALLOWLIST: {unexpected}"
     )
-    assert not over_budget, f"`# noqa: PLC0415` budget exceeded: {over_budget}"
+    assert not over_budget, f"Function-local import budget exceeded: {over_budget}"
+
+
+def test_dynamic_imports_stay_allowlisted():
+    """``importlib.import_module`` and ``__import__`` must stay strictly within
+    :data:`DYNAMIC_IMPORT_ALLOWLIST` so dynamic imports cannot bypass the DAG gate."""
+    offenders: list[str] = []
+    for p in sorted(PKG_ROOT.rglob("*.py")):
+        rel = p.relative_to(ROOT).as_posix()
+        if rel in DYNAMIC_IMPORT_ALLOWLIST or rel.startswith("track_gen/_experimental/"):
+            continue
+        tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call):
+                fn = node.func
+                if isinstance(fn, ast.Name) and fn.id in ("__import__", "import_module"):
+                    offenders.append(f"{rel}:{node.lineno} {fn.id}()")
+                elif isinstance(fn, ast.Attribute) and fn.attr == "import_module":
+                    offenders.append(f"{rel}:{node.lineno} .{fn.attr}()")
+    assert not offenders, (
+        "Unallowlisted dynamic import(s) could bypass the AST layer gate:\n"
+        + "\n".join(offenders)
+    )
 
 
 # ---------------------------------------------------------------------------------------

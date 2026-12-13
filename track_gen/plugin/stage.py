@@ -730,6 +730,9 @@ class StageBuilder:
             fam = self._families.get(port)
             if fam is not None:
                 return fam[1]
+            private = getattr(self._stage, "_private_channels", {})
+            if channel in private:
+                return private[channel][0]
             return _GENERATOR_CHANNELS[channel][0]
         info = self._plan.channel(channel)
         if info is None:
@@ -813,6 +816,9 @@ class StageBuilder:
         if self._plan is None:
             if port in self._families:
                 return "raw"
+            private = getattr(self._stage, "_private_channels", {})
+            if channel in private:
+                return private[channel][1]
             return _GENERATOR_CHANNELS[channel][1]
         info = self._plan.channel(channel)
         if info is None:
@@ -867,7 +873,8 @@ class StageBuilder:
         else:
             ports = dict(self._stage_writes())
             channel = ports.get(port)
-            info = _GENERATOR_CHANNELS.get(channel)
+            private = getattr(self._stage, "_private_channels", {})
+            info = private.get(channel) or _GENERATOR_CHANNELS.get(channel)
             if port in self._families:
                 info = (self._families[port][1], "raw")
             elif channel is not None and info is None and _is_raw_attribute(channel):
@@ -1114,6 +1121,16 @@ def _check_stage(cls, *, kind: "str | None" = None, api_version: int = 1,
     _check_params_class(cls.Params, owner=f"Stage {label}")
     if not isinstance(getattr(cls, "seeded", True), bool):
         raise TypeError(f"Stage {label}.seeded must be a bool, got {cls.seeded!r}")
+    if not builtin:
+        if dict(getattr(cls, "_private_channels", {}) or {}):
+            raise ValueError(f"Stage {label}._private_channels is reserved for TrackGen's "
+                             f"built-in stages")
+        if tuple(getattr(cls, "_required_post_validity", ()) or ()):
+            raise ValueError(f"Stage {label}._required_post_validity is reserved for "
+                             f"TrackGen's built-in stages")
+        if getattr(cls, "_post_validity_contract", None) is not None:
+            raise ValueError(f"Stage {label}._post_validity_contract is reserved for "
+                             f"TrackGen's built-in stages")
     if declared != "generator" and _overrides_declare(cls):
         raise ValueError(f"Stage {label}.declare() is read for centerline generators only "
                          f"in 0.x")

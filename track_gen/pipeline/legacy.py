@@ -167,8 +167,9 @@ def _to_pipeline_spec(cfg, binding, registry=None) -> PipelineSpec:
                      spec=binding.spec)
     width = () if "half_width" in provides else (
         StageRef("width", "constant", params=sp.WidthConstantParams.from_legacy(cfg)),)
-    post_validity = tuple(
-        StageRef(k, n) for k, n in getattr(binding.spec, "_required_post_validity", ())
+    post_validity = (
+        tuple(StageRef(k, n) for k, n in getattr(binding.spec, "_required_post_validity", ()))
+        if reg._is_builtin("generator", binding.name) else ()
     )
     stages = (
         StageRef("generator", binding.name, params=binding.params,

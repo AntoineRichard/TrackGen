@@ -14,7 +14,6 @@ from ..plugin.stage import Layout, _close_builder, _new_builder
 from ..stages.channels import FAIL
 from ._allocate import (
     _Plan,
-    _StagePlan,
     _check_overlap,
     _is_partial,
     _offset_seeds,

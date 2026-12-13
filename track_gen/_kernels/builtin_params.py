@@ -46,6 +46,7 @@ import math
 import warnings
 from collections.abc import Mapping
 
+from .._types.runtime import _outside_track_gen_stacklevel
 from ..ops.constants import _MIN_COUNT_LO, SIZE_BOUNDS
 from ..plugin.params import Params, _f32, _fields, _is_real, _out_of_range, dynamic, static
 
@@ -358,8 +359,6 @@ class BezierParams(_PointFamilyParams):
         drawn = ranges.get("handle_clamp_frac")
         clamp = float(params.handle_clamp_frac) if drawn is None else float(drawn[1])
         if float(rad[1]) > clamp:
-            from .._types.runtime import _outside_track_gen_stacklevel
-
             what = f"handle_clamp_frac={clamp!r}" if drawn is None else \
                 f"the handle_clamp_frac draws' hi {clamp!r}"
             warnings.warn(

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import warp as wp
 
-from .._kernels import warp_pipeline as _wpl
 from .._kernels import warp_zprofile
 from .._kernels.warp_pipeline import (
     InflateScratch,

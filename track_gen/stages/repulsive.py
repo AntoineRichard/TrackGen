@@ -48,6 +48,8 @@ class RepulsiveBarriersValidity(_Builtin):
             "inner": "band.inner2",
             "count": "cl.count",
             "barriers": "gen.repulsive.barriers",
+            "valid": "track.valid",
+            "fail": "valid.fail",
         }),
         frozen_channels_after=frozenset({
             "cl.xy",

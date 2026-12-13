@@ -37,7 +37,6 @@ slots (``Layout.stride``); the anchors are ``[E * A]`` (``A``: the anchors produ
 ``capacity()["gates"]``).
 """
 from __future__ import annotations
-from __future__ import annotations
 
 from ..plugin import registry as _default_registry
 from ._allocate import _LIVE_RESULTS, _check_overlap, _is_partial, _offset_seeds, _register_result

@@ -233,3 +233,73 @@ def test_repulsive_post_validity_preserves_plugin_bits_and_exports_valid_directl
         assert int(out.fail_mask.numpy()[0]) & (1 << bit)
         assert int(out.valid.numpy()[0]) == 0
 
+
+def test_rewiring_valid_or_fail_on_post_validity_is_rejected():
+    """Critical regression: rewiring ``valid`` or ``fail`` on
+    ``post_validity.repulsive_barriers`` must be rejected by the planner so the
+    finished-road barrier check can never be bypassed."""
+    spec = presets.track(
+        generator="repulsive", num_envs=1, device="cpu", n_max=512, num_points=16,
+        generator_params=_KW, half_width=0.1,
+    )
+    for bad_ports in (
+        {"valid": "gen.valid"},
+        {"fail": "cl.truncated"},
+        {"valid": "gen.valid", "fail": "cl.truncated"},
+    ):
+        rewired = dataclasses.replace(
+            spec,
+            stages=tuple(
+                dataclasses.replace(s, ports=bad_ports) if s.kind == "post_validity" else s
+                for s in spec.stages
+            ),
+        )
+        with pytest.raises(PlanError, match="post_validity|rewired|port"):
+            build(rewired, prepare=False)
+
+
+def test_third_party_stage_cannot_declare_private_builtin_hooks():
+    """Third-party stages must be rejected at registration if they declare any private
+    built-in hook (``_private_channels``, ``_required_post_validity``, or
+    ``_post_validity_contract``)."""
+    import warp as wp
+    from track_gen.plugin import NoParams, Stage, registry
+    from track_gen.plugin.stage import _PostValidityContract
+
+    class _BadPrivateChan(Stage):
+        kind = "generator"
+        name = "test.bad_private_chan"
+        Params = NoParams
+        writes = {"xy": "raw.xy"}
+        _private_channels = {"gen.test.secret": (wp.float32, "env")}
+
+        def build(self, b, p):
+            return lambda ctx: None
+
+    class _BadReqPostVal(Stage):
+        kind = "generator"
+        name = "test.bad_req_pv"
+        Params = NoParams
+        writes = {"xy": "raw.xy"}
+        _required_post_validity = (("post_validity", "repulsive_barriers"),)
+
+        def build(self, b, p):
+            return lambda ctx: None
+
+    class _BadContract(Stage):
+        kind = "validity"
+        name = "test.bad_contract"
+        Params = NoParams
+        reads = {"fail": "valid.fail"}
+        writes = {"fail": "valid.fail"}
+        _post_validity_contract = _PostValidityContract(required_channel="gen.x")
+
+        def build(self, b, p):
+            return lambda ctx: None
+
+    with registry.scoped() as reg:
+        for cls in (_BadPrivateChan, _BadReqPostVal, _BadContract):
+            with pytest.raises(ValueError, match="reserved for TrackGen's built-in stages"):
+                reg.add(cls)
+
+
