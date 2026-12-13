@@ -18,8 +18,9 @@ import warp as wp
 from ..checkpoints import CheckpointSampler, CheckpointSet, _readback_max_checkpoints
 from ..collision import CollisionChecker
 from .._kernels.collision_discs import DiscChecker
-from .._kernels.collision_frames import FrameChecker
+from .._kernels.collision_gate_sdf import GateSDFChecker
 from .._kernels.course_line import CourseLine
+from .._kernels.gate_shapes import GateShape, _checked_shape
 from ..heightfield import HeightFieldBaker
 from ..localize import TrackLocalizer
 from ..progress import ProgressTracker
@@ -30,7 +31,7 @@ from ..exec import _compat
 from ._component import Component, InputSpec, _user_stacklevel
 
 __all__ = ["BandCollision", "CenterlineFromGates", "Checkpoints", "DiscCollision",
-           "FrameCollision", "GateCheckpoints", "HeightFieldBake", "Localizer", "Progress",
+           "GateCheckpoints", "GateCollision", "HeightFieldBake", "Localizer", "Progress",
            "Props"]
 
 
@@ -268,29 +269,26 @@ class DiscCollision(Component):
         return self.utility.query(ctx=ctx)
 
 
-class FrameCollision(Component):
-    """A sphere against the gate frames around the current target (wraps
-    ``FrameChecker``; ``num_envs`` comes from the layout).
+class GateCollision(Component):
+    """A sphere against the gate shapes around the current target (wraps
+    :class:`~track_gen.collision.GateSDFChecker`; ``num_envs`` comes from the layout).
 
     Read target: the producer's gates (``HasGateFrames``); ``after=(progress,)``: the
     query windows on that component's ``result.next_checkpoint``. Input: ``position``.
-    ``step``: ``query`` -> ``FrameContact``.
+    ``step``: ``query`` -> ``GateContact``.
     """
 
     requires = (HasGateFrames,)
 
-    def __init__(self, radius: float, frame_thickness: float, frame_depth: float, *,
-                 window: int = 4, progress: str = "progress",
-                 name: str = "collision") -> None:
-        for what, v in (("radius", radius), ("frame_thickness", frame_thickness),
-                        ("frame_depth", frame_depth)):
-            if not (float(v) > 0.0):
-                raise ValueError(f"{what} must be > 0, got {v!r}")
+    def __init__(self, shape: GateShape, radius: float, *, window: int = 4,
+                 progress: str = "progress", name: str = "collision") -> None:
+        _checked_shape(shape, "GateCollision", "sdf")
+        if not (float(radius) > 0.0):
+            raise ValueError(f"GateCollision: radius must be > 0, got {radius!r}")
         if int(window) < 1:
-            raise ValueError(f"window must be >= 1, got {window!r}")
+            raise ValueError(f"GateCollision: window must be >= 1, got {window!r}")
+        self.shape = shape
         self.radius = float(radius)
-        self.frame_thickness = float(frame_thickness)
-        self.frame_depth = float(frame_depth)
         self.window = int(window)
         self.progress = progress
         self.after = (progress,)
@@ -299,13 +297,11 @@ class FrameCollision(Component):
 
     def attach(self, source, cc) -> None:
         with cc.ctx.scope():
-            self.utility = FrameChecker(source, int(self.layout.num_envs),
-                                        radius=self.radius,
-                                        frame_thickness=self.frame_thickness,
-                                        frame_depth=self.frame_depth, window=self.window)
+            self.utility = GateSDFChecker(source, int(self.layout.num_envs), self.shape,
+                                          self.radius, window=self.window)
         self.utility.bind_window(cc.component(self.progress).result.next_checkpoint)
         self.result = self.utility.result
-        _load_modules(self.layout.device, "track_gen._kernels.collision_frames")
+        # GateSDFChecker loads its kernel's module at construction.
 
     def on_bind(self, position) -> None:
         self.utility.bind_inputs(position)
@@ -516,22 +512,30 @@ class Progress(Component):
     ``"checkpoints"``) (``HasCheckpoints``;
     its ``valid`` / ``generation`` read when present: invalid envs frozen, self-reset on a
     new generation). Input: ``position``. ``step``: ``update`` -> ``ProgressEvents``;
-    ``reset``: clears the masked envs' state.
+    ``reset``: clears the masked envs' state. ``shape`` (a
+    :class:`~track_gen.collision.GateShape`, gates): a crossing counts only through the
+    shape's opening; ``None`` keeps the rectangle test.
     """
 
     stateful = True
     requires = (HasCheckpoints,)
     optional = (HasValidity, HasGeneration)
 
-    def __init__(self, *, source: "str | None" = None, name: str = "progress") -> None:
+    def __init__(self, *, source: "str | None" = None, name: str = "progress",
+                 shape: "GateShape | None" = None) -> None:
+        if shape is not None:
+            _checked_shape(shape, "Progress", "opening")
         self.source = "checkpoints" if source is None else source
         self.name = name
+        self.shape = shape
         self.inputs = _POSITION
 
     def attach(self, source, cc) -> None:
         with cc.ctx.scope():   # the self-reset state copies the set's generation on cc.ctx
-            self.utility = ProgressTracker(source)
+            self.utility = ProgressTracker(source, shape=self.shape)
         self.result = self.utility.result
+        # ProgressTracker loads its update kernel's module (the shaped one included) at
+        # construction; this load covers the reset kernels of track_gen.progress.
         _load_modules(self.layout.device, "track_gen.progress")
 
     def on_bind(self, position) -> None:
@@ -587,6 +591,6 @@ class Localizer(Component):
 # ``utility``: the wrapped legacy utility (set by ``attach``; ``None`` for
 # ``GateCheckpoints``). An adapter attribute, not part of the component contract.
 for _cls in (BandCollision, CenterlineFromGates, Checkpoints, DiscCollision,
-             FrameCollision, GateCheckpoints, HeightFieldBake, Localizer, Progress, Props):
+             GateCheckpoints, GateCollision, HeightFieldBake, Localizer, Progress, Props):
     _cls.utility = None
 del _cls

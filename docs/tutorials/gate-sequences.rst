@@ -257,13 +257,14 @@ stable buffers; each step reads them in place.
    import numpy as np
    import warp as wp
    from track_gen import tools
+   from track_gen.collision import SquareFrame
    from track_gen.course import Course
    from track_gen.pipeline import presets
 
    E, device = 4, "cpu"
    course = Course.gates(presets.gates(
-       num_envs=E, device=device, generator="polar", gate_width=0.1,
-   ), collision=tools.FrameCollision(0.01, 0.01, 0.01), seeds=5)
+       num_envs=E, device=device, generator="polar", gate_width=0.9, scale=6.0,
+   ), collision=tools.GateCollision(SquareFrame(), 0.1), seeds=5)
    position = wp.zeros(E, dtype=wp.vec3f, device=device)
    course.bind(position=position)
    res = course.step()
@@ -279,7 +280,9 @@ stable buffers; each step reads them in place.
 Pass detection tests the agent's swept motion segment against the **physical gate
 plane**, within both opening dimensions. ``collision=None`` enables progress only;
 ``collision=<positive post radius>`` checks endpoint discs against an oriented XY box;
-``tools.FrameCollision`` tests an agent sphere against four oriented 3D frame members.
+``tools.GateCollision`` tests an agent sphere against a 3D gate shape such as
+``SquareFrame()`` and counts passes only through that shape's opening; ``gate_width=0.9``
+with ``scale=6.0`` is the standard 1.5 m racing gate on a course large enough for it.
 These are different collision models (:doc:`/gates-3d`).
 
 ``reset(mask)`` clears progress on the same course. ``regenerate(mask, advance=True)``

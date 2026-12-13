@@ -41,13 +41,15 @@ from track_gen.plugin import CaptureClass, registry  # noqa: E402
 from track_gen._kernels import warp_pipeline  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen.collision import RoundFrame, SquareFrame  # noqa: E402
 from track_gen.course import Course  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 
 DEV = "cuda:0"
 E = 8
 _KINDS = ("track", "gate")
-_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames")
+_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-gate_sdf",
+                    "gates-shape")
 
 
 # ---------------------------------------------------------------------------------------
@@ -571,18 +573,20 @@ def _make_course(variant: str, seeds) -> Course:
     if variant == "gates-posts":
         return Course.gates(presets.gates(num_envs=E, device=DEV, gate_width=0.2),
                             seeds=rng, collision=0.02)
-    assert variant == "gates-frames", variant
+    assert variant in ("gates-gate_sdf", "gates-shape"), variant
     # 3D gates; scale=3.0 keeps 0.2-wide gates valid (see tests/test_course_gates_3d.py).
     spec = presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
                          elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
     return Course.gates(spec, seeds=rng,
-                        collision=tools.FrameCollision(0.05, 0.05, 0.05))
+                        collision=tools.GateCollision(
+                            RoundFrame(border=0.05) if variant == "gates-shape"
+                            else SquareFrame(0.05, 0.05), 0.05))
 
 
 def _bound_course(variant: str, seeds=5):
     course = _make_course(variant, seeds)
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
-    if variant == "gates-frames":
+    if variant in ("gates-gate_sdf", "gates-shape"):
         course.bind(pos)
     else:
         orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),

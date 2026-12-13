@@ -141,8 +141,10 @@ def test_public_surface():
     for name in ops.__all__:
         assert hasattr(ops, name), name
     assert ops.constants.TARGET_EXTENT == 1.44
-    assert sorted(ops.funcs.__all__) == ["catmull_rom", "ccw", "cross2", "hash32", "nan0",
-                                         "safe_normalize2", "segments_cross"]
+    assert sorted(ops.funcs.__all__) == sorted([
+        "catmull_rom", "ccw", "cross2", "hash32", "nan0", "safe_normalize2",
+        "segments_cross", "sd_box", "sd_box2", "sd_circle", "sd_extrude", "op_union",
+        "op_subtract", "op_intersect"])
 
 
 @pytest.mark.parametrize("name", ["sample_counts", "sample_grid_points"])

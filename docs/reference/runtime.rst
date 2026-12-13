@@ -72,7 +72,7 @@ Each adapter wraps one runtime utility (``.utility``) and exposes its result
 .. autoclass:: track_gen.tools.DiscCollision
    :no-members:
 
-.. autoclass:: track_gen.tools.FrameCollision
+.. autoclass:: track_gen.tools.GateCollision
    :no-members:
 
 .. autoclass:: track_gen.tools.Props
@@ -133,6 +133,23 @@ accuracy and their cost.
    :no-members:
 
    .. automethod:: clone
+
+.. autoclass:: track_gen.collision.GateSDFChecker
+   :members:
+
+.. autoclass:: track_gen.collision.GateContact
+   :no-members:
+
+   .. automethod:: clone
+
+.. autoclass:: track_gen.collision.GateShape
+   :members:
+
+.. autoclass:: track_gen.collision.SquareFrame
+   :no-members:
+
+.. autoclass:: track_gen.collision.RoundFrame
+   :no-members:
 
 Boundary props
 --------------

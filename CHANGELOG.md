@@ -1,5 +1,62 @@
 # Changelog
 
+## 0.4.0 (unreleased)
+
+TrackGen 0.4 replaces the hard-coded square frame collision with extensible
+signed-distance gate shapes, and makes gate passes follow the shape's opening. It is a
+breaking release: the old frame API is removed with no shims.
+
+### Added
+
+- **Gate shapes.** `track_gen.collision.GateShape` is the base class of a gate shape: a
+  Warp `sdf` (signed distance to the gate solid in the gate-local frame, x forward,
+  y left, z up) and an `opening` (signed 2D distance in the gate plane, negative inside
+  the opening) plus up to four float `params()`, with an optional `validate()`. The
+  library ships `SquareFrame(border=0.3, depth=0.05)` and `RoundFrame(border=0.3,
+  depth=0.05)`; `gate_width=0.9` with `SquareFrame()` is the standard 1.5 m racing gate,
+  which needs a course `scale` that fits it (e.g. `scale=6.0`): at the default scale
+  such gate courses come out invalid.
+  A user shape needs no library edit; its `sdf` compiles one kernel, cached per function,
+  and new parameter values never recompile.
+- **`GateSDFChecker` and `GateContact`.** A sphere-versus-gate-shape checker with the
+  lifecycle of the other checkers (`bind_inputs`, `bind_window`, `query(stream=None, *,
+  ctx=None)`, `.result`), allocation-free and CUDA-graph-capture safe. `GateContact` has
+  `hit`, `depth`, and new `distance` (signed sphere-surface clearance, positive is
+  clear), `normal` (world-frame push-out direction) and `gate` (nearest gate, `-1` when
+  none).
+- **`tools.GateCollision(shape, radius, *, window=4, progress="progress",
+  name="collision")`**, the course component for the checker. `Course.gates(...,
+  collision=tools.GateCollision(...))` also hands the shape to the preset's progress.
+- **Shape-aware passes.** `ProgressTracker(..., shape=None)` and `tools.Progress(...,
+  shape=None)` count a crossing only when it lies inside the shape's `opening` (passes,
+  wrong-way crossings and the wrong-checkpoint scan), as a centre-point test. `shape=`
+  is meant for gate checkpoints: track cross-sections have no opening shape.
+- **SDF helpers** in `track_gen.ops.funcs` for writing shapes: `sd_box`, `sd_box2`,
+  `sd_circle`, `sd_extrude`, `op_union`, `op_subtract`, `op_intersect`.
+
+### Changed
+
+- With a shape, gate passes are shape-aware (above); without one, `ProgressTracker`,
+  `tools.Progress` and track mode behave as in 0.3.
+- `ProgressTracker` now loads its kernel module at construction, a one-time compile
+  there instead of at the first `update()`.
+- `StepResult.contacts` of a gates course with shape collision is a `GateContact`.
+
+### Removed
+
+- `FrameChecker`, `FrameContact` and `tools.FrameCollision`.
+
+### Migration
+
+- `tools.FrameCollision(r, t, d)` becomes `tools.GateCollision(SquareFrame(border=t,
+  depth=d), r)`.
+- `Course.gates(spec, collision=tools.FrameCollision(r, t, d))` becomes
+  `Course.gates(spec, collision=tools.GateCollision(SquareFrame(t, d), r))`, which
+  also makes the preset's progress shape-aware.
+- Hits are identical to the old checker. `depth` can differ inside the corner overlaps:
+  the old checker took the deepest of four member boxes, the new one uses the exact
+  frame SDF. `GateContact` adds `distance`, `normal` and `gate`.
+
 ## 0.3.0 (2026-12-13, tag `v0.3.0`)
 
 TrackGen 0.3 is a breaking cleanup of the 0.2 API. Upgrade with the

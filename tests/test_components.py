@@ -54,12 +54,11 @@ from track_gen._kernels import (
     collision_sdf as sdf_mod,
     course_line as line_mod,
 )
-from track_gen._kernels.collision_frames import FrameChecker
 from track_gen._kernels.course_line import CourseLine
 from track_gen._facades.gate_generator import GateGenerator
 from track_gen._facades.track_generator import TrackGenerator
 from track_gen.checkpoints import CheckpointSampler, CheckpointSet
-from track_gen.collision import CollisionChecker, DiscChecker
+from track_gen.collision import CollisionChecker, DiscChecker, GateSDFChecker, SquareFrame
 from track_gen.course import Course, StepResult
 from track_gen.exec import LaunchContext, RebindAfterCaptureWarning
 from track_gen.heightfield import HeightFieldBaker
@@ -874,10 +873,8 @@ def _make_course(mode: str, spec, *, seeds: int = 0, **kw) -> Course:
         max_boxes = int(kw.get("max_boxes", 1))
         coll = post_radius if max_boxes == 1 else tools.DiscCollision(
             post_radius, max_boxes=max_boxes)
-    elif kw.get("frame_collision"):
-        coll = tools.FrameCollision(
-            kw["agent_radius"], kw["frame_thickness"], kw["frame_depth"]
-        )
+    elif kw.get("gate_shape") is not None:
+        coll = tools.GateCollision(kw["gate_shape"], kw["agent_radius"])
     return Course.gates(
         spec,
         seeds=seeds,
@@ -889,7 +886,7 @@ def _make_course(mode: str, spec, *, seeds: int = 0, **kw) -> Course:
 
 class _HandWired:
     """The 0.2.0.dev5 Course's composition of the legacy utilities, hand-wired (gates
-    posts given their count and valid, the frames window on the tracker's state), for
+    posts given their count and valid, the gate-shape window on the tracker's state), for
     the identity test with the adapter-driven Course."""
 
     def __init__(self, mode: str, spec, *, seeds: int = 0, **kw) -> None:
@@ -928,10 +925,10 @@ class _HandWired:
                 self.post_count = wp.zeros(E, dtype=wp.int32, device=DEV)
                 self.collision = DiscChecker(self.posts, post_radius, max_boxes,
                                              count=self.post_count, valid=self.result.valid)
-            elif kw.get("frame_collision"):
-                self.collision = FrameChecker(self.result, E, kw["agent_radius"],
-                                              kw["frame_thickness"], kw["frame_depth"])
-        self.progress = ProgressTracker(self.checkpoints)
+            elif kw.get("gate_shape") is not None:
+                self.collision = GateSDFChecker(self.result, E, kw["gate_shape"],
+                                                kw["agent_radius"])
+        self.progress = ProgressTracker(self.checkpoints, shape=kw.get("gate_shape"))
         self._refresh(full=True)
 
     def _refresh(self, mask=None, full=False) -> None:
@@ -958,7 +955,7 @@ class _HandWired:
         self.progress.bind(position)
         if self.localizer is not None:
             self.localizer.bind(position)
-        if isinstance(self.collision, FrameChecker):
+        if isinstance(self.collision, GateSDFChecker):
             self.collision.bind_inputs(position)
             self.collision.bind_window(self.progress.next_checkpoint_state)
         elif self.collision is not None:
@@ -995,8 +992,7 @@ _COURSE_CASES = [
     ("track", dict(collision=None, checkpoint_spacing=0.5, max_checkpoints=48)),
     ("gates", dict(post_radius=0.03, localize_window=3)),
     ("gates", dict(post_radius=0.03, max_boxes=2)),
-    ("gates", dict(frame_collision=True, agent_radius=0.05, frame_thickness=0.02,
-                   frame_depth=0.02)),
+    ("gates", dict(gate_shape=SquareFrame(0.02, 0.02), agent_radius=0.05)),
     ("gates", dict()),
 ]
 
@@ -1394,18 +1390,18 @@ def test_gate_utility_sentinels_and_k_equals_p():
                                    half_extents=he).query()
         pos = _vec3(_points(K, 1, gates=True))
         tr = ProgressTracker(CheckpointSet.from_gates(src))
-        fc = FrameChecker(src, E, 0.05, 0.02, 0.02)
+        fc = GateSDFChecker(src, E, SquareFrame(0.02, 0.02), 0.05)
         fc.bind_inputs(pos)
         fc.bind_window(tr.result.next_checkpoint)
         for s in range(8):
             pos.assign(_points(K, s, gates=True))
             ev = tr.update(pos)
             fr = fc.query()
-        res["ev"], res["frames"] = ev, fr
+        res["ev"], res["gate_sdf"] = ev, fr
         res["loc"] = TrackLocalizer(line.centerline).query(pos)
         out[label] = res
     k, pp = out["K"], out["P"]
-    for name in ("discs", "ev", "frames", "loc"):
+    for name in ("discs", "ev", "gate_sdf", "loc"):
         _same([k[name]], [pp[name]], f"K == P: {name}")
     for f in ("center", "tangent", "arclen", "length", "count", "valid"):
         assert _bytes(getattr(k["line"], f)) == _bytes(getattr(pp["line"], f)), f
@@ -1414,7 +1410,7 @@ def test_gate_utility_sentinels_and_k_equals_p():
     assert (d.hit.numpy()[bad] == 0).all() and (d.disc.numpy()[bad] == -1).all()
     assert (d.depth.numpy()[bad] == 0).all() and np.isnan(d.nearest.numpy()[bad]).all()
     assert d.hit.numpy()[_GOOD].any(), "vacuous: no valid env hits a post"
-    assert (k["frames"].hit.numpy()[bad] == 0).all()
+    assert (k["gate_sdf"].hit.numpy()[bad] == 0).all()
     assert (k["ev"].dist_to_next.numpy()[bad] == 0).all()
     assert (k["line"].count.numpy()[bad] == 0).all() and (k["line"].valid.numpy()[bad] == 0).all()
 
@@ -1615,7 +1611,7 @@ def _legacy_hot_calls():
     G = int(seq.layout.stride)
     discs = DiscChecker(wp.zeros(2 * E * G, dtype=wp.vec3f, device=DEV), 0.05, 1,
                         num_envs=E, position=pos, orientation=q, half_extents=he)
-    fc = FrameChecker(seq, E, 0.05, 0.02, 0.02)
+    fc = GateSDFChecker(seq, E, SquareFrame(0.02, 0.02), 0.05)
     fc.bind_inputs(pos)
     fc.bind_window(tr.result.next_checkpoint)
     return [
@@ -1631,7 +1627,7 @@ def _legacy_hot_calls():
         ("TrackLocalizer.reset", loc, lambda c: loc.reset(m, ctx=c)),
         ("CourseLine.refresh", line, lambda c: line.refresh(ctx=c)),
         ("DiscChecker.query", discs, lambda c: discs.query(ctx=c)),
-        ("FrameChecker.query", fc, lambda c: fc.query(ctx=c)),
+        ("GateSDFChecker.query", fc, lambda c: fc.query(ctx=c)),
     ]
 
 

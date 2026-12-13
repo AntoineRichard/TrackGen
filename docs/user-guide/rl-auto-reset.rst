@@ -416,7 +416,7 @@ Gates mode
 ----------
 
 A gates course follows the same recipe: ``res.contacts`` is a ``DiscContact`` (posts,
-``hit``) or a ``FrameContact`` (frames), and ``res.frame`` locates the agent on the
+``hit``) or a ``GateContact`` (gate shapes), and ``res.frame`` locates the agent on the
 gates' centerline. Two things differ:
 
 .. code-block:: python

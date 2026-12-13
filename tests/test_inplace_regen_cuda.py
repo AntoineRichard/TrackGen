@@ -47,6 +47,7 @@ import warp as wp  # noqa: E402
 from track_gen import PerEnvSeededRNG, presets, tools  # noqa: E402
 from track_gen._facades.gate_generator import GateGenerator  # noqa: E402
 from track_gen._facades.track_generator import TrackGenerator  # noqa: E402
+from track_gen.collision import SquareFrame  # noqa: E402
 from track_gen.course import Course  # noqa: E402
 from track_gen.exec import _compat as tg_compat  # noqa: E402
 
@@ -54,7 +55,7 @@ DEV = "cuda:0"
 E = 8
 _KINDS = ("track", "gate")
 _GEOMETRY = {"track": "center", "gate": "position"}
-_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames")
+_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-gate_sdf")
 
 _ZERO = np.zeros(E, np.int32)
 # Mixed mask: neighbours differ, so a write that leaks across an env boundary shows up.
@@ -506,17 +507,17 @@ def _make_course(variant: str, seeds) -> Course:
             presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0, **kw),
             seeds=rng, collision=0.02,
         )
-    assert variant == "gates-frames", variant
+    assert variant == "gates-gate_sdf", variant
     spec = presets.gates(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
                          elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}))
     return Course.gates(spec, seeds=rng,
-                        collision=tools.FrameCollision(0.05, 0.05, 0.05))
+                        collision=tools.GateCollision(SquareFrame(0.05, 0.05), 0.05))
 
 
 def _bound_course(variant: str, seeds=5):
     course = _make_course(variant, seeds)
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
-    if variant == "gates-frames":
+    if variant == "gates-gate_sdf":
         course.bind(pos)
     else:
         orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),

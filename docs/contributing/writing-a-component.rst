@@ -744,8 +744,8 @@ and method; ``adapter.result`` is that utility's ``.result``.
        target (``topology="any"``)
      - as ``BandCollision``; stateless; posts mode rebuilds the gate posts in
        ``on_generate``
-   * - ``FrameCollision(radius, frame_thickness, frame_depth, *, window=4, progress="progress")``
-     - ``FrameChecker``
+   * - ``GateCollision(shape, radius, *, window=4, progress="progress", name="collision")``
+     - ``GateSDFChecker``
      - course: ``HasGateFrames`` / none; ``after`` the progress component (its
        ``next_checkpoint``)
      - ``position``; stateless
@@ -761,7 +761,7 @@ and method; ``adapter.result`` is that utility's ``.result``.
      - ``CheckpointSet.from_gates`` (zero copy; ``utility`` is ``None``)
      - course: ``HasGateFrames`` / ``HasGeneration``
      - none; stateless
-   * - ``Progress(*, source="checkpoints")``
+   * - ``Progress(*, source=None, name="progress", shape=None)``
      - ``ProgressTracker``
      - the ``source`` component: ``HasCheckpoints`` / ``HasValidity``,
        ``HasGeneration``
@@ -782,7 +782,7 @@ and method; ``adapter.result`` is that utility's ``.result``.
 
 Every adapter also takes ``name=``. The keywords follow one rule: ``source=`` names the
 read target (``Progress``, ``Localizer``), and a dependency read through ``after`` is
-named by its role (``FrameCollision(progress=...)``). ``Props`` and ``Checkpoints`` size
+named by its role (``GateCollision(progress=...)``). ``Props`` and ``Checkpoints`` size
 their ring from ``cc.capacity["max_loop_length"]`` when their capacity is ``None``
 (``max(3, ceil(max_loop_length / spacing))``) and raise ``ValueError`` without the key.
 ``Checkpoints(max_checkpoints="auto")`` (what the ``Course.track`` and ``Course.gates``

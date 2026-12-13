@@ -46,6 +46,7 @@ from tests import _component_toys as toys
 from tests.tools import make_pr15_course_goldens as goldens
 from track_gen import (GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools)
 from track_gen import course as course_mod
+from track_gen.collision import SquareFrame
 from track_gen.course import Course, StepResult
 from track_gen.exec import (CaptureError, LaunchContext, NotCapturableError,
                             RebindAfterCaptureWarning)
@@ -382,14 +383,14 @@ def test_presets_take_built_generators_and_programs():
                                             checkpoint_spacing=0.5), "Course.gates")
 
 
-def test_gates_over_a_stations_spec_with_frame_collision():
+def test_gates_over_a_stations_spec_with_gate_collision():
     g = Course.gates(presets.gates(num_envs=E, device=DEV, source="stations",
                                    gate_width=0.3),
-                     collision=tools.FrameCollision(0.05, 0.02, 0.02), seeds=3)
+                     collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05), seeds=3)
     g.bind(position=_vec3(E))
     sr = g.step()
     assert list(sr.keys()) == ["progress", "collision", "localizer"]
-    assert type(sr.contacts).__name__ == "FrameContact"
+    assert type(sr.contacts).__name__ == "GateContact"
 
 
 def test_the_collision_slot_needs_the_name_collision():
@@ -555,7 +556,7 @@ def test_preset_checks_raise_before_any_generator_is_built(monkeypatch):
          lambda: Course.track(_cfg(), checkpoint_spacing=0.5, extra=[tools.Progress()])),
         (ValueError, "two components are named 'collision'",
          lambda: Course.gates(_gcfg(), collision=0.03,
-                              extra=[tools.FrameCollision(0.05, 0.02, 0.02)])),
+                              extra=[tools.GateCollision(SquareFrame(0.02, 0.02), 0.05)])),
         (ValueError, "already attached",
          lambda: Course.track(_cfg(), checkpoint_spacing=0.5, extra=[attached])),
         (TypeError, "lacks", lambda: Course.track(_cfg(), checkpoint_spacing=0.5,
@@ -597,7 +598,7 @@ def test_the_order_is_a_stable_topological_sort():
     track_comps = [tools.Checkpoints(0.5), tools.Progress(),
                    tools.BandCollision("sdf"), tools.HeightFieldBake(16)]
     gate_comps = [tools.GateCheckpoints(), tools.CenterlineFromGates(),
-                  tools.Progress(), tools.FrameCollision(0.05, 0.02, 0.02),
+                  tools.Progress(), tools.GateCollision(SquareFrame(0.02, 0.02), 0.05),
                   tools.Localizer(source="centerline")]
     for comps in (track_comps, gate_comps):
         assert _order(comps) == comps
@@ -1196,8 +1197,8 @@ def test_the_curvature_lookahead_toy_plugs_in_with_public_imports_only():
                           extra=[tools.HeightFieldBake(16), tools.Props(0.3),
                                  tools.Localizer(), toys.CurvatureLookahead(6)], seeds=1)),
     ("gates posts", lambda: Course.gates(_gcfg(), collision=0.03, seeds=1)),
-    ("gates frames", lambda: Course.gates(
-        _gcfg(), collision=tools.FrameCollision(0.05, 0.02, 0.02), seeds=1))])
+    ("gates gate_sdf", lambda: Course.gates(
+        _gcfg(), collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05), seeds=1))])
 def test_no_bound_array_in_any_regeneration_body(label, make):
     c = make()
     pos = _vec3(E)

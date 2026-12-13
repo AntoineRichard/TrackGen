@@ -39,6 +39,7 @@ from tests._reference_generators import warp_pipeline
 from track_gen.plugin import registry
 from track_gen.pipeline._binding import _StageGenerator, bind_generator
 from track_gen.plugin import registry as _plugin_reg
+from track_gen.collision import SquareFrame
 from track_gen.course import Course
 from track_gen.exec import CaptureError, GraphRunner, LaunchContext, _compat
 from track_gen.exec import runner as runner_mod
@@ -514,7 +515,7 @@ _COURSES = {
     "track-sdf": ("track", lambda: dict(collision=tools.BandCollision("sdf", sdf_resolution=16),
                                         checkpoint_spacing=0.4)),
     "gates-posts": ("gates", lambda: dict(collision=0.02, localize_window=4)),
-    "gates-frames": ("gates", lambda: dict(collision=tools.FrameCollision(0.05, 0.02, 0.02))),
+    "gates-gate_sdf": ("gates", lambda: dict(collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05))),
 }
 
 
@@ -692,7 +693,7 @@ def test_course_mask_without_advance_respawns_on_the_same_courses(variant):
     np.testing.assert_array_equal(after["progress._progress"], [5, 0, 7, 8])
 
 
-@pytest.mark.parametrize("variant", ["track-sdf", "gates-frames"])
+@pytest.mark.parametrize("variant", ["track-sdf", "gates-gate_sdf"])
 def test_course_whole_batch_advance_and_reseed(variant):
     c = _course(variant)
     _poison_runtime(c)

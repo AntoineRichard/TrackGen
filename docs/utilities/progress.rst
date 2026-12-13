@@ -165,6 +165,15 @@ hand-built set without ``valid``); ``valid`` is the only invalid-env signal
    A scripted agent threading track checkpoints; the lower panel shows the
    ``dist_to_next`` sawtooth your negative-delta reward differentiates.
 
+Gate checkpoints can carry an opening shape: ``ProgressTracker(cps, ...,
+shape=shape)`` and ``tools.Progress(shape=shape)`` accept a
+:class:`~track_gen.collision.GateShape` and then count a crossing only when it lies
+inside the shape's ``opening`` (a round gate's opening is round), for passes, wrong-way
+crossings and the wrong-checkpoint scan alike. ``shape=`` is meant for gate checkpoints:
+track cross-sections have no opening shape. Without a shape the rectangular test and the
+0.3 kernel are unchanged. A course built with ``tools.GateCollision`` passes the shape
+to progress for you (:ref:`gates-3d-collision`).
+
 API: :class:`track_gen.checkpoints.CheckpointSet`,
 :class:`track_gen.checkpoints.CheckpointSampler`,
 :class:`track_gen.progress.ProgressTracker` (:ref:`reference-runtime`).

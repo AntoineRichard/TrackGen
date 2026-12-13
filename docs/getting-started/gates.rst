@@ -59,7 +59,7 @@ tilt with the route. ``"yaw_only"`` keeps its normal horizontal. :doc:`/gates-3d
 poses, frames and the difference between equal XY and equal 3D station spacing.
 
 For a simulator, :ref:`Course.gates <courses>` adds checkpoints, progress and collision.
-Road out-of-bounds, planar post collision and 3D gate-frame collision answer different
+Road out-of-bounds, planar post collision and 3D gate-shape collision answer different
 questions; start with :ref:`collision-backends`.
 
 Continue with :doc:`/tutorials/gate-sequences` for sources/settings, or

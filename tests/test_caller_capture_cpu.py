@@ -34,6 +34,7 @@ from track_gen import course as course_mod
 from track_gen._types import runtime
 from track_gen._kernels import warp_pipeline
 from track_gen.plugin import CaptureClass, Stage, registry
+from track_gen.collision import SquareFrame
 from track_gen.course import Course
 from track_gen.exec import (
     CaptureError,
@@ -908,7 +909,7 @@ def _assert_course_same(a: Course, b: Course) -> None:
     ("track", dict(collision=tools.BandCollision("sdf", sdf_resolution=16),
                    extra=[tools.HeightFieldBake(16)])),
     ("gates", dict(collision=0.02)),
-    ("gates", dict(collision=tools.FrameCollision(0.05, 0.02, 0.02))),
+    ("gates", dict(collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05))),
 ])
 def test_course_subtools_exist_right_after_construction(mode, kw):
     c = _course(mode, **kw)

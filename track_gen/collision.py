@@ -18,6 +18,14 @@ Invalid envs: when the source has ``valid``, an env with ``valid[e] ==
 ``oob = 1``, NaN ``distance`` / ``nearest`` / ``normal`` and ``boundary = -1`` (the SDF
 bake writes NaN phi, ``bid = -1`` and the box ``(-1, -1)-(1, 1)``); inactive slots (NaN
 position) keep ``oob = 0``.
+
+``DiscChecker`` answers the same oriented-box query against disc obstacles (gate posts,
+physical cones, point props). ``GateSDFChecker`` tests a sphere agent against the
+material of 3D gates whose shape is an analytic signed-distance field
+(:class:`GateShape`: the built-in :class:`SquareFrame` and :class:`RoundFrame`, or a
+subclass with its own ``@wp.func`` ``sdf``), over a window of gates around the current
+target; its :class:`GateContact` carries the hit flag, penetration depth, signed
+clearance, push-out normal and nearest gate.
 """
 from __future__ import annotations
 
@@ -531,5 +539,8 @@ class CollisionChecker:
         return c
 
 from ._kernels.collision_discs import DiscChecker, DiscContact  # noqa: E402
+from ._kernels.collision_gate_sdf import GateContact, GateSDFChecker  # noqa: E402
+from ._kernels.gate_shapes import GateShape, RoundFrame, SquareFrame  # noqa: E402
 
-__all__ = ["BoxContact", "CollisionChecker", "DiscChecker", "DiscContact"]
+__all__ = ["BoxContact", "CollisionChecker", "DiscChecker", "DiscContact", "GateContact",
+           "GateSDFChecker", "GateShape", "RoundFrame", "SquareFrame"]

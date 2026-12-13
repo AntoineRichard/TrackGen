@@ -55,7 +55,7 @@ Every utility follows the same contracts, so learning one teaches all:
   (a :class:`~track_gen.exec.LaunchContext` on the utility's device; both together raise
   ``TypeError``, another device ``ValueError``), and launches only there.
 - **A stable result** — ``utility.result`` (read-only) is the preallocated result
-  instance the hot method returns: ``BoxContact``, ``DiscContact``, ``FrameContact``,
+  instance the hot method returns: ``BoxContact``, ``DiscContact``, ``GateContact``,
   ``ProgressEvents``, ``TrackFrame``, ``CheckpointSet``, ``PropSet`` or ``HeightField``.
 - **Components** — each utility has an adapter in ``track_gen.tools`` with one lifecycle
   (``attach``, ``bind``, ``on_generate``, ``step``, ``reset``), which a :term:`course`
@@ -126,7 +126,7 @@ new utility for new arrays.
      - ``HasGates``
      - ``position``, ``count``, ``valid``
      - ``generation``
-   * - ``FrameChecker`` (built by ``tools.FrameCollision``)
+   * - ``GateSDFChecker`` (built by ``tools.GateCollision``)
      - ``HasGateFrames``
      - ``position``, ``orientation``, ``half_size``, ``count``, ``valid`` (its
        ``num_envs`` argument must equal the source's)
@@ -196,8 +196,8 @@ explicit ``"keep"``, which retains the failed geometry in the result):
        the SDF bake writes NaN and a ``(-1, -1)``-``(1, 1)`` box for the env
    * - ``DiscChecker`` (given ``valid=``; a course's posts always)
      - ``hit = 0``, ``disc = -1``, ``depth = 0``, NaN ``nearest``
-   * - ``FrameChecker``
-     - ``hit = 0``, ``depth = 0``
+   * - ``GateSDFChecker``
+     - ``hit = 0``, ``depth = 0``, ``distance = 1e30``, ``normal = 0``, ``gate = -1``
    * - ``ProgressTracker``
      - frozen: ``next_checkpoint`` / ``laps`` / ``progress`` keep their values,
        ``passed = 0``, ``checkpoint_passed = -1``, ``wrong_way = 0``,
@@ -360,8 +360,8 @@ own components next to them (:doc:`/utilities/composing-a-course`);
      - ``DiscChecker``
      - posts mode: the result, ``HasGateFrames`` / none; raw mode: nothing
      - as ``BandCollision``
-   * - ``FrameCollision``
-     - ``FrameChecker``
+   * - ``GateCollision``
+     - ``GateSDFChecker``
      - the result: ``HasGateFrames`` / none; the progress component's ``next_checkpoint``
      - ``position``
    * - ``Props``

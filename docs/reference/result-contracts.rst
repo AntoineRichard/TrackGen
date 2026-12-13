@@ -515,9 +515,9 @@ needs only those:
      - ``ProgressTracker``: a ``CheckpointSet`` (``up_half`` is a per-point ``float32``
        member of the schema)
 
-The course line (``CourseLine``) and the frame checker (``FrameChecker``) are internal
-to ``Course`` in 0.x (no public import path; their components ``CenterlineFromGates`` and
-``FrameCollision`` in ``track_gen.tools`` are public); the other consumers are public.
+The course line (``CourseLine``) is internal to ``Course`` in 0.x (no public import path;
+its component ``CenterlineFromGates`` in ``track_gen.tools`` is public); the other
+consumers, ``GateSDFChecker`` included, are public.
 
 A ``Track`` satisfies ``HasCenterline``, ``HasBand`` and ``HasValidity``, a
 ``GateSequence`` ``HasGates``, ``HasGateFrames`` and ``HasValidity``, a ``Centerline``
@@ -596,7 +596,7 @@ These protocol checks retain layout inference independently of the concrete
 Track/GateSequence construction rules; they never call the result's full validation.
 It returns the layout (with the canonical device). The utilities pass ``members=`` when
 they read fewer members than the protocol lists (``CollisionChecker``, ``PropSampler``,
-``HeightFieldBaker``, ``FrameChecker``, ``CheckpointSet.from_gates``, ``curvature``) and
+``HeightFieldBaker``, ``GateSDFChecker``, ``CheckpointSet.from_gates``, ``curvature``) and
 ``optional=`` for the members they read when present (``valid``, ``generation``); see
 :doc:`/utilities/overview`. A malformed optional member therefore raises at
 construction. A utility **binds** the arrays it checked at construction and

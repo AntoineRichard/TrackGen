@@ -46,10 +46,10 @@ def test_step_localizes_near_first_gate():
     assert abs(float(frame.n_up.numpy()[e]) - 0.1) < 0.05
 
 
-def test_frame_collision_hits_on_post():
-    from track_gen._kernels.collision_frames import FrameContact
-    c, pos = _course(collision=tools.FrameCollision(0.05, 0.05, 0.05))
-    assert isinstance(c.step().contacts, FrameContact)
+def test_gate_shape_collision_hits_on_post():
+    from track_gen.collision import GateContact, SquareFrame
+    c, pos = _course(collision=tools.GateCollision(SquareFrame(0.05, 0.05), 0.05))
+    assert isinstance(c.step().contacts, GateContact)
     e = int(np.flatnonzero(c.result.valid.numpy())[0])
     G = c.result.position.shape[0] // E
     centre = c.result.position.numpy()[e * G]
@@ -64,10 +64,12 @@ def test_frame_collision_hits_on_post():
     assert float(contacts.depth.numpy()[e]) > 0.0
 
 
-def test_frame_collision_validation():
-    for bad in ((0.0, 0.05, 0.05), (0.05, 0.0, 0.05), (0.05, 0.05, 0.0)):
+def test_gate_collision_validation():
+    from track_gen.collision import SquareFrame
+    for shape, radius in ((SquareFrame(0.05, 0.05), 0.0), (SquareFrame(0.0, 0.05), 0.05),
+                          (SquareFrame(0.05, 0.0), 0.05)):
         with pytest.raises(ValueError):
-            tools.FrameCollision(*bad)
+            tools.GateCollision(shape, radius)
 
 
 @pytest.mark.cuda

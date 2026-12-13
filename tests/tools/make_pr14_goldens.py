@@ -194,9 +194,8 @@ def _track_utilities(track) -> dict:
 
 def _gate_utilities(seq) -> dict:
     from track_gen.checkpoints import CheckpointSet
-    from track_gen._kernels.collision_frames import FrameChecker
     from track_gen._kernels.course_line import CourseLine
-    from track_gen.collision import DiscChecker
+    from track_gen.collision import DiscChecker, GateSDFChecker, SquareFrame
     from track_gen.localize import TrackLocalizer
     from track_gen.progress import ProgressTracker
 
@@ -217,16 +216,16 @@ def _gate_utilities(seq) -> dict:
     discs = DiscChecker(posts, radius=0.04, max_boxes=1, num_envs=E, position=pos,
                         orientation=q, half_extents=he)
     tracker = ProgressTracker(CheckpointSet.from_gates(seq), position=pos)
-    frames = FrameChecker(seq, E, radius=0.05, frame_thickness=0.02, frame_depth=0.02)
-    frames.bind_inputs(pos)
-    frames.bind_window(tracker.next_checkpoint_state)
+    gate_sdf = GateSDFChecker(seq, E, SquareFrame(0.02, 0.02), radius=0.05)
+    gate_sdf.bind_inputs(pos)
+    gate_sdf.bind_window(tracker.next_checkpoint_state)
     loc = TrackLocalizer(line.centerline, warm_window=2, position=pos)
     for s in range(STEPS):
         p = _points(seq, s, gates=True)
         wp.copy(pos, wp.array(p, dtype=wp.vec3f, device=DEV))
         d.add("discs", discs.query(), valid)
         d.add("progress[gates]", tracker.update(), valid)
-        d.add("frames", frames.query(), valid)
+        d.add("gate_sdf", gate_sdf.query(), valid)
         d.add("localize[line,warm]", loc.query(), valid)
     return d.digests()
 
@@ -235,6 +234,7 @@ def _course_cases() -> dict:
     """Both Course modes at explicit capacities over a trajectory with steps, a respawn
     and masked advancing regenerations (rows of the envs valid at each step)."""
     from track_gen import presets, tools
+    from track_gen.collision import SquareFrame
     from track_gen.course import Course
 
     cases = {
@@ -259,10 +259,10 @@ def _course_cases() -> dict:
                 seeds=7, collision=0.03, localize_window=3),
             True, 1, True,
         ),
-        "course[gates,frames]": (
+        "course[gates,gate_sdf]": (
             lambda: Course.gates(
                 presets.gates(num_envs=E, device=DEV, gate_width=0.1, on_invalid="keep"),
-                seeds=8, collision=tools.FrameCollision(0.05, 0.02, 0.02)),
+                seeds=8, collision=tools.GateCollision(SquareFrame(0.02, 0.02), 0.05)),
             True, 1, False,
         ),
     }

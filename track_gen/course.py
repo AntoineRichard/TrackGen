@@ -17,7 +17,7 @@ the caller's burden. Two front doors build one:
     components (e.g. ``HeightFieldBake``);
   - ``Course.gates``: GateGenerator -> ``GateCheckpoints`` (``CheckpointSet.from_gates``)
     -> ``CenterlineFromGates`` (``CourseLine``: the 3D spline centerline through the
-    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``FrameCollision``
+    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``GateCollision``
     -> ``Localizer`` (``TrackLocalizer`` on the line: ``step()`` returns the per-env
     :class:`TrackFrame`).
 
@@ -87,7 +87,7 @@ from .tools._component import _order, _per_step, _route, _user_stacklevel
 from .checkpoints import CheckpointSampler, CheckpointSet  # noqa: F401 - 0.x names
 from .collision import BoxContact, CollisionChecker
 from ._kernels.collision_discs import DiscChecker, DiscContact
-from ._kernels.collision_frames import FrameChecker, FrameContact
+from ._kernels.collision_gate_sdf import GateContact, GateSDFChecker
 from ._kernels.course_line import CourseLine
 from ._facades.gate_generator import GateGenerator
 from .heightfield import HeightFieldBaker
@@ -173,7 +173,7 @@ class StepResult:
         Progress events for this step: ``res["progress"]`` (``None`` on a course without
         a component named ``progress``).
     contacts : object or None
-        Collision result (a ``BoxContact``, a ``DiscContact`` or a ``FrameContact``):
+        Collision result (a ``BoxContact``, a ``DiscContact``, or a ``GateContact``):
         ``res["collision"]`` (``None`` when the course has no component named
         ``collision``).
     frame : TrackFrame or None
@@ -193,7 +193,7 @@ class StepResult:
     """
 
     events: ProgressEvents
-    contacts: "BoxContact | DiscContact | FrameContact | None"
+    contacts: "BoxContact | DiscContact | GateContact | None"
     frame: "TrackFrame | None"
     valid: "wp.array | None" = None
 
@@ -611,8 +611,13 @@ class Course:
                 built); the preset then refuses a later scalar ``set`` of a width
                 ``<= 0`` on the generator it uses (a given one included).
             collision: ``None``, a post radius ``> 0`` (a ``tools.DiscCollision``), or a
-                component named ``"collision"`` (e.g. ``tools.FrameCollision(radius,
-                thickness, depth)``, ``tools.DiscCollision(r, max_boxes=2)``).
+                component named ``"collision"`` (e.g. ``tools.GateCollision(shape,
+                radius)``, ``tools.DiscCollision(r, max_boxes=2)``). A
+                ``tools.GateCollision`` also shapes progress: the preset's
+                ``tools.Progress`` takes its ``shape`` (a crossing counts only through
+                the shape's opening). Only ``tools.GateCollision`` couples its shape to
+                the preset's progress; a custom collision component leaves progress
+                unshaped.
             samples_per_gate: Centerline samples per gate (``>= 2``).
             localize_window: The localizer's ``warm_window`` (``None``: full scans).
             extra: More components, a sequence (sorted with the preset's by their
@@ -658,8 +663,9 @@ class Course:
         gen = built if built is not None else \
             GateGenerator(source, seeds=seeds, stream=stream)
         _narrow_gate_width(gen)
+        shape = collision.shape if isinstance(collision, _tools.GateCollision) else None
         comps = [_tools.GateCheckpoints(), _tools.CenterlineFromGates(samples_per_gate),
-                 _tools.Progress()]
+                 _tools.Progress(shape=shape)]
         if radius:
             comps.append(_tools.DiscCollision(float(collision)))
         elif collision is not None:
@@ -700,7 +706,8 @@ class Course:
         self._device = str(dev)
         self._is_cuda = dev.is_cuda
         self._gen_inputs = gen_inputs
-        self.collision: "CollisionChecker | DiscChecker | FrameChecker | None" = None
+        self.collision: \
+            "CollisionChecker | DiscChecker | GateSDFChecker | None" = None
         self.course_line: "CourseLine | None" = None
         self.localizer: "TrackLocalizer | None" = None
         self.heightfield: "HeightFieldBaker | None" = None

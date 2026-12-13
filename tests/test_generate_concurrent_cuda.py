@@ -40,6 +40,7 @@ pytestmark = [
 import warp as wp  # noqa: E402
 from tests._warp_compare import to_t  # noqa: E402
 from track_gen import GateGenerator, PerEnvSeededRNG, TrackGenerator, presets, tools  # noqa: E402
+from track_gen.collision import SquareFrame  # noqa: E402
 from track_gen.course import Course  # noqa: E402
 from track_gen.exec import _compat  # noqa: E402
 
@@ -83,7 +84,7 @@ def _make_gates_3d_course(seed: int) -> tuple[Course, wp.array]:
         elevation=("uniform", {"z_min": 0.5, "z_max": 1.5}),
     )
     course = Course.gates(
-        gspec, seeds=seed, collision=tools.FrameCollision(0.05, 0.05, 0.05)
+        gspec, seeds=seed, collision=tools.GateCollision(SquareFrame(0.05, 0.05), 0.05)
     )
     pos = wp.zeros(_E, dtype=wp.vec3f, device=_DEV)
     course.bind(pos)
