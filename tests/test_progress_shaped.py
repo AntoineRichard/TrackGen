@@ -123,7 +123,7 @@ def test_square_shape_equals_shapeless():
                             rng.normal(0.0, 0.12, (S, E, 2))], axis=2)
     path = (start[None] + np.cumsum(steps, axis=0)).astype(np.float32)
     trs = [ProgressTracker(cps, shape=SquareFrame()), ProgressTracker(cps)]
-    seen = {"passed": 0, "missed": 0, "wrong_way": 0, "wrong_checkpoint": 0}
+    seen = {"passed": 0, "incomplete": 0, "wrong_way": 0, "wrong_checkpoint": 0}
     for s in range(S):
         pos = _vec3(path[s])
         a, b = (t.update(pos) for t in trs)
@@ -133,7 +133,7 @@ def test_square_shape_equals_shapeless():
         seen["passed"] += int(b.passed.numpy().sum())
         seen["wrong_way"] += int(b.wrong_way.numpy().sum())
         seen["wrong_checkpoint"] += int((b.wrong_checkpoint.numpy() >= 0).sum())
-    seen["missed"] = int((trs[1].result.progress.numpy() < G).sum())
+    seen["incomplete"] = int((trs[1].result.progress.numpy() < G).sum())
     assert all(v > 0 for v in seen.values()), seen
 
 
@@ -151,6 +151,7 @@ def test_shaped_pass_per_gate_half_size():
 
 
 def test_shapeless_kernel_unchanged():
+    assert prog_mod._progress_update_k.key == "_progress_update_k"
     cps = _one_gate_ahead()
     tr = ProgressTracker(cps)
     assert tr.shape is None
@@ -202,4 +203,3 @@ def test_shaped_dist_and_reset_match_shapeless_layout():
     tr.reset(wp.ones(1, dtype=wp.int32, device=DEV))
     ev = tr.update(_vec3([[0.2, 0.0, 1.0]]))
     assert ev.next_checkpoint.numpy()[0] == 0 and ev.passed.numpy()[0] == 0
-    assert prog_mod._progress_update_k.key == "_progress_update_k"

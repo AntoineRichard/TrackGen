@@ -19,7 +19,8 @@ the caller's burden. Three front doors build one:
     ``HeightFieldBake``;
   - ``mode="gates"``: GateGenerator -> ``GateCheckpoints`` (``CheckpointSet.from_gates``)
     -> ``CenterlineFromGates`` (``CourseLine``: the 3D spline centerline through the
-    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``FrameCollision``
+    gates) -> ``Progress`` -> optional gate-post ``DiscCollision`` / ``GateCollision`` /
+    ``FrameCollision``
     -> ``Localizer`` (``TrackLocalizer`` on the line: ``step()`` returns the per-env
     :class:`TrackFrame`).
 
@@ -83,8 +84,10 @@ from .checkpoints import CheckpointSampler, CheckpointSet  # noqa: F401 - 0.x na
 from .collision import BoxContact, CollisionChecker
 from .collision_discs import DiscChecker, DiscContact
 from .collision_frames import FrameChecker, FrameContact
+from .collision_gate_sdf import GateContact, GateSDFChecker
 from .course_line import CourseLine
 from .gate_generator import GateGenerator
+from .gate_shapes import GateShape, _checked_shape
 from .heightfield import HeightFieldBaker
 from .localize import TrackFrame, TrackLocalizer
 from .progress import ProgressEvents, ProgressTracker
@@ -160,10 +163,16 @@ class CourseConfig:
     frame_depth : float
         Gates mode with ``frame_collision`` only (required, > 0): depth of the
         frame members along the gate-forward axis.
+    gate_shape : GateShape or None
+        Gates mode only: a :class:`~track_gen.collision.GateShape` enables
+        ``GateSDFChecker`` sphere-vs-gate-shape collision, and progress counts a
+        crossing only through the shape's opening. Mutually exclusive with
+        ``post_radius > 0`` and with ``frame_collision``; requires
+        ``agent_radius > 0``.
     agent_radius : float
-        Gates mode with ``frame_collision`` only (required, > 0): the agent
-        sphere radius for frame collision (posts are exclusive, so this cannot
-        ride ``post_radius``).
+        Gates mode with ``gate_shape`` or ``frame_collision`` only (required, > 0):
+        the agent sphere radius (posts are exclusive, so this cannot ride
+        ``post_radius``).
     checkpoint_spacing : float or None
         Track mode only (required there): centerline checkpoint spacing.
     max_checkpoints : int or None
@@ -200,6 +209,7 @@ class CourseConfig:
     frame_collision: bool = False
     frame_thickness: float = 0.0
     frame_depth: float = 0.0
+    gate_shape: "GateShape | None" = None
     agent_radius: float = 0.0
     checkpoint_spacing: "float | None" = None
     max_checkpoints: "int | None" = None
@@ -226,6 +236,10 @@ class CourseConfig:
                 raise ValueError(
                     "frame_collision applies to gates mode only (got "
                     f"{self.frame_collision!r})")
+            if self.gate_shape is not None:
+                raise ValueError(
+                    "gate_shape applies to gates mode only (got "
+                    f"{self.gate_shape!r})")
             for _name in ("frame_thickness", "frame_depth", "agent_radius"):
                 if float(getattr(self, _name)) != 0.0:
                     raise ValueError(
@@ -292,18 +306,38 @@ class CourseConfig:
                     "frame_collision and post_radius > 0 are mutually "
                     "exclusive: choose gate-post discs OR gate frames (got "
                     f"post_radius={self.post_radius!r})")
-            if self.frame_collision:
+            if self.gate_shape is not None:
+                for _member in ("sdf", "opening"):   # early: before anything is built
+                    _checked_shape(self.gate_shape, "gate_shape", _member)
+                if float(self.post_radius) > 0.0:
+                    raise ValueError(
+                        "gate_shape and post_radius > 0 are mutually exclusive: "
+                        "choose gate-post discs OR gate shapes (got "
+                        f"post_radius={self.post_radius!r})")
+                if self.frame_collision:
+                    raise ValueError(
+                        "gate_shape and frame_collision are mutually exclusive: "
+                        "choose gate shapes OR gate frames")
+                if not (float(self.agent_radius) > 0.0):
+                    raise ValueError(
+                        "gate_shape requires agent_radius > 0, got "
+                        f"{self.agent_radius!r}")
+            elif self.frame_collision:
                 for _name in ("frame_thickness", "frame_depth", "agent_radius"):
                     if not (float(getattr(self, _name)) > 0.0):
                         raise ValueError(
                             f"frame_collision requires {_name} > 0, got "
                             f"{getattr(self, _name)!r}")
             else:
-                for _name in ("frame_thickness", "frame_depth", "agent_radius"):
+                for _name in ("frame_thickness", "frame_depth"):
                     if float(getattr(self, _name)) != 0.0:
                         raise ValueError(
                             f"{_name} requires frame_collision=True (got "
                             f"{getattr(self, _name)!r})")
+                if float(self.agent_radius) != 0.0:
+                    raise ValueError(
+                        "agent_radius requires gate_shape (or frame_collision=True) "
+                        f"(got {self.agent_radius!r})")
             if not (float(self.gen.gate_width) > 0.0):
                 raise ValueError(
                     "gates mode requires gen.gate_width > 0: a width-0 gate "
@@ -327,8 +361,9 @@ class CourseConfig:
                 raise ValueError(
                     "max_boxes > 1 is a collision-query stride but this course "
                     "has no box/disc collision checker (track: set collision; "
-                    "gates: set post_radius > 0 — frame_collision uses sphere "
-                    f"binding and ignores max_boxes), got max_boxes={self.max_boxes!r}")
+                    "gates: set post_radius > 0 — gate_shape / frame_collision use "
+                    "sphere binding and ignore max_boxes), got "
+                    f"max_boxes={self.max_boxes!r}")
 
 
 # ---------------------------------------------------------------------------------------
@@ -386,7 +421,8 @@ class StepResult:
         Progress events for this step: ``res["progress"]`` (``None`` on a course without
         a component named ``progress``).
     contacts : object or None
-        Collision result (a ``BoxContact``, a ``DiscContact`` or a ``FrameContact``):
+        Collision result (a ``BoxContact``, a ``DiscContact``, a ``GateContact`` or a
+        ``FrameContact``):
         ``res["collision"]`` (``None`` when the course has no component named
         ``collision``).
     frame : TrackFrame or None
@@ -406,7 +442,7 @@ class StepResult:
     """
 
     events: ProgressEvents
-    contacts: "BoxContact | DiscContact | FrameContact | None"
+    contacts: "BoxContact | DiscContact | GateContact | FrameContact | None"
     frame: "TrackFrame | None"
     valid: "wp.array | None" = None
 
@@ -862,8 +898,11 @@ class Course:
                 built); the preset then refuses a later scalar ``set`` of a width
                 ``<= 0`` on the generator it uses (a given one included).
             collision: ``None``, a post radius ``> 0`` (a ``tools.DiscCollision``), or a
-                component named ``"collision"`` (e.g. ``tools.FrameCollision(radius,
-                thickness, depth)``, ``tools.DiscCollision(r, max_boxes=2)``).
+                component named ``"collision"`` (e.g. ``tools.GateCollision(shape,
+                radius)``, ``tools.DiscCollision(r, max_boxes=2)``). A
+                ``tools.GateCollision`` also shapes progress: the preset's
+                ``tools.Progress`` takes its ``shape`` (a crossing counts only through
+                the shape's opening).
             samples_per_gate: Centerline samples per gate (``>= 2``).
             localize_window: The localizer's ``warm_window`` (``None``: full scans).
             extra: More components, a sequence (sorted with the preset's by their
@@ -909,8 +948,9 @@ class Course:
         gen = built if built is not None else \
             GateGenerator(source, seeds=seeds, stream=stream)
         _narrow_gate_width(gen)
+        shape = collision.shape if isinstance(collision, _tools.GateCollision) else None
         comps = [_tools.GateCheckpoints(), _tools.CenterlineFromGates(samples_per_gate),
-                 _tools.Progress()]
+                 _tools.Progress(shape=shape)]
         if radius:
             comps.append(_tools.DiscCollision(float(collision)))
         elif collision is not None:
@@ -980,7 +1020,8 @@ class Course:
         self._device = str(dev)
         self._is_cuda = dev.is_cuda
         self._gen_inputs = gen_inputs
-        self.collision: "CollisionChecker | DiscChecker | FrameChecker | None" = None
+        self.collision: \
+            "CollisionChecker | DiscChecker | GateSDFChecker | FrameChecker | None" = None
         self.course_line: "CourseLine | None" = None
         self.localizer: "TrackLocalizer | None" = None
         self.heightfield: "HeightFieldBaker | None" = None
@@ -1180,10 +1221,10 @@ class Course:
         if self._cfg is None:
             return any("orientation" in dict(getattr(c, "inputs", {}) or {})
                        for c in self._components)
-        # Frame collision binds a sphere (position only) — no oriented-box
-        # yaw/half_extents buffers — so it is deliberately excluded here.
+        # Gate-shape and frame collision bind a sphere (position only) — no oriented-box
+        # yaw/half_extents buffers — so they are deliberately excluded here.
         cfg = self._cfg
-        if cfg.mode == "gates" and cfg.frame_collision:
+        if cfg.mode == "gates" and (cfg.gate_shape is not None or cfg.frame_collision):
             return False
         return (cfg.mode == "track" and cfg.collision is not None) or \
                (cfg.mode == "gates" and cfg.post_radius > 0.0)
@@ -1778,9 +1819,11 @@ def _components_for(cfg: CourseConfig) -> list:
             comps.append(_tools.HeightFieldBake(cfg.heightfield_resolution, size_hi=None))
         return comps
     comps = [_tools.GateCheckpoints(), _tools.CenterlineFromGates(cfg.samples_per_gate),
-             _tools.Progress()]
+             _tools.Progress(shape=cfg.gate_shape)]
     if cfg.post_radius > 0.0:
         comps.append(_tools.DiscCollision(cfg.post_radius, max_boxes=cfg.max_boxes))
+    elif cfg.gate_shape is not None:
+        comps.append(_tools.GateCollision(cfg.gate_shape, cfg.agent_radius))
     elif cfg.frame_collision:
         comps.append(_tools.FrameCollision(cfg.agent_radius, cfg.frame_thickness,
                                            cfg.frame_depth))

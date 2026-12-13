@@ -20,7 +20,9 @@ from .._src.checkpoints import (CheckpointSampler, CheckpointSet,
 from .._src.collision import CollisionChecker
 from .._src.collision_discs import DiscChecker
 from .._src.collision_frames import FrameChecker
+from .._src.collision_gate_sdf import GateSDFChecker
 from .._src.course_line import CourseLine
+from .._src.gate_shapes import GateShape, _checked_shape
 from .._src.heightfield import HeightFieldBaker
 from .._src.localize import TrackLocalizer
 from .._src.progress import ProgressTracker
@@ -31,7 +33,7 @@ from ..exec import _compat
 from ._component import Component, InputSpec, _user_stacklevel
 
 __all__ = ["BandCollision", "CenterlineFromGates", "Checkpoints", "DiscCollision",
-           "FrameCollision", "GateCheckpoints", "HeightFieldBake", "Localizer", "Progress",
+           "FrameCollision", "GateCheckpoints", "GateCollision", "HeightFieldBake", "Localizer", "Progress",
            "Props"]
 
 
@@ -315,6 +317,47 @@ class FrameCollision(Component):
         return self.utility.query(ctx=ctx)
 
 
+class GateCollision(Component):
+    """A sphere against the gate shapes around the current target (wraps
+    :class:`~track_gen.collision.GateSDFChecker`; ``num_envs`` comes from the layout).
+
+    Read target: the producer's gates (``HasGateFrames``); ``after=(progress,)``: the
+    query windows on that component's ``result.next_checkpoint``. Input: ``position``.
+    ``step``: ``query`` -> ``GateContact``.
+    """
+
+    requires = (HasGateFrames,)
+
+    def __init__(self, shape: GateShape, radius: float, *, window: int = 4,
+                 progress: str = "progress", name: str = "collision") -> None:
+        _checked_shape(shape, "GateCollision", "sdf")
+        if not (float(radius) > 0.0):
+            raise ValueError(f"radius must be > 0, got {radius!r}")
+        if int(window) < 1:
+            raise ValueError(f"window must be >= 1, got {window!r}")
+        self.shape = shape
+        self.radius = float(radius)
+        self.window = int(window)
+        self.progress = progress
+        self.after = (progress,)
+        self.name = name
+        self.inputs = _POSITION
+
+    def attach(self, source, cc) -> None:
+        with cc.ctx.scope():
+            self.utility = GateSDFChecker(source, int(self.layout.num_envs), self.shape,
+                                          self.radius, window=self.window)
+        self.utility.bind_window(cc.component(self.progress).result.next_checkpoint)
+        self.result = self.utility.result
+        # GateSDFChecker loads its kernel's module at construction.
+
+    def on_bind(self, position) -> None:
+        self.utility.bind_inputs(position)
+
+    def step(self, ctx):
+        return self.utility.query(ctx=ctx)
+
+
 # ---------------------------------------------------------------------------------------
 # Samplers, bakes and lines (per generation)
 # ---------------------------------------------------------------------------------------
@@ -517,22 +560,30 @@ class Progress(Component):
     ``"checkpoints"``) (``HasCheckpoints``;
     its ``valid`` / ``generation`` read when present: invalid envs frozen, self-reset on a
     new generation). Input: ``position``. ``step``: ``update`` -> ``ProgressEvents``;
-    ``reset``: clears the masked envs' state.
+    ``reset``: clears the masked envs' state. ``shape`` (a
+    :class:`~track_gen.collision.GateShape`, gates): a crossing counts only through the
+    shape's opening; ``None`` keeps the rectangle test.
     """
 
     stateful = True
     requires = (HasCheckpoints,)
     optional = (HasValidity, HasGeneration)
 
-    def __init__(self, *, source: "str | None" = None, name: str = "progress") -> None:
+    def __init__(self, *, source: "str | None" = None, name: str = "progress",
+                 shape: "GateShape | None" = None) -> None:
+        if shape is not None:
+            _checked_shape(shape, "Progress", "opening")
         self.source = "checkpoints" if source is None else source
         self.name = name
+        self.shape = shape
         self.inputs = _POSITION
 
     def attach(self, source, cc) -> None:
         with cc.ctx.scope():   # the self-reset state copies the set's generation on cc.ctx
-            self.utility = ProgressTracker(source)
+            self.utility = ProgressTracker(source, shape=self.shape)
         self.result = self.utility.result
+        # ProgressTracker loads its update kernel's module (the shaped one included) at
+        # construction; this load covers the reset kernels of track_gen._src.progress.
         _load_modules(self.layout.device, "track_gen._src.progress")
 
     def on_bind(self, position) -> None:
@@ -588,6 +639,7 @@ class Localizer(Component):
 # ``utility``: the wrapped legacy utility (set by ``attach``; ``None`` for
 # ``GateCheckpoints``). An adapter attribute, not part of the component contract.
 for _cls in (BandCollision, CenterlineFromGates, Checkpoints, DiscCollision,
-             FrameCollision, GateCheckpoints, HeightFieldBake, Localizer, Progress, Props):
+             FrameCollision, GateCheckpoints, GateCollision, HeightFieldBake, Localizer,
+             Progress, Props):
     _cls.utility = None
 del _cls

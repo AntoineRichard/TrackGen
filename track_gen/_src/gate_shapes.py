@@ -69,6 +69,28 @@ class GateShape:
         return wp.vec4f(*prm, *([0.0] * (4 - len(prm))))
 
 
+def _checked_shape(shape, consumer: str, member: str) -> tuple[wp.Function, wp.vec4f]:
+    """Check ``shape`` for ``consumer`` and return ``(type(shape).<member>, packed)``.
+
+    ``TypeError`` if ``shape`` is not a :class:`GateShape` or its ``member`` (``"sdf"``
+    or ``"opening"``) is not a ``@wp.func``; ``ValueError`` (prefixed with
+    ``consumer``) if :meth:`~GateShape.validate` or :meth:`~GateShape.packed` rejects
+    its parameters."""
+    if not isinstance(shape, GateShape):
+        raise TypeError(f"{consumer}: shape must be a GateShape, got "
+                        f"{type(shape).__name__}")
+    func = getattr(type(shape), member, None)
+    if not isinstance(func, wp.Function):
+        raise TypeError(f"{consumer}: {type(shape).__name__}.{member} must be a "
+                        f"@wp.func, got {type(func).__name__}")
+    try:
+        shape.validate()
+        prm = shape.packed()
+    except ValueError as exc:
+        raise ValueError(f"{consumer}: invalid {type(shape).__name__}: {exc}") from exc
+    return func, prm
+
+
 def _validate_frame(shape) -> None:
     if not shape.border > 0.0:
         raise ValueError(f"border must be > 0, got {shape.border}")

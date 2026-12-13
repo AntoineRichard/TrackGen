@@ -53,7 +53,7 @@ import warp as wp
 
 from .checkpoints import CheckpointSet
 from .collision_geom import _is_nan3, _plane_crossing, _plane_pass
-from .gate_shapes import GateShape
+from .gate_shapes import GateShape, _checked_shape
 from ..exec.context import (LaunchContext, _call_context, _note_rebind,  # noqa: F401
                             _probe_recorded)
 from .runtime import _check_arr, _init, _sync  # noqa: F401  (_sync: legacy re-export)
@@ -414,19 +414,7 @@ class ProgressTracker:
         _init()
         kernel, prm = _progress_update_k, None
         if shape is not None:
-            if not isinstance(shape, GateShape):
-                raise TypeError(f"ProgressTracker: shape must be a GateShape, got "
-                                f"{type(shape).__name__}")
-            opening = getattr(type(shape), "opening", None)
-            if not isinstance(opening, wp.Function):
-                raise TypeError(f"ProgressTracker: {type(shape).__name__}.opening must "
-                                f"be a @wp.func, got {type(opening).__name__}")
-            try:
-                shape.validate()
-                prm = shape.packed()
-            except ValueError as exc:
-                raise ValueError(f"ProgressTracker: invalid {type(shape).__name__}: "
-                                 f"{exc}") from exc
+            opening, prm = _checked_shape(shape, "ProgressTracker", "opening")
             kernel = _shaped_progress_kernel(opening)
         E = int(checkpoints.count.shape[0])
         stride = int(checkpoints.position.shape[0])

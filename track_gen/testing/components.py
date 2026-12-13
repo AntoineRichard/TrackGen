@@ -1403,6 +1403,7 @@ def _builtin_components() -> dict:
     """``id -> (factory, upstream, source)`` of the built-in adapters the library's own
     tests check (private: not part of the public API)."""
     from .. import tools  # noqa: PLC0415
+    from ..collision import SquareFrame  # noqa: PLC0415
 
     return {
         "band_collision[segments]": (lambda cc: tools.BandCollision("segments"), (),
@@ -1414,6 +1415,9 @@ def _builtin_components() -> dict:
         "frame_collision": (lambda cc: tools.FrameCollision(0.05, 0.02, 0.02),
                             (lambda cc: tools.GateCheckpoints(),
                              lambda cc: tools.Progress()), "gates"),
+        "gate_collision": (lambda cc: tools.GateCollision(SquareFrame(), 0.05),
+                           (lambda cc: tools.GateCheckpoints(),
+                            lambda cc: tools.Progress(shape=SquareFrame())), "gates"),
         "props[points]": (lambda cc: tools.Props(0.2), (), "track"),
         "props[segments,inner]": (lambda cc: tools.Props(0.2, boundary="inner",
                                                          mode="segments"), (), "track"),

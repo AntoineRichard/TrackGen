@@ -41,13 +41,15 @@ from track_gen.plugin import CaptureClass, GeneratorSpec, registry  # noqa: E402
 from track_gen._src import warp_pipeline  # noqa: E402
 from track_gen._src.gate_generator import GateGenerator  # noqa: E402
 from track_gen._src.track_generator import TrackGenerator  # noqa: E402
+from track_gen.collision import RoundFrame  # noqa: E402
 from track_gen.course import Course, CourseConfig  # noqa: E402
 from track_gen.testing import capture as tg_capture  # noqa: E402
 
 DEV = "cuda:0"
 E = 8
 _KINDS = ("track", "gate")
-_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames")
+_COURSE_VARIANTS = ("track-segments", "track-sdf-heightfield", "gates-posts", "gates-frames",
+                    "gates-shape")
 
 
 # ---------------------------------------------------------------------------------------
@@ -553,10 +555,13 @@ def _course_cfg(variant: str, seeds) -> CourseConfig:
         return CourseConfig(mode="gates",
                             gen=GateGenConfig(num_envs=E, device=DEV, gate_width=0.2),
                             seeds=seeds, post_radius=0.02)
-    assert variant == "gates-frames", variant
     # 3D gates; scale=3.0 keeps 0.2-wide gates valid (see tests/test_course_gates_3d.py).
     gcfg = GateGenConfig(num_envs=E, device=DEV, gate_width=0.2, scale=3.0,
                          z_profile="uniform", z_min=0.5, z_max=1.5)
+    if variant == "gates-shape":   # GateCollision + shaped Progress (RoundFrame)
+        return CourseConfig(mode="gates", gen=gcfg, seeds=seeds,
+                            gate_shape=RoundFrame(border=0.05), agent_radius=0.05)
+    assert variant == "gates-frames", variant
     return CourseConfig(mode="gates", gen=gcfg, seeds=seeds, frame_collision=True,
                         agent_radius=0.05, frame_thickness=0.05, frame_depth=0.05)
 
@@ -564,7 +569,7 @@ def _course_cfg(variant: str, seeds) -> CourseConfig:
 def _bound_course(variant: str, seeds=5):
     course = Course(_course_cfg(variant, seeds))
     pos = wp.zeros(E, dtype=wp.vec3f, device=DEV)
-    if variant == "gates-frames":
+    if variant in ("gates-frames", "gates-shape"):
         course.bind(pos)
     else:
         orient = wp.array(np.tile(np.array([0.0, 0.0, 0.0, 1.0], np.float32), (E, 1)),

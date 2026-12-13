@@ -18,7 +18,7 @@ from dataclasses import dataclass
 import warp as wp
 
 from .collision_geom import _is_nan3
-from .gate_shapes import GateShape
+from .gate_shapes import GateShape, _checked_shape
 from ..exec.context import _call_context, _note_rebind, _probe_recorded
 from .runtime import _BIG, _check_arr, _init
 from ..results import HasGateFrames, _check_and_bind
@@ -161,18 +161,7 @@ class GateSDFChecker:
             raise ValueError(f"GateSDFChecker: radius must be > 0, got {radius!r}")
         if int(window) < 1:
             raise ValueError(f"GateSDFChecker: window must be >= 1, got {window!r}")
-        if not isinstance(shape, GateShape):
-            raise TypeError(f"GateSDFChecker: shape must be a GateShape, got "
-                            f"{type(shape).__name__}")
-        if not isinstance(getattr(type(shape), "sdf", None), wp.Function):
-            raise TypeError(f"GateSDFChecker: {type(shape).__name__}.sdf must be a "
-                            f"@wp.func, got {type(getattr(shape, 'sdf', None)).__name__}")
-        try:
-            shape.validate()
-            prm = shape.packed()
-        except ValueError as exc:
-            raise ValueError(f"GateSDFChecker: invalid {type(shape).__name__}: {exc}"
-                             ) from exc
+        sdf, prm = _checked_shape(shape, "GateSDFChecker", "sdf")
         E = int(num_envs)
         # The members checked here are the ones bound (read once: stable pointers).
         lay, bound = _check_and_bind(seq, HasGateFrames, consumer="GateSDFChecker",
@@ -189,7 +178,7 @@ class GateSDFChecker:
         self._radius = float(radius)
         self._window = int(window)
         self._device = lay.device
-        self._kernel = _gate_sdf_kernel(type(shape).sdf)
+        self._kernel = _gate_sdf_kernel(sdf)
         wp.load_module(self._kernel.module, device=self._device)
         self._pos: "wp.array | None" = None
         self._next: "wp.array | None" = None
