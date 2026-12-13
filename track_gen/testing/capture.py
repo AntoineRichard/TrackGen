@@ -220,7 +220,7 @@ def _eager_twin(producer, seeds: np.ndarray):
     E = int(seeds.shape[0])
     rng = PerEnvSeededRNG(seeds=wp.array(seeds.astype(np.int32), dtype=wp.int32,
                                          device=dev), num_envs=E, device=dev)
-    twin = type(producer)(producer.config, rng)
+    twin = type(producer)(producer.spec, rng)
     out = twin.enqueue()
     wp.synchronize_device(dev)
     return _snapshot(out)
@@ -236,7 +236,7 @@ def assert_caller_capturable(producer, *, modes: Iterable[str] = CAPTURE_MODES,
 
     Args:
         producer: a CUDA ``TrackGenerator`` / ``GateGenerator`` (anything with
-            ``generate(stream=)``, ``seeds`` (a ``SeedState``) and ``config``), whose
+            ``generate(stream=)``, ``seeds`` (a ``SeedState``) and ``spec``), whose
             epochs are all 0 (never advanced).
         modes: the capture modes to run (see the module docstring).
         record: ``record(stream) -> result`` recording one generation (default
@@ -245,7 +245,7 @@ def assert_caller_capturable(producer, *, modes: Iterable[str] = CAPTURE_MODES,
             ``result`` is a dataclass of arrays (or a mapping name -> array).
         twin: ``twin(seeds) -> {name: numpy array}``, the eager reference for the
             ``[E]`` int32 ``seeds`` (default: a fresh producer of the same type built
-            from ``producer.config`` with those seeds, run with ``enqueue()``).
+            from ``producer.spec`` with those seeds, run with ``enqueue()``).
         reseed: the ``[E]`` seeds to reseed to between replays (default: the current
             seeds + 7919).
         seeded: ``False`` for a producer whose output does not depend on its seeds

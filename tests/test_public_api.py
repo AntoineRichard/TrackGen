@@ -4,11 +4,10 @@ import track_gen
 def test_public_api_surface_is_exactly_curated():
     assert set(track_gen.__all__) == {
         "TrackGenerator",
-        "TrackGenConfig",
         "Track",
         "GateGenerator",
-        "GateGenConfig",
         "GateSequence",
+        "presets",
         # Roadmap PR13b: the result layout, the capability protocols and their module.
         "Layout",
         "HasBand",
@@ -39,12 +38,12 @@ def test_public_names_are_accessible():
         assert hasattr(track_gen, name), f"track_gen.{name} missing"
 
 
-def test_oracle_internals_are_not_public():
-    # The torch oracle lives in tests/_oracle, not the shipped package; none of these
-    # internal names should be importable from track_gen.
+def test_oracle_internals_and_removed_configs_are_not_public():
+    # The torch oracle lives in tests/_oracle, not the shipped package; legacy flat
+    # configs are removed in 0.4. None of these names should be importable from track_gen.
     for gone in ("geometry", "relaxation", "inflation", "generators", "relax",
                  "safe_normalize", "polygon_area", "Centerline", "warp_pipeline",
-                 "generate_tracks_warp"):
+                 "generate_tracks_warp", "TrackGenConfig", "GateGenConfig"):
         assert not hasattr(track_gen, gone), f"track_gen.{gone} should not be public"
 
 
@@ -102,7 +101,11 @@ def test_import_track_gen_loads_no_plugin_and_no_generator_module():
         "import track_gen",
         "assert 'track_gen.plugins' not in queried, queried",
         "assert 'track_gen.plugin' not in sys.modules",
+        "assert 'track_gen.pipeline' not in sys.modules",
+        "assert 'track_gen.pipeline.presets' not in sys.modules",
         "assert not generator_modules(), generator_modules()",
+        "assert hasattr(track_gen.presets, 'track') and hasattr(track_gen.presets, 'gates')",
+        "assert 'track_gen.pipeline.presets' in sys.modules",
         "import track_gen.plugin",
         "assert 'track_gen.plugins' not in queried, queried",
         "assert not track_gen.plugin.registry._loaded",

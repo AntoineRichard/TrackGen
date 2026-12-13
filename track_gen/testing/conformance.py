@@ -426,16 +426,15 @@ def _anchor_capacity(gen) -> "dict | None":
 
 class _Snapshot:
     def __init__(self, kind: str, gen) -> None:
-        cfg = gen._config
         self.kind = kind
         self.E = E = int(gen.num_envs)
         self.capacity = None
         self.anchor_count = None
         if kind == "generator":
             result = gen._track
-            raw = {"raw.centerline": gen._scratch.gen_centerline,
-                   "raw.valid": gen._scratch.gen_valid}
-            self.stride = int(cfg.N_max)
+            raw = {"raw.centerline": gen.program.tap("raw.xy", after="generator"),
+                   "raw.valid": gen.program.tap("gen.valid", after="generator")}
+            self.stride = int(gen.n_max)
             self.raw_stride = int(raw["raw.centerline"].shape[0]) // E
             self.point, self.env_fields = _TRACK_POINT, _TRACK_ENV
             self.min_count = 3
@@ -445,8 +444,9 @@ class _Snapshot:
             self.stride = int(gen.max_gates)
             self.raw_stride = int(gen._raw_anchors.shape[0]) // E
             self.point, self.env_fields = _GATE_POINT, _GATE_ENV
-            # Always a GateGenConfig (validity.gate_default's min_gates for a spec).
-            self.min_count = int(cfg.min_gates)
+            v_params = (gen.program.params["validity"].params
+                        if "validity" in gen.program.params else None)
+            self.min_count = int(getattr(v_params, "min_gates", 4))
             self.capacity = _anchor_capacity(gen)
             if self.capacity is not None:
                 self.anchor_count = gen.program.tap("anchors.count").numpy().astype(
@@ -582,8 +582,10 @@ def _raw_buffers(kind: str, gen) -> list:
     writes it)."""
     attrs = [(arr, False) for _, arr in _attribute_buffers(kind, gen)]
     if kind == "generator":
-        valid = [(gen._scratch.gen_valid, True)] if _writes_raw_valid(gen) else []
-        return [(gen._scratch.gen_centerline, False), *valid, *attrs]
+        raw_xy = gen.program.tap("raw.xy", after="generator")
+        raw_valid = gen.program.tap("gen.valid", after="generator")
+        valid = [(raw_valid, True)] if _writes_raw_valid(gen) else []
+        return [(raw_xy, False), *valid, *attrs]
     return [(gen._raw_anchors, False), *attrs]
 
 
@@ -802,16 +804,14 @@ class _DeviceRun:
             kw["generator_params"] = self.params
         if self.kind == "generator":
             from .._facades.track_generator import TrackGenerator  # noqa: PLC0415
-            from .._types import TrackGenConfig  # noqa: PLC0415
+            from ..pipeline import presets  # noqa: PLC0415
 
-            return TrackGenerator(TrackGenConfig(generator=self.name, device=dev,
-                                                 num_envs=E, **kw), rng, out=out)
+            return TrackGenerator(presets.track(generator=self.name, device=dev,
+                                                num_envs=E, **kw), rng, out=out)
         from .._facades.gate_generator import GateGenerator  # noqa: PLC0415
-        from .._types import GateGenConfig  # noqa: PLC0415
+        from ..pipeline import presets  # noqa: PLC0415
 
-        if "gate_ordering" not in kw:
-            kw["gate_ordering"] = _default_ordering(self.name)
-        return GateGenerator(GateGenConfig(generator=self.name, device=dev, num_envs=E,
+        return GateGenerator(presets.gates(generator=self.name, device=dev, num_envs=E,
                                            **kw), rng, out=out)
 
     def snapshot(self, gen) -> _Snapshot:
@@ -1769,12 +1769,7 @@ class _DeviceRun:
 
     # -- 5. hot path (CPU) --------------------------------------------------------------
     def hot_path(self, gen) -> list:
-        from ..plugin.stage import _is_stage  # noqa: PLC0415
-
         eager = not self.capturable
-        binding = gen.program._binding
-        # A legacy capturable=False spec may sync and allocate (it has no ctx.host()).
-        legacy_host = eager and not binding.capturable and not _is_stage(binding.spec)
         # A second instance built alike (constructed here: construction may allocate).
         twin = None if eager or self.skipped("hot_path.buffers") else \
             self.make(self.seeds_a)
@@ -1796,14 +1791,9 @@ class _DeviceRun:
                 gen.generate()
             sanctioned = len(extra.sanctioned)
             polled = extra.of("host_sync")
-        if legacy_host:
-            waived = ("waived: capturable=False (a legacy generator spec, eager every "
-                      "call, may sync and allocate)")
-            waived_checks = _WAIVED_LEGACY
-        else:
-            waived = (f"waived: HOST stage(s) {list(gen.program.host_stage_ids)} run "
-                      f"eagerly every call (their launches may depend on host data)")
-            waived_checks = _WAIVED_HOST if eager else ()
+        waived = (f"waived: HOST stage(s) {list(gen.program.host_stage_ids)} run "
+                  f"eagerly every call (their launches may depend on host data)")
+        waived_checks = _WAIVED_HOST if eager else ()
         out = []
 
         def category(check: str, cat: str, what: str) -> None:
@@ -2022,7 +2012,7 @@ def _top_package(module: str) -> str:
 
 
 def _check(kind: str, name: str, params, *, devices, num_envs: int, seeds,
-           config: "Mapping | None", capture_modes, skip, modules) -> Report:
+           preset_kwargs: "Mapping | None", capture_modes, skip, modules) -> Report:
     from ..plugin import registry  # noqa: PLC0415
 
     info = registry.describe(kind, name)
@@ -2049,13 +2039,13 @@ def _check(kind: str, name: str, params, *, devices, num_envs: int, seeds,
     bad_modes = [m for m in modes if m not in CAPTURE_MODES]
     if bad_modes:
         raise ValueError(f"unknown capture mode(s) {bad_modes}; known: {CAPTURE_MODES}")
-    overrides = dict(config or {})
+    overrides = dict(preset_kwargs or {})
     reserved = sorted(set(overrides) & {"generator", "device", "num_envs"})
     if reserved:
-        raise ValueError(f"config= must not set {reserved} (the kit sets them)")
+        raise ValueError(f"preset_kwargs= must not set {reserved} (the kit sets them)")
     if "generator_params" in overrides and params is not None:
         raise ValueError("pass the generator's params either as params= or as "
-                         "config['generator_params'], not both")
+                         "preset_kwargs['generator_params'], not both")
     if isinstance(modules, str):
         modules = (modules,)
     probe = tuple(dict.fromkeys(("track_gen", _top_package(info.origin),
@@ -2068,7 +2058,8 @@ def _check(kind: str, name: str, params, *, devices, num_envs: int, seeds,
 
 
 def check_generator(name: str, params=None, *, devices=None, num_envs: int = 8,
-                    seeds: Sequence[int] = (11, 1009), config: "Mapping | None" = None,
+                    seeds: Sequence[int] = (11, 1009),
+                    preset_kwargs: "Mapping | None" = None,
                     capture_modes: Iterable[str] = CAPTURE_MODES,
                     skip: Iterable[str] = (), modules: Iterable[str] = ()) -> Report:
     """Run every conformance check (:data:`CHECKS` ``["generator"]``) on the registered
@@ -2084,7 +2075,8 @@ def check_generator(name: str, params=None, *, devices=None, num_envs: int = 8,
         num_envs: the batch size ``E`` (>= 2).
         seeds: two base seeds; batch A seeds env ``e`` with ``seeds[0] + e``, batch B
             (the "different seeds" batch) with ``seeds[1] + e``. They must not overlap.
-        config: extra ``TrackGenConfig`` fields (e.g. ``{"num_points": 64}`` to keep a
+        preset_kwargs: extra keyword arguments forwarded to
+            :func:`track_gen.presets.track` (e.g. ``{"num_points": 64}`` to keep a
             slow generator fast); ``generator``, ``device`` and ``num_envs`` are set by
             the kit. Diagnostic runs default to ``on_invalid="keep"`` to inspect raw
             invalid geometry; an explicit ``on_invalid`` value is respected.
@@ -2106,23 +2098,22 @@ def check_generator(name: str, params=None, *, devices=None, num_envs: int = 8,
             (chained from the plugin's load error).
     """
     return _check("generator", name, params, devices=devices, num_envs=num_envs,
-                  seeds=seeds, config=config, capture_modes=capture_modes, skip=skip,
-                  modules=modules)
+                  seeds=seeds, preset_kwargs=preset_kwargs, capture_modes=capture_modes,
+                  skip=skip, modules=modules)
 
 
 def check_gate_generator(name: str, params=None, *, devices=None, num_envs: int = 8,
                          seeds: Sequence[int] = (11, 1009),
-                         config: "Mapping | None" = None,
+                         preset_kwargs: "Mapping | None" = None,
                          capture_modes: Iterable[str] = CAPTURE_MODES,
                          skip: Iterable[str] = (), modules: Iterable[str] = ()) -> Report:
     """As :func:`check_generator`, for the registered gate generator ``name`` (a
     ``gate_generator`` Stage; :data:`CHECKS`
-    ``["gate_generator"]``). ``config`` holds extra ``GateGenConfig`` fields; without a
-    ``gate_ordering`` the kit uses the generator's ``preferred["order"]`` when it
-    supports it, else ``"ccw"`` when supported, else its first supported ordering."""
+    ``["gate_generator"]``). ``preset_kwargs`` holds extra keyword arguments forwarded to
+    :func:`track_gen.presets.gates`."""
     return _check("gate_generator", name, params, devices=devices, num_envs=num_envs,
-                  seeds=seeds, config=config, capture_modes=capture_modes, skip=skip,
-                  modules=modules)
+                  seeds=seeds, preset_kwargs=preset_kwargs, capture_modes=capture_modes,
+                  skip=skip, modules=modules)
 
 
 # ---------------------------------------------------------------------------------------

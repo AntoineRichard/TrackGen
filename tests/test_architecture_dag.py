@@ -91,8 +91,8 @@ ALLOWED_DEPS: dict[str, frozenset[str]] = {
 # ``track_gen/_experimental/`` (catches BOTH ``# noqa: PLC0415`` and un-annotated local
 # imports so cycle-hiding deferred imports can never silently creep back in).
 LOCAL_IMPORT_ALLOWLIST: dict[str, int] = {
-    "track_gen/_facades/gate_generator.py": 7,   # keep `import track_gen` free of pipeline/plugin
-    "track_gen/_facades/track_generator.py": 7,  # keep `import track_gen` free of pipeline/plugin
+    "track_gen/_facades/gate_generator.py": 4,   # keep `import track_gen` free of pipeline/plugin
+    "track_gen/_facades/track_generator.py": 5,  # keep `import track_gen` free of pipeline/plugin
     "track_gen/_kernels/builtin_params.py": 2,   # lazy warp dtype lookup
     "track_gen/_kernels/warp_generate_gates.py": 2,  # lazy gate-gen helpers
     "track_gen/collision.py": 2,                 # lazy collision_sdf kernels
@@ -108,6 +108,7 @@ LOCAL_IMPORT_ALLOWLIST: dict[str, int] = {
 
 # Tight AST allowlist for dynamic imports (``importlib.import_module`` / ``__import__``).
 DYNAMIC_IMPORT_ALLOWLIST: frozenset[str] = frozenset({
+    "track_gen/__init__.py",           # lazy .pipeline.presets via __getattr__
     "track_gen/interop/__init__.py",   # lazy .torch submodule
     "track_gen/plugin/_registry.py",   # lazy built-in stage registration on first lookup
 })
@@ -326,6 +327,28 @@ def test_track_gen_src_is_eliminated():
                     if mod == "track_gen._src" or mod.startswith("track_gen._src."):
                         offenders.append(f"{p.relative_to(ROOT)}:{node.lineno}")
     assert offenders == [], f"Found imports of deleted track_gen._src: {offenders}"
+
+
+def test_legacy_config_surface_is_eliminated():
+    """0.4 pure PipelineSpec cutover: deleted legacy modules and symbols must stay gone."""
+    import track_gen
+    from track_gen import course, pipeline, plugin
+
+    for rel in (
+        "_types/configs.py",
+        "pipeline/legacy.py",
+        "pipeline/_legacy_inflate.py",
+        "plugin/_specs.py",
+    ):
+        assert not (PKG_ROOT / rel).exists(), f"Deleted legacy module reappeared: track_gen/{rel}"
+
+    assert not hasattr(track_gen, "TrackGenConfig")
+    assert not hasattr(track_gen, "GateGenConfig")
+    assert not hasattr(course, "CourseConfig")
+    assert not hasattr(course.Course, "from_config")
+    assert not hasattr(plugin, "GeneratorSpec")
+    assert not hasattr(plugin.Params, "from_legacy")
+    assert not hasattr(pipeline, "legacy")
 
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:

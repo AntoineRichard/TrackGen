@@ -267,25 +267,14 @@ _SKIP_TYPES = (str, bytes, bytearray, int, float, complex, bool, type(None), typ
                np.generic, range)
 
 
-def _shared_specs() -> tuple:
-    """The registry's spec types: one spec object serves every generator built from
-    it, so nothing reached through it belongs to one producer."""
-    try:
-        from ..plugin import GeneratorSpec  # noqa: PLC0415
-    except ImportError:  # pragma: no cover - a partial install
-        return ()
-    return (GeneratorSpec,)
-
-
 def buffers_of(*objects, root: "str | Sequence[str] | None" = None,
                max_depth: int = 10) -> BufferSet:
     """Every ``wp.array`` reachable from ``objects``: through attributes
     (``__dict__`` and ``__slots__``), dataclass fields, ``wp.struct`` fields, mappings,
     sequences, the variables a function closes over and the object a bound method is
     bound to, up to ``max_depth`` levels. Warp objects other than arrays and structs
-    (devices, streams, graphs, kernels), modules, types, a function's globals, numpy
-    data and registry specs (``GeneratorSpec``, shared by every
-    generator built from them) are not entered.
+    (devices, streams, graphs, kernels), modules, types, a function's globals and numpy
+    data are not entered.
 
     ``buffers_of(gen)`` collects a ``TrackGenerator``'s / ``GateGenerator``'s result,
     scratch, seed, parameter and input buffers.
@@ -302,7 +291,7 @@ def buffers_of(*objects, root: "str | Sequence[str] | None" = None,
         roots = list(root)
     out = BufferSet()
     seen: set = set()
-    skip = _SKIP_TYPES + _shared_specs()
+    skip = _SKIP_TYPES
 
     def walk(obj, path: str, depth: int) -> None:
         if isinstance(obj, wp.array):

@@ -307,7 +307,6 @@ def _producer(source, E: int, device: str, seeds: np.ndarray):
     """A fresh producer of ``source`` (``on_invalid="keep"``) seeded with ``seeds``."""
     from .._facades.gate_generator import GateGenerator  # noqa: PLC0415
     from .._facades.track_generator import TrackGenerator  # noqa: PLC0415
-    from .._types import GateGenConfig, TrackGenConfig  # noqa: PLC0415
     from ..pipeline import presets  # noqa: PLC0415
     from ..pipeline.spec import PipelineSpec  # noqa: PLC0415
 
@@ -318,22 +317,14 @@ def _producer(source, E: int, device: str, seeds: np.ndarray):
         return GateGenerator(presets.gates(num_envs=E, device=device, gate_width=0.1,
                                            on_invalid="keep"),
                              seeds=arr)
-    if isinstance(source, TrackGenConfig):
-        return TrackGenerator(dataclasses.replace(source, num_envs=E, device=device,
-                                                  on_invalid="keep"),
-                              seeds=arr)
-    if isinstance(source, GateGenConfig):
-        return GateGenerator(dataclasses.replace(source, num_envs=E, device=device,
-                                                  on_invalid="keep"),
-                             seeds=arr)
     if isinstance(source, PipelineSpec):
         batch = dataclasses.replace(source.batch, num_envs=E, device=device,
                                     on_invalid="keep")
         spec = dataclasses.replace(source, batch=batch)
         cls = GateGenerator if batch.max_gates is not None else TrackGenerator
         return cls(spec, seeds=arr)
-    raise TypeError(f"check_component: source must be 'track', 'gates', a PipelineSpec, "
-                    f"a TrackGenConfig or a GateGenConfig, got {source!r}")
+    raise TypeError(f"check_component: source must be 'track', 'gates', or a "
+                    f"PipelineSpec, got {source!r}")
 
 
 def _result_of(producer):
