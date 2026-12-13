@@ -8,7 +8,7 @@ Verifies that:
    ``if TYPE_CHECKING:`` blocks — has ZERO subpackage cycles and ZERO module-level
    cycles (Tarjan SCCs of size > 1 are empty).
 3. Every cross-subpackage runtime import edge respects :data:`ALLOWED_DEPS` (strict
-   layered DAG, plus ``_experimental`` has zero incoming edges from the runtime).
+   layered DAG).
 4. ``track_gen._src`` does not exist and zero files under ``track_gen/`` or ``tests/``
    import ``track_gen._src``.
 5. Generic framework layers (``plugin/``, ``pipeline/``, ``stages/track.py``) contain
@@ -83,13 +83,11 @@ ALLOWED_DEPS: dict[str, frozenset[str]] = {
         _L0 | _L1A | _L1B | _L2D_ALL
         | frozenset({"plugin", "seeds", "_kernels", "stages", "pipeline", "tools", "_facades", "course"})
     ),
-    # Isolated scratchpad (zero incoming edges from L0-L6)
-    "_experimental": frozenset(),
 }
 
-# Tight AST allowlist for function-local imports outside ``track_gen/testing/`` and
-# ``track_gen/_experimental/`` (catches BOTH ``# noqa: PLC0415`` and un-annotated local
-# imports so cycle-hiding deferred imports can never silently creep back in).
+# Tight AST allowlist for function-local imports outside ``track_gen/testing/``
+# (catches BOTH ``# noqa: PLC0415`` and un-annotated local imports so cycle-hiding
+# deferred imports can never silently creep back in).
 LOCAL_IMPORT_ALLOWLIST: dict[str, int] = {
     "track_gen/_facades/gate_generator.py": 4,   # keep `import track_gen` free of pipeline/plugin
     "track_gen/_facades/track_generator.py": 5,  # keep `import track_gen` free of pipeline/plugin
@@ -305,10 +303,10 @@ def test_strict_layer_dependencies():
     assert not violations, "Layer violation(s):\n" + "\n".join(violations)
 
 
-def test_experimental_has_zero_incoming_edges():
-    _, _, _, pkg_edges = _build_package_graph()
-    importers = sorted(sp for sp, dsts in pkg_edges.items() if "_experimental" in dsts)
-    assert importers == [], f"Runtime subpackages must never import _experimental: {importers}"
+def test_experimental_is_outside_package():
+    assert not (PKG_ROOT / "_experimental").exists(), (
+        "track_gen/_experimental must stay outside the shipped package (in experiments/)"
+    )
 
 
 def test_track_gen_src_is_eliminated():
@@ -361,8 +359,6 @@ def test_legacy_config_surface_is_eliminated():
     offenders: list[str] = []
     for path in sorted(PKG_ROOT.rglob("*.py")):
         rel = path.relative_to(PKG_ROOT).as_posix()
-        if rel.startswith("_experimental/"):
-            continue
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for node in ast.walk(tree):
             if isinstance(node, ast.Name) and node.id in banned:
@@ -443,12 +439,12 @@ def test_no_repulsive_special_casing_in_generic_layers():
 
 def test_function_local_import_allowlist_stays_tight():
     """Every function-local ``import`` / ``from ... import`` outside
-    ``track_gen/testing/`` and ``track_gen/_experimental/`` (annotated with
-    ``# noqa: PLC0415`` or not) must stay within :data:`LOCAL_IMPORT_ALLOWLIST`."""
+    ``track_gen/testing/`` (annotated with ``# noqa: PLC0415`` or not) must stay
+    within :data:`LOCAL_IMPORT_ALLOWLIST`."""
     counts: dict[str, int] = defaultdict(int)
     for p in sorted(PKG_ROOT.rglob("*.py")):
         rel = p.relative_to(ROOT).as_posix()
-        if rel.startswith("track_gen/testing/") or rel.startswith("track_gen/_experimental/"):
+        if rel.startswith("track_gen/testing/"):
             continue
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
 
@@ -492,7 +488,7 @@ def test_dynamic_imports_stay_allowlisted():
     offenders: list[str] = []
     for p in sorted(PKG_ROOT.rglob("*.py")):
         rel = p.relative_to(ROOT).as_posix()
-        if rel in DYNAMIC_IMPORT_ALLOWLIST or rel.startswith("track_gen/_experimental/"):
+        if rel in DYNAMIC_IMPORT_ALLOWLIST:
             continue
         tree = ast.parse(p.read_text(encoding="utf-8"), filename=str(p))
         for node in ast.walk(tree):

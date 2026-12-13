@@ -11,8 +11,8 @@ import abc
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import torch
-import warp as wp
 
 
 @dataclass(frozen=True)
@@ -78,12 +78,15 @@ class FourierCenterlineGenerator(CenterlineGenerator):
         self.std_k = config.amplitude / (k**config.decay_p)  # [K]
 
     def generate(self, ids: torch.Tensor) -> Centerline:
-        # Sample standard normals (float args), then scale by the per-harmonic decay in torch.
-        # NOTE: do NOT pass a tensor std into sample_normal_warp (warp dispatch rejects
-        # float-mean / tensor-std, and only honors a per-env scalar std).
-        wp_ids = wp.from_torch(ids.to(torch.int32), dtype=wp.int32)
-        a = wp.to_torch(self.rng.sample_normal_warp(0.0, 1.0, (self.K, 2), ids=wp_ids))  # [E, K, 2]
-        b = wp.to_torch(self.rng.sample_normal_warp(0.0, 1.0, (self.K, 2), ids=wp_ids))  # [E, K, 2]
+        seeds_np = self.rng.seeds_warp.numpy()
+        id_list = [int(i) for i in ids.detach().cpu().tolist()]
+        a_list, b_list = [], []
+        for i in id_list:
+            gen = np.random.default_rng(int(seeds_np[i]) & 0xFFFFFFFF)
+            a_list.append(gen.standard_normal((self.K, 2)).astype(np.float32))
+            b_list.append(gen.standard_normal((self.K, 2)).astype(np.float32))
+        a = torch.from_numpy(np.stack(a_list, axis=0)).to(device=self.device, dtype=torch.float32)  # [E, K, 2]
+        b = torch.from_numpy(np.stack(b_list, axis=0)).to(device=self.device, dtype=torch.float32)  # [E, K, 2]
         a = a * self.std_k.view(1, self.K, 1)
         b = b * self.std_k.view(1, self.K, 1)
 

@@ -1,15 +1,14 @@
 """Render a 5x5 checkpoint-clip grid for visual inspection (DEV ONLY).
 
 Run directly to write ``viz/out/checkpoint_k2clip_grid.png``. Importing this module is
-side-effect free so it can safely live under the packaged ``track_gen._experimental``
-namespace.
+side-effect free.
 """
 from __future__ import annotations
 
 from pathlib import Path
 import sys
 
-_ROOT = Path(__file__).resolve().parents[2]
+_ROOT = Path(__file__).resolve().parents[1]
 _DEFAULT_OUTPUT = _ROOT / "viz" / "out" / "checkpoint_k2clip_grid.png"
 
 
@@ -29,7 +28,7 @@ def render_grid(output: str | Path | None = None) -> Path:
         self_intersects,
         straight_fraction,
     )
-    from track_gen._experimental import checkpoint_proto as cp  # noqa: E402
+    from experiments import checkpoint_proto as cp  # noqa: E402
 
     cfg = cp.DEFAULTS.copy()
     out = Path(output) if output is not None else _DEFAULT_OUTPUT

@@ -310,7 +310,7 @@ def test_generate_accepts_pruned_variable_count_tracks():
     assert has_nan_tail.any(), "no pruned variable-count track was accepted"
 
 
-from track_gen._experimental.fourier import FourierCenterlineGenerator
+from experiments.fourier import FourierCenterlineGenerator
 
 
 def _fourier_config(**overrides):
@@ -391,7 +391,7 @@ def test_generators_live_in_their_split_homes():
         BezierCenterlineGenerator,
         CenterlineGenerator as OracleBase,
     )
-    from track_gen._experimental.fourier import (
+    from experiments.fourier import (
         FourierCenterlineGenerator,
         CenterlineGenerator as FourierBase,
     )

@@ -1,7 +1,7 @@
 """Pure-Warp checkpoint-steering centerline generation (method #5, ``"checkpoint"``).
 
 A fixed-shape NVIDIA-Warp port of Gymnasium ``CarRacing``'s track family, validated host-side
-in ``track_gen/_experimental/checkpoint_proto.py`` (read it for the algorithm rationale). The
+in ``experiments/checkpoint_proto.py`` (read it for the algorithm rationale). The
 prototype's data-dependent steps — CarRacing's unbounded reject-retry and variable-length
 loop-trim — are replaced by fixed-shape, CUDA-graph-capturable equivalents exactly as the
 grammar/hull ports did:

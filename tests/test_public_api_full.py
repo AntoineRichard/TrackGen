@@ -25,7 +25,7 @@ def test_checkpoint_clip_grid_import_has_no_file_side_effects():
     import sys
     from pathlib import Path
 
-    module_name = "track_gen._experimental.checkpoint_clip_grid"
+    module_name = "experiments.checkpoint_clip_grid"
     sys.modules.pop(module_name, None)
 
     out = Path("viz/out/checkpoint_k2clip_grid.png")

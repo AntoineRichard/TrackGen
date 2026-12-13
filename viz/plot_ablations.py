@@ -44,7 +44,7 @@ import warp as wp
 
 from track_gen import PerEnvSeededRNG, Track, TrackGenerator, presets
 from track_gen.pipeline import PipelineSpec
-from track_gen._experimental.fourier import FourierCenterlineGenerator, FourierConfig
+from experiments.fourier import FourierCenterlineGenerator, FourierConfig
 from viz.plot_tracks import _track_to_torch
 
 # --------------------------------------------------------------------------- #

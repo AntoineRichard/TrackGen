@@ -6,7 +6,7 @@ self-intersection rate, an O(N^2)-pass COST PROXY (the Warp cost driver), shape 
 (compactness + straight_fraction), and the KEY diagnostic: among the ~21% single-candidate
 crossers, what fraction have exactly ONE crossing (one-shot clippable) vs 2 vs >=3.
 
-Run: /home/antoiner/Documents/TrackGen/.venv/bin/python track_gen/_experimental/checkpoint_clip_bench.py
+Run: python experiments/checkpoint_clip_bench.py
 """
 from __future__ import annotations
 import os
@@ -15,10 +15,10 @@ import time
 
 import numpy as np
 
-_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, _ROOT)
 
-from track_gen._experimental import checkpoint_proto as cp  # noqa: E402
+from experiments import checkpoint_proto as cp  # noqa: E402
 from benchmarks.track_metrics import (  # noqa: E402
     compactness, self_intersects, straight_fraction,
 )
