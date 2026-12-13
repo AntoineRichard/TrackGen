@@ -913,7 +913,7 @@ Recording into a caller's graph: ``track_gen.testing.capture``
 
 ``assert_caller_capturable(producer)`` is the CUDA half of the hot-path contract. It
 records ``producer.generate(stream=s)`` into a capture the caller owns, replays it and
-compares every output with an eager twin, built fresh from the producer's config. The
+compares every output with an eager twin, built fresh from ``producer.spec``. The
 recording follows the discipline of TrackGen's own capture tests:
 
 - the capture runs on a side stream that is not Warp's current stream, so work that

@@ -1545,7 +1545,11 @@ def _gate_width_value(source) -> "float | None":
     for ref in getattr(source, "stages", ()) or ():
         if ref.kind == "gate_frames":
             w = _param(ref.params, "gate_width")
-            return None if w is None else float(w)
+            if w is not None:
+                return float(w)
+            if ref.name == "default":
+                return 0.0
+            return None
     return None
 
 
@@ -1568,8 +1572,8 @@ def _gate_width_check(source) -> None:
     if w is not None and not w > 0.0:
         raise ValueError("Course.gates requires gate_frames.gate_width > 0: a width-0 gate "
                          "has a degenerate crossing segment and can never be passed (pass "
-                         "gate_width= to the config or presets.gates, or randomize it with "
-                         "lo > 0)")
+                         "gate_width= to presets.gates or gate_frames.default, or randomize "
+                         "it with lo > 0)")
 
 
 def _narrow_gate_width(gen) -> None:

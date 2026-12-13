@@ -133,3 +133,32 @@ def test_generate_accepts_numpy_int_and_rejects_bool():
     gen.generate(np.int64(E))
     with pytest.raises(TypeError):
         gen.generate(True)
+
+
+def test_facades_check_family_and_rng_type_before_topology():
+    from track_gen import GateGenerator
+    from track_gen.course import Course
+    from track_gen.pipeline import BatchSpec, PipelineSpec, StageRef
+
+    empty_gate_spec = PipelineSpec(BatchSpec(4, "cpu", 64, max_gates=8), ())
+    with pytest.raises(ValueError, match="GateGenerator"):
+        TrackGenerator(empty_gate_spec)
+
+    empty_track_spec = PipelineSpec(BatchSpec(4, "cpu", 64), ())
+    with pytest.raises(ValueError, match="TrackGenerator"):
+        GateGenerator(empty_track_spec)
+
+    with pytest.raises(TypeError, match="PerEnvSeededRNG"):
+        TrackGenerator(presets.track(num_envs=4, device="cpu"), rng=123)
+
+    with pytest.raises(TypeError, match="PerEnvSeededRNG"):
+        GateGenerator(presets.gates(num_envs=4, device="cpu"), rng=123)
+
+    # Hand-built gate PipelineSpec with gate_frames.default omitting gate_width
+    # defaults to gate_width=0.0 and must be rejected by Course.gates before allocating.
+    spec_default_width = presets.gates(num_envs=4, device="cpu", gate_width=0.1).replace(
+        "gate_frames", StageRef("gate_frames", "default")
+    )
+    with pytest.raises(ValueError, match="gate_width > 0"):
+        Course.gates(spec_default_width)
+

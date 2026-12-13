@@ -625,7 +625,7 @@ lap:
    assert TrackGenerator(_spec).generate().valid.numpy().any()
 
 The resamplers carry ``raw.z`` to ``cl.z`` and ``raw.half_width`` to ``cl.half_width``,
-and the presets (``presets.track``, ``presets.gates``, ``legacy.to_pipeline_spec``) drop
+and the presets (``presets.track``, ``presets.gates``) drop
 the stage that would have written them:
 
 - ``provides={"z"}``: no ``elevation`` stage, ``lift.elevated``; ``Track.center.z`` is

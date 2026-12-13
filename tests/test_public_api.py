@@ -147,3 +147,19 @@ def test_the_channel_carry_surface_is_public():
         f.name for f in dataclasses.fields(track_gen.GateSequence)}
     assert "tables" in inspect.signature(ops.resample_uniform).parameters
     assert "tables" in inspect.signature(ops.resample_constant_spacing).parameters
+
+
+def test_dir_lists_lazy_presets_before_first_access():
+    """PEP 562 __dir__ lists 'presets' without triggering pipeline/plugin import."""
+    import subprocess
+    import sys
+
+    code = "; ".join([
+        "import sys, track_gen",
+        "assert 'presets' in dir(track_gen)",
+        "assert 'track_gen.pipeline' not in sys.modules",
+        "assert 'track_gen.plugin' not in sys.modules",
+    ])
+    r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+

@@ -212,7 +212,7 @@ def _write_seeds(producer, values: np.ndarray) -> None:
 
 
 def _eager_twin(producer, seeds: np.ndarray):
-    """A fresh producer of the same type and config, built with ``seeds`` and run once
+    """A fresh producer of the same type and spec, built with ``seeds`` and run once
     with ``enqueue()`` (eager: never self-graphs)."""
     from .._kernels.rng_utils import PerEnvSeededRNG  # noqa: PLC0415
 

@@ -75,7 +75,7 @@ Registered centerline generators
 --------------------------------
 
 The centerline generator is pluggable. ``TrackGenerator`` resolves the generator name
-(``presets.track(generator=...)``, ``config.generator``) through
+(``presets.track(generator=...)``) through
 ``track_gen.plugin.registry`` (built-ins plus installed plugins, see
 :doc:`/contributing/writing-a-generator`), validates its :term:`Params`, and builds it as
 the pipeline's ``generator`` stage, which writes the ``raw.xy`` and ``gen.valid``

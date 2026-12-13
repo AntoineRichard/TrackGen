@@ -637,9 +637,6 @@ class Registry:
             with self._lock:
                 self._restore(snapshot)
 
-    # -- private helpers used by the deprecated _src shims ----------------------------
-
-
     # -- implementation ---------------------------------------------------------------
     def _add(self, spec, *, kind, replace, stacklevel) -> None:
         _check_spec(spec, kind, builtin=self._builtin)

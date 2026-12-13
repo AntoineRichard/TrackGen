@@ -511,7 +511,7 @@ class RepulsiveParams(_BuiltinParams):
     repulsive_tau: float = static(0.4, doc="Energy-scaled gradient step with bounded backtracking.")
     repulsive_stages: "tuple[int, ...]" = static(
         (64, 128, 256), doc="Coarse-to-fine resolution schedule: strictly increasing "
-                            "positive multiples of 4, the last equal to num_points.")
+                            "positive multiples of 4; the last sets raw capacity.")
     repulsive_settle_iters: int = static(40, lo=1, doc="Settle-phase iteration budget.")
     repulsive_resample_every: int = static(25, lo=1, doc="Arc-length reparameterization "
                                                          "interval.")

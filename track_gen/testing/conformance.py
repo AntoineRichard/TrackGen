@@ -268,10 +268,8 @@ _CAPTURE = ("capture.caller", "capture.self_graph")
 _CUDA_ONLY = ("bounded.lowering",)
 _CPU_ONLY = ("host.require_caller_capturable",)
 # Waived for a pipeline with HOST stages (eager every call: its launches may depend on
-# host data), and also the sync / allocation checks for a legacy capturable=False
-# generator spec (it cannot reach the host through ctx.host()).
+# host data).
 _WAIVED_HOST = ("hot_path.topology", "hot_path.buffers")
-_WAIVED_LEGACY = ("hot_path.host_sync", "hot_path.allocation") + _WAIVED_HOST
 _GAP_RATIO = 3.0       # closed loop: last->first gap <= 3x the median step, or
 _GAP_MAX_RATIO = 1.5   # 1.5x the longest step between consecutive points
 # The raw output is poisoned before the generation the checks read: a slot the
@@ -1995,16 +1993,6 @@ def _devices(devices) -> list:
     if isinstance(devices, str):
         devices = [devices]
     return [str(wp.get_device(d).alias) for d in devices]
-
-
-def _default_ordering(name: str) -> str:
-    """The kit's ordering of gate generator ``name``: its ``preferred["order"]`` when it
-    supports it, else ``"ccw"`` when supported, else its first supported ordering (the
-    rule ``presets.gates`` applies)."""
-    from ..plugin import registry  # noqa: PLC0415
-    from ..stages.gates import _default_order  # noqa: PLC0415
-
-    return _default_order(registry.get("gate_generator", name), registry)
 
 
 def _top_package(module: str) -> str:

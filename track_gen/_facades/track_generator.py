@@ -140,13 +140,17 @@ class TrackGenerator:
                 f"TrackGenerator expects a track_gen.pipeline.PipelineSpec, "
                 f"got {type(spec).__name__}"
             )
-        _planner._check_spec_shape(spec)
-        _planner._check_topology(spec, registry)
         if spec.batch.max_gates is not None:
             raise ValueError(
                 "TrackGenerator runs a track pipeline; this spec is a gate "
                 "pipeline (BatchSpec.max_gates set): use GateGenerator"
             )
+        if rng is not None and not _is_rng(rng):
+            raise TypeError(
+                f"rng must be a PerEnvSeededRNG, got {type(rng).__name__}"
+            )
+        _planner._check_spec_shape(spec)
+        _planner._check_topology(spec, registry)
         E = int(spec.batch.num_envs)
         dev = str(spec.batch.device)
         if rng is not None and int(rng.seeds_warp.shape[0]) != E:

@@ -350,6 +350,35 @@ def test_legacy_config_surface_is_eliminated():
     assert not hasattr(plugin.Params, "from_legacy")
     assert not hasattr(pipeline, "legacy")
 
+    banned = frozenset({
+        "TrackGenConfig",
+        "GateGenConfig",
+        "CourseConfig",
+        "GeneratorSpec",
+        "_FlatParams",
+        "from_legacy",
+    })
+    offenders: list[str] = []
+    for path in sorted(PKG_ROOT.rglob("*.py")):
+        rel = path.relative_to(PKG_ROOT).as_posix()
+        if rel.startswith("_experimental/"):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Name) and node.id in banned:
+                offenders.append(f"track_gen/{rel}:{node.lineno} Name({node.id})")
+            elif isinstance(node, ast.Attribute) and node.attr in banned:
+                offenders.append(f"track_gen/{rel}:{node.lineno} Attribute({node.attr})")
+            elif isinstance(node, ast.ClassDef) and node.name in banned:
+                offenders.append(f"track_gen/{rel}:{node.lineno} ClassDef({node.name})")
+            elif isinstance(node, ast.FunctionDef) and node.name in banned:
+                offenders.append(f"track_gen/{rel}:{node.lineno} FunctionDef({node.name})")
+            elif isinstance(node, ast.ImportFrom):
+                for alias in node.names:
+                    if alias.name in banned or (alias.asname and alias.asname in banned):
+                        offenders.append(f"track_gen/{rel}:{node.lineno} ImportFrom({alias.name})")
+    assert offenders == [], f"Deleted legacy symbols referenced in track_gen/: {offenders}"
+
 
 def _docstring_nodes(tree: ast.AST) -> set[int]:
     """Return ``id()`` of AST Constant nodes that are module/class/function docstrings."""

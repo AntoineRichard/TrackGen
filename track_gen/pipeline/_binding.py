@@ -70,7 +70,14 @@ def bind_generator(spec, *, registry) -> GeneratorBinding:
     ``ValueError`` for unknown param keys, a generator-specific ``Params.validate``
     failure, a ``lo``/``hi``/``choices`` violation, or invalid ``capacity()``.
     """
-    ref = spec.stages[spec._generator_index()]
+    if not hasattr(spec, "stages") or not hasattr(spec, "_generator_index"):
+        raise TypeError(
+            f"bind_generator expects a PipelineSpec, got {type(spec).__name__}"
+        )
+    idx = spec._generator_index()
+    if not (0 <= idx < len(spec.stages)):
+        raise ValueError(f"PipelineSpec has no generator stage at index {idx}")
+    ref = spec.stages[idx]
     kind = ref.kind
     stage_cls = registry.get(kind, ref.name)
     if not _is_stage(stage_cls):
